@@ -73,6 +73,30 @@ use super::{remap_construction_error, unsupported, Body, ExactCompilation};
 use crate::empty::{self, Identity};
 
 impl ExactCompilation<'_> {
+    /// The operands [`Self::compile_boolean`] compiles: a clip's subject, none
+    /// of two bare prisms or of a boolean refused before them, both otherwise.
+    pub(super) fn boolean_operands(
+        &self,
+        left: NodeId,
+        right: NodeId,
+        operator: BooleanOperator,
+    ) -> [Option<NodeId>; 2] {
+        match self.clip_of(left, right, operator) {
+            Ok(Some((subject, _))) => return [Some(subject), None],
+            Ok(None) => {}
+            Err(_) => return [None, None],
+        }
+        let prisms = matches!(
+            (self.bare_prism(left), self.bare_prism(right)),
+            (Ok(Some(_)), Ok(Some(_))) | (Err(_), _) | (_, Err(_))
+        );
+        if self.is_region(left) || self.is_region(right) || prisms {
+            [None, None]
+        } else {
+            [Some(left), Some(right)]
+        }
+    }
+
     pub(super) fn compile_boolean(
         &mut self,
         left: NodeId,

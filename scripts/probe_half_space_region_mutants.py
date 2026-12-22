@@ -36,6 +36,8 @@ TESTS = [
 TURNED = [["-p", "axiolid-mesh-compile", "--test", "turned_clip"]]
 DEEP = [["-p", "axiolid-mesh-compile", "--test", "compiler", "a_deep_region"]]
 
+CHAIN = [["-p", "axiolid-mesh-compile", "--test", "compiler", "a_deep_clip_chain"]]
+
 REGIONS_LIB = [["-p", "axiolid-mesh-compile", "--lib", "regions"]]
 
 # The memo's walk of a nest of intersections written recursively: a nest
@@ -247,6 +249,13 @@ MUTANTS = [
     ("M7 the mesh swap is not a clip", COMPILER,
      "        (true, false) if operator == Intersection => (right, left),",
      "        (true, false) if false && operator == Intersection => (right, left),"),
+    # Exact bodies from an explicit stack (#485).
+    ("D1 a clip's subject is compiled by a nested call", BOOLEAN,
+     "            Ok(Some((subject, _))) => return [Some(subject), None],\n",
+     "            Ok(Some(_)) => return [None, None],\n", CHAIN),
+    ("D2 a clip's box is read from its region too", CLIP,
+     "                        [Some(subject), None]\n",
+     "                        [Some(subject), Some(*right)]\n", CHAIN),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1800, reject_uncompiled=True)

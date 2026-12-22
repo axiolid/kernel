@@ -465,6 +465,81 @@ fn a_deep_region_does_not_overflow_the_stack() {
     assert!((volume(&mesh) - 1.0).abs() < 1e-9);
 }
 
+/// A chain of `n` clips of a block, or of a mesh the exact compiler refuses,
+/// each by a half-space bounded well above it.
+fn deep_clip_chain(
+    n: usize,
+    operator: BooleanOperator,
+    refused: bool,
+) -> (axiolid_model::GeometryGraph, axiolid_model::NodeId) {
+    let mut b = GeometryGraphBuilder::new();
+    let mut current = if refused {
+        b.push(GeometryNode::TriMesh(axiolid_mesh::TriMesh::default()))
+            .unwrap()
+    } else {
+        let profile = b.push(GeometryNode::Profile(rect(1.0, 1.0))).unwrap();
+        b.push(GeometryNode::SolidOperation(SolidOperation::Extrusion {
+            profile,
+            direction: Vec3::Z,
+            depth: 1.0,
+        }))
+        .unwrap()
+    };
+    // The half-space below the plane holds the block, the one above misses it.
+    let below = operator == BooleanOperator::Intersection;
+    for _ in 0..n {
+        let side = b
+            .push(GeometryNode::HalfSpace(HalfSpace {
+                boundary: Plane3 {
+                    origin: Point3::new(0.0, 0.0, 2.0),
+                    normal: if below { Vec3::NEG_Z } else { Vec3::Z },
+                },
+                agreement: true,
+            }))
+            .unwrap();
+        current = b
+            .push(GeometryNode::SolidOperation(SolidOperation::Boolean {
+                left: current,
+                right: side,
+                operator,
+            }))
+            .unwrap();
+    }
+    (b.finish(vec![current]).unwrap(), current)
+}
+
+/// The exact compiler evaluates its bodies from a stack of its own too (#485):
+/// a recursive walk overflowed a thread's 8 MiB at about 3,000 clips.
+#[test]
+fn a_deep_clip_chain_does_not_overflow_the_exact_compilers_stack() {
+    let exact = axiolid_mesh_compile::ReferenceExactCompiler::new();
+    for operator in [BooleanOperator::Difference, BooleanOperator::Intersection] {
+        for n in [1, 20_000] {
+            let (graph, root) = deep_clip_chain(n, operator, false);
+            match exact.compile_exact(&graph, root, &options()) {
+                Ok(solid) => {
+                    let measured = axiolid_measure::exact_properties(&solid, options().tolerance())
+                        .expect("measurable");
+                    assert!(
+                        (measured.signed_volume - 1.0).abs() < 1e-9,
+                        "{operator:?} {n}"
+                    );
+                }
+                Err(error) => panic!("{operator:?} {n}: {error}"),
+            }
+        }
+        // A refusal at the bottom comes back up as itself, once.
+        let (graph, root) = deep_clip_chain(20_000, operator, true);
+        let error = exact
+            .compile_exact(&graph, root, &options())
+            .expect_err("a mesh has no exact body");
+        assert!(
+            matches!(error, GeomError::UnsupportedInput { .. }),
+            "{error:?}"
+        );
+    }
+}
+
 /// Memoisation must be observable, not merely believed.
 ///
 /// A diamond DAG whose shared node is expensive: without a cache the shared

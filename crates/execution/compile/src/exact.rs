@@ -229,6 +229,11 @@ struct ExactCompilation<'a> {
     graph: &'a GeometryGraph,
     options: &'a ExecutionOptions,
     cache: HashMap<NodeId, Body>,
+    /// Nodes refused in this compilation, so that a node several others need
+    /// is refused once ([`ExactCompilation::operands`]).
+    refused: HashMap<NodeId, GeomError>,
+    /// Sound boxes around what clipped subjects compile to (`clip`).
+    envelopes: HashMap<NodeId, clip::Envelope>,
     active: HashSet<NodeId>,
     cache_hits: usize,
     evaluated_nodes: usize,
@@ -255,6 +260,8 @@ impl<'a> ExactCompilation<'a> {
             graph,
             options,
             cache: HashMap::new(),
+            refused: HashMap::new(),
+            envelopes: HashMap::new(),
             active: HashSet::new(),
             cache_hits: 0,
             evaluated_nodes: 0,
@@ -333,23 +340,76 @@ impl<'a> ExactCompilation<'a> {
         self.body(root)?.solid()
     }
 
+    /// What `root` compiles to.
+    ///
+    /// A graph's depth is its producer's choice, so the bodies are evaluated
+    /// from an explicit stack, each node after its [`Self::operands`]
+    /// (#485): by the time [`Self::body_uncached`] asks for an operand it is in
+    /// the cache or among the refused, and the call stack stays flat.
     fn body(&mut self, root: NodeId) -> GeomResult<Body> {
         if let Some(cached) = self.cache.get(&root) {
             self.cache_hits += 1;
             return Ok(cached.clone());
         }
-        if !self.active.insert(root) {
+        if let Some(refusal) = self.refused.get(&root) {
+            return Err(refusal.clone());
+        }
+        if self.active.contains(&root) {
             return Err(GeomError::InvalidInput(format!(
                 "exact compilation cycle reached at node {root:?}"
             )));
         }
+        // Each node twice: once to put its operands above it, once to be
+        // evaluated when they are done.
+        let mut stack = vec![(root, false)];
+        while let Some((node, ready)) = stack.pop() {
+            if !ready {
+                if self.settled(node) || !self.active.insert(node) {
+                    continue;
+                }
+                stack.push((node, true));
+                let operands = self.operands(node);
+                stack.extend(operands.into_iter().rev().flatten().map(|id| (id, false)));
+                continue;
+            }
+            self.evaluated_nodes += 1;
+            let result = self.body_uncached(node);
+            self.active.remove(&node);
+            match result {
+                Ok(body) => {
+                    self.cache.insert(node, body);
+                }
+                Err(refusal) => {
+                    self.refused.insert(node, refusal);
+                }
+            }
+        }
+        match (self.cache.get(&root), self.refused.get(&root)) {
+            (Some(body), _) => Ok(body.clone()),
+            (None, Some(refusal)) => Err(refusal.clone()),
+            (None, None) => Err(GeomError::InvalidInput(format!(
+                "exact compilation did not reach node {root:?}"
+            ))),
+        }
+    }
 
-        self.evaluated_nodes += 1;
-        let result = self.body_uncached(root);
-        self.active.remove(&root);
-        let exact = result?;
-        self.cache.insert(root, exact.clone());
-        Ok(exact)
+    fn settled(&self, node: NodeId) -> bool {
+        self.cache.contains_key(&node) || self.refused.contains_key(&node)
+    }
+
+    /// The nodes whose bodies [`Self::body_uncached`] asks for. One left out
+    /// would still be evaluated, by a nested call.
+    fn operands(&self, node: NodeId) -> [Option<NodeId>; 2] {
+        match self.graph.get(node) {
+            Some(GeometryNode::Instance(instance)) => [Some(instance.source), None],
+            Some(GeometryNode::InstanceAtStation(placed)) => [Some(placed.source), None],
+            Some(GeometryNode::SolidOperation(SolidOperation::Boolean {
+                left,
+                right,
+                operator,
+            })) => self.boolean_operands(*left, *right, *operator),
+            _ => [None, None],
+        }
     }
 
     fn body_uncached(&mut self, root: NodeId) -> GeomResult<Body> {

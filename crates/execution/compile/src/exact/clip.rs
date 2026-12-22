@@ -217,7 +217,7 @@ const CLIP_EMPTIED: &str = "exact half-space clip leaves nothing of the subject"
 
 /// A sound axis-aligned box.
 #[derive(Debug, Clone, Copy)]
-struct Envelope {
+pub(super) struct Envelope {
     lo: Point3,
     hi: Point3,
 }
@@ -857,46 +857,79 @@ impl ExactCompilation<'_> {
     }
 
     /// A sound box around what `id` compiles to.
+    ///
+    /// Read from an explicit stack, each node after those its box is made of,
+    /// and kept: a chain of clips asks for the box of its subject at every step,
+    /// which is the box of the step before (#485).
     fn envelope(&mut self, id: NodeId) -> GeomResult<Envelope> {
-        let node = self.graph.get(id).ok_or_else(|| {
-            GeomError::InvalidInput(format!("operand {id:?} does not belong to this graph"))
-        })?;
-        match node {
-            GeometryNode::Instance(instance) => {
-                let instance = *instance;
-                Ok(self.envelope(instance.source)?.mapped(&instance.transform))
+        let mut stack = vec![(id, false)];
+        while let Some((id, ready)) = stack.pop() {
+            if self.envelopes.contains_key(&id) {
+                continue;
             }
-            GeometryNode::SolidOperation(SolidOperation::Extrusion { .. }) => {
-                let solid = self.compile(id)?;
-                edge_box(&solid)
-            }
-            GeometryNode::SolidOperation(SolidOperation::Boolean {
-                left,
-                right,
-                operator,
-            }) => {
-                let (left, right, operator) = (*left, *right, *operator);
-                // A difference or a clip removes nothing outside its subject.
-                if let Some((subject, _)) = self.clip_of(left, right, operator)? {
-                    self.envelope(subject)
-                } else if operator == BooleanOperator::Difference {
-                    self.envelope(left)
-                } else {
-                    Ok(self.envelope(left)?.union(self.envelope(right)?))
+            let node = self.graph.get(id).ok_or_else(|| {
+                GeomError::InvalidInput(format!("operand {id:?} does not belong to this graph"))
+            })?;
+            let parts: [Option<NodeId>; 2] = match node {
+                GeometryNode::Instance(instance) => [Some(instance.source), None],
+                GeometryNode::SolidOperation(SolidOperation::Extrusion { .. }) => [None, None],
+                GeometryNode::SolidOperation(SolidOperation::Boolean {
+                    left,
+                    right,
+                    operator,
+                }) => {
+                    // A difference or a clip removes nothing outside its subject.
+                    if let Some((subject, _)) = self.clip_of(*left, *right, *operator)? {
+                        [Some(subject), None]
+                    } else if *operator == BooleanOperator::Difference {
+                        [Some(*left), None]
+                    } else {
+                        [Some(*left), Some(*right)]
+                    }
                 }
+                // A mesh flattened for a boolean's report (#266): every edge of
+                // its polyhedron is a segment, so its edges' box holds it.
+                GeometryNode::PolygonMesh(_) | GeometryNode::TriMesh(_) | GeometryNode::BRep(_)
+                    if self.flatten =>
+                {
+                    [None, None]
+                }
+                _ => {
+                    return Err(unsupported(
+                        "exact half-space clip of a subject not built from placed extrusions",
+                    ))
+                }
+            };
+            if !ready && parts[0].is_some() {
+                if stack.len() > 3 * self.graph.len() {
+                    return Err(GeomError::InvalidInput(
+                        "exact boolean operand placements form a cycle".to_owned(),
+                    ));
+                }
+                stack.push((id, true));
+                stack.extend(parts.into_iter().rev().flatten().map(|part| (part, false)));
+                continue;
             }
-            // A mesh flattened for a boolean's report (#266): every edge of
-            // its polyhedron is a segment, so its edges' box holds it.
-            GeometryNode::PolygonMesh(_) | GeometryNode::TriMesh(_) | GeometryNode::BRep(_)
-                if self.flatten =>
-            {
-                let solid = self.compile(id)?;
-                edge_box(&solid)
+            let mut around: Option<Envelope> = None;
+            for part in parts.into_iter().flatten() {
+                let part = self.envelopes.get(&part).copied().ok_or_else(|| {
+                    GeomError::InvalidInput(format!("operand {part:?} has no box"))
+                })?;
+                around = Some(around.map_or(part, |held| held.union(part)));
             }
-            _ => Err(unsupported(
-                "exact half-space clip of a subject not built from placed extrusions",
-            )),
+            let envelope = match (around, node) {
+                (Some(source), GeometryNode::Instance(instance)) => {
+                    source.mapped(&instance.transform)
+                }
+                (Some(around), _) => around,
+                (None, _) => edge_box(&self.compile(id)?)?,
+            };
+            self.envelopes.insert(id, envelope);
         }
+        self.envelopes
+            .get(&id)
+            .copied()
+            .ok_or_else(|| GeomError::InvalidInput(format!("operand {id:?} has no box")))
     }
 }
 

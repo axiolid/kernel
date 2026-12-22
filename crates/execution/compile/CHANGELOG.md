@@ -25,6 +25,10 @@ caret rule for `0.x` versions.
   niche whose front lies on a round wall's face, and gaps round a plug that
   fills its round hole, because the two operands facet the shared surface at
   different angles (#348).
+- `ReferenceExactCompiler` evaluates its bodies from an explicit stack, as the
+  mesh compiler does, so a chain of clips, booleans or placements of any depth
+  compiles instead of overflowing the thread's stack (#485; it took about 3,000
+  clips on 8 MiB). A refused node is refused once per compilation.
 
 ## [0.3.52] - 2026-12-22
 
