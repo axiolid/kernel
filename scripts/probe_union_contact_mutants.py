@@ -126,6 +126,22 @@ MUTANTS = [
     ("union snap moves a body away from the contact", SNAP,
      "        if whole {\n            key(v)\n        } else {\n            patch[k][i] as u64\n        }",
      "        key(v)", [U]),
+    # Any tool in its subject's frame (#458, #504).
+    ("a tool turned against its subject is cut in the world", "crates/execution/compile/src/compiler.rs",
+     "        let shared = crate::frame::shared_linear(subject_frame, tool_frame);\n",
+     "        let shared = crate::frame::shared_linear(subject_frame, tool_frame);\n"
+     "        if !shared {\n            return Ok(None);\n        }\n",
+     [["-p", "axiolid-mesh-compile", "--test", "far_placed_beam"]]),
+    ("one turn composed two ways is two turns", "crates/execution/compile/src/frame.rs",
+     "    Some(if same {\n", "    Some(if false && same {\n",
+     [["-p", "axiolid-mesh-compile", "--lib", "frame"]]),
+    ("an authored turn is read as rounding", "crates/execution/compile/src/frame.rs",
+     "const SAME_TURN: f64 = 16.0 * f64::EPSILON;", "const SAME_TURN: f64 = 1e-8;",
+     [["-p", "axiolid-mesh-compile", "--lib", "frame"]]),
+    ("the tool's displacement in the frame is not measured", "crates/execution/compile/src/frame.rs",
+     "            through.distance(tool.transform_point3(*p))\n",
+     "            0.0 * through.distance(tool.transform_point3(*p))\n",
+     [["-p", "axiolid-mesh-compile", "--lib", "frame"]]),
 ]
 
 probe_lib.main(MUTANTS, timeout=1800, reject_uncompiled=True)

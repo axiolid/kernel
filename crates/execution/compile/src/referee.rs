@@ -365,12 +365,15 @@ mod tests {
 
     /// The rectangle from `(x0, y0)` to `(x1, y1)`.
     fn corners(x0: Scalar, y0: Scalar, x1: Scalar, y1: Scalar) -> Profile {
-        let c = [
+        polygon([
             Point2::new(x0, y0),
             Point2::new(x1, y0),
             Point2::new(x1, y1),
             Point2::new(x0, y1),
-        ];
+        ])
+    }
+
+    fn polygon(c: [Point2; 4]) -> Profile {
         let line = |a: Point2, b: Point2| ProfileSegment {
             curve: Curve2::Line(Line2 {
                 origin: a,
@@ -385,9 +388,10 @@ mod tests {
         })
     }
 
-    /// A placed wall with `n` flush through-openings, side by side. Each
-    /// opening stands up on its edge, so its placement's linear part differs
-    /// from the wall's in a bit, as a turn computed two ways does.
+    /// A wall written in place, `world` in its profile, with `n` flush
+    /// through-openings side by side. It has no frame to be cut in (#458), and
+    /// each opening stands up on its edge, so its faces meet the wall's only up
+    /// to rounding.
     fn wall_with_flush_openings(n: usize, world: Transform3) -> (GeometryGraph, NodeId) {
         let mut builder = GeometryGraphBuilder::new();
         let slab = |builder: &mut GeometryGraphBuilder, profile, depth, transform| {
@@ -404,7 +408,17 @@ mod tests {
             }))
         };
         let length = n as Scalar + 0.5;
-        let mut root = slab(&mut builder, corners(0.0, 0.0, length, 0.25), 3.0, world);
+        let c = [(0.0, 0.0), (length, 0.0), (length, 0.25), (0.0, 0.25)].map(|(x, y)| {
+            let p = world.transform_point3(Vec3::new(x, y, 0.0));
+            Point2::new(p.x, p.y)
+        });
+        let mut push = |node| builder.push(node).expect("a valid node");
+        let profile = push(GeometryNode::Profile(polygon(c)));
+        let mut root = push(GeometryNode::SolidOperation(SolidOperation::Extrusion {
+            profile,
+            direction: Vec3::Z,
+            depth: 3.0,
+        }));
         let across =
             Transform3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y, Vec3::new(0.0, 0.25, 0.0));
         for k in 0..n {
@@ -433,7 +447,7 @@ mod tests {
     /// test names no time.
     #[test]
     fn many_flush_openings_do_not_compile_the_subtree_each() {
-        let world = Transform3::from_translation(Vec3::new(12.5, -4.0, 3.2))
+        let world = Transform3::from_translation(Vec3::new(12.5, -4.0, 0.0))
             * Transform3::from_rotation_z(0.6);
         let (graph, root) = wall_with_flush_openings(16, world);
         CALLS.with(|calls| calls.set(0));
@@ -446,6 +460,43 @@ mod tests {
         let compiles = CALLS.with(std::cell::Cell::get);
         assert_eq!(axiolid_mesh::component_count(&outcome.mesh), 1);
         // The one compile is the root's, which decides the whole chain.
-        assert!(compiles <= 1, "{compiles} exact compiles for 16 cuts");
+        assert_eq!(compiles, 1, "exact compiles for 16 cuts");
+    }
+
+    /// The report of a refereed boolean is its tessellation's: a round peg's
+    /// chords are off its wall, both ways, within the budget.
+    #[test]
+    fn a_refereed_boolean_reports_its_tessellations_bound() {
+        let mut builder = GeometryGraphBuilder::new();
+        let mut push = |node| builder.push(node).expect("a valid node");
+        let block = push(GeometryNode::Profile(corners(-1.0, -1.0, 1.0, 1.0)));
+        let disc = push(GeometryNode::Profile(Profile::Circle(
+            axiolid_profile::CircleProfile {
+                radius: 0.4,
+                thickness: None,
+            },
+        )));
+        let [left, right] = [(block, 1.0), (disc, 1.5)].map(|(profile, depth)| {
+            push(GeometryNode::SolidOperation(SolidOperation::Extrusion {
+                profile,
+                direction: Vec3::Z,
+                depth,
+            }))
+        });
+        let root = push(GeometryNode::SolidOperation(SolidOperation::Boolean {
+            left,
+            right,
+            operator: BooleanOperator::Union,
+        }));
+        let graph = builder.finish(vec![root]).expect("a valid graph");
+        let options = ExecutionOptions::new(Tolerance::MILLIMETRE);
+        let empty = Built::leaf(TriMesh::new(Vec::new(), Vec::new()));
+        let operands = (&empty, Some(&empty));
+        let union = BooleanOperator::Union;
+        let built = boolean(&graph, root, union, &options, operands, None, None).expect("decided");
+        let report = built.deviation.report(1e-3);
+        let bound = report.bound.expect("certified");
+        assert!((1e-4..=1e-3).contains(&bound), "{report:?}");
+        assert!(report.two_sided.is_some(), "{report:?}");
     }
 }
