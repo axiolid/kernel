@@ -629,7 +629,7 @@ impl FaceBound<'_> {
                     );
                     return Ok(());
                 };
-                self.trim = self.trim.max(term);
+                self.trimmed(term, span.chord);
                 continue;
             }
             let Some(image) = self.chord_image(ends[0], ends[1]) else {
@@ -654,7 +654,7 @@ impl FaceBound<'_> {
                 );
                 return Ok(());
             };
-            self.trim = self.trim.max(term);
+            self.trimmed(term, span.chord);
         }
         Ok(())
     }

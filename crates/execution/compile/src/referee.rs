@@ -163,7 +163,12 @@ pub(crate) fn boolean(
     } else {
         within
     };
-    let mut deviation = with_readings(detail, tessellation.worst_bound(), &report);
+    let mut deviation = with_readings(
+        detail,
+        tessellation.worst_bound(),
+        tessellation.mesh_to_exact(),
+        &report,
+    );
     deviation.carry_perturbations(&subject.deviation);
     if let Some(tool) = tool {
         deviation.carry_perturbations(&tool.deviation);

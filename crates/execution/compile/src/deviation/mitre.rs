@@ -68,7 +68,7 @@ pub(super) fn of_pipe(
     } else {
         "segments and arcs"
     };
-    let mut deviation = Deviation::one(
+    let mut deviation = Deviation::both_ways(
         DeviationPath::SweptDisk,
         detail,
         DeviationBound::Proven(chord),

@@ -607,6 +607,8 @@ mod tests {
         let deviation = of_boolean(&graph, clip, &options, &mesh_of(&graph, wall, &options));
         let height = reverse(&deviation).expect("the other direction");
         assert!((4.76..=1.2 * 4.76).contains(&height), "{height}");
+        // The report's two-sided bound shows it (#492).
+        assert_eq!(deviation.report(1e-3).two_sided, Some(height));
         assert!(forward(&deviation) < 0.18, "{deviation:?}");
         let deviation = of_boolean(&graph, clip, &options, &mesh_of(&graph, clip, &options));
         let cut = reverse(&deviation).expect("the other direction");

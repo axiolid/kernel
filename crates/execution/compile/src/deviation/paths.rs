@@ -256,7 +256,12 @@ pub(crate) fn of_solid(
             DeviationBound::Unbounded("solid family"),
         ),
     };
-    Ok(Deviation::one(path, detail, bound))
+    // A construction's proof holds both ways (the parent module's "Both
+    // directions"); a tube certified by branch and bound does not.
+    Ok(match bound {
+        DeviationBound::Proven(_) => Deviation::both_ways(path, detail, bound),
+        _ => Deviation::one(path, detail, bound),
+    })
 }
 
 /// A run of sections at stations meshed with its deviation (#247): the
@@ -286,7 +291,7 @@ pub(crate) fn stationed_spine(
     Some(run.map(|(mesh, bound)| {
         (
             mesh,
-            Deviation::one(DeviationPath::StationedSpine, "", bound),
+            Deviation::both_ways(DeviationPath::StationedSpine, "", bound),
         )
     }))
 }
@@ -294,7 +299,7 @@ pub(crate) fn stationed_spine(
 /// The deviation of a sectioned surface (#241, #247): the bound
 /// `crate::station` certified for its mesh.
 pub(crate) fn of_sectioned_surface(bound: DeviationBound) -> Deviation {
-    Deviation::one(DeviationPath::SectionedSurface, "", bound)
+    Deviation::both_ways(DeviationPath::SectionedSurface, "", bound)
 }
 
 /// The deviation of a CSG primitive meshed for chord budget `chord`.
@@ -314,7 +319,7 @@ pub(crate) fn of_primitive(primitive: &Primitive, chord: Scalar) -> Deviation {
         Primitive::Cone { .. } => ("cone", DeviationBound::Proven(chord)),
         _ => ("primitive", DeviationBound::Unbounded("primitive family")),
     };
-    Deviation::one(DeviationPath::Primitive, detail, bound)
+    Deviation::both_ways(DeviationPath::Primitive, detail, bound)
 }
 
 /// The deviation of a curve-bounded plane: its boundaries are flattened by
@@ -380,7 +385,7 @@ pub(crate) fn of_curve_bounded(
         DeviationBound::Proven(_) => DeviationBound::Unbounded("curve-bounded plane frame"),
         other => other,
     };
-    Deviation::one(DeviationPath::CurveBoundedPlane, "", bound)
+    Deviation::both_ways(DeviationPath::CurveBoundedPlane, "", bound)
 }
 
 // --- certified tubes and round primitives ------------------------------------

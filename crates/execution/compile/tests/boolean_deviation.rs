@@ -400,6 +400,9 @@ fn assert_measured(
             .is_some_and(|surface| matches!(surface, axiolid_surface::Surface::Plane(_)))
     });
     assert_eq!(reverse.is_some(), planar, "{name}: {report:?}");
+    // Hence two-sided exactly there (#492).
+    let two_sided = if planar { report.bound } else { None };
+    assert_eq!(report.two_sided, two_sided, "{name}: {report:?}");
     let samples = exact_samples(&exact, 400);
     let grid = TriangleGrid::new(&mesh, 2.0 * bound);
     let worst = samples

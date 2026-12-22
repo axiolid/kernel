@@ -1529,6 +1529,21 @@ fn a_closed_cylinder_with_circular_caps_compiles_as_a_watertight_solid() {
             }
         }
         assert_bounded(&name, &mesh, &samples, &report, 6.0);
+        // The other way the edges' own chord bounds come on top (#492): the
+        // lens terms reach the 3D chord, not the edge.
+        let (bound, two_sided) = (report.bound.unwrap(), report.two_sided.unwrap());
+        assert!(
+            bound < two_sided && two_sided <= 2.0 * bound,
+            "{name}: {bound:e} {two_sided:e}"
+        );
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+            for p in [a, b, c, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0] {
+                let off = (p.x.hypot(p.y) - radius).abs();
+                let cap = p.z.min(height - p.z).abs();
+                assert!(off.min(cap) <= two_sided, "{name}: {p:?}");
+            }
+        }
     }
 }
 

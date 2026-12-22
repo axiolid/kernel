@@ -875,7 +875,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                         (crate::deviation::KEYHOLE_STEINER_POINT, steiner_offset),
                     ] {
                         if let Some(bound) = bound {
-                            deviation.add(
+                            deviation.add_both_ways(
                                 crate::deviation::DeviationPath::AuthoredMesh,
                                 detail,
                                 crate::deviation::DeviationBound::Certified(bound),
@@ -1045,7 +1045,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             )
             .map(|(mesh, family, bound)| {
                 Built::with_closure(mesh, axiolid_mesh_compile_contract::MeshClosure::Surface)
-                    .with_deviation(crate::deviation::Deviation::one(
+                    .with_deviation(crate::deviation::Deviation::both_ways(
                         crate::deviation::DeviationPath::TrimmedSurface,
                         family,
                         bound,
@@ -1057,7 +1057,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 second,
             }) => crate::ruled::ruled(graph, first, second, options).map(|(mesh, bound)| {
                 Built::with_closure(mesh, axiolid_mesh_compile_contract::MeshClosure::Surface)
-                    .with_deviation(crate::deviation::Deviation::one(
+                    .with_deviation(crate::deviation::Deviation::both_ways(
                         crate::deviation::DeviationPath::RuledSurface,
                         "ruled",
                         bound,
@@ -1651,7 +1651,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             built.deviation.carry_perturbations(tool);
         }
         if moved > 0.0 {
-            built.deviation.add(
+            built.deviation.add_both_ways(
                 crate::deviation::DeviationPath::Boolean,
                 crate::deviation::SNAPPED_OPERANDS,
                 crate::deviation::DeviationBound::Certified(moved),
@@ -2864,7 +2864,7 @@ fn authored_mesh(mesh: TriMesh, _options: &ExecutionOptions) -> Built {
         axiolid_mesh_compile_contract::MeshClosure::Surface
     };
     // An authored mesh is its own exact surface (#232).
-    Built::with_closure(mesh, closure).with_deviation(crate::deviation::Deviation::one(
+    Built::with_closure(mesh, closure).with_deviation(crate::deviation::Deviation::both_ways(
         crate::deviation::DeviationPath::AuthoredMesh,
         "",
         crate::deviation::DeviationBound::Proven(0.0),

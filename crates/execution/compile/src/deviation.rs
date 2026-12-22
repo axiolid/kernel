@@ -16,12 +16,63 @@
 //! ([`DeviationBound::Certified`]). Where neither exists the path is named
 //! [`DeviationBound::Unbounded`] with its reason, and the report's overall
 //! bound is `None`; nothing is filled in with a sampled or heuristic value.
-//! The bounds are one-sided, exact surface to mesh: the bound limits how far
-//! the exact surface lies from the mesh; it does not detect extra material
-//! in the mesh (a cap the exact solid does not have) and does not change
-//! with it. A measured all-planar boolean is the exception (#329): it also
-//! reports how far its mesh lies from the exact result, under
+//! [`DeviationReport::bound`] is one-sided, exact surface to mesh: it limits
+//! how far the exact surface lies from the mesh; it does not detect extra
+//! material in the mesh (a cap the exact solid does not have) and does not
+//! change with it. A measured all-planar boolean is the exception (#329): it
+//! also reports how far its mesh lies from the exact result, under
 //! [`MESH_TO_EXACT`].
+//!
+//! # Both directions (#492)
+//!
+//! [`DeviationReport::two_sided`] bounds the Hausdorff distance: no exact
+//! surface far from the mesh *and* no mesh material far from the exact
+//! shape. It is `Some` when every contribution certifies both directions
+//! ([`DeviationContribution::mesh_to_exact`]).
+//!
+//! Two arguments carry a bound proved exact-to-mesh over to the other
+//! direction:
+//!
+//! - **Pointwise.** Where the proof pairs the exact point and the mesh point
+//!   at the same parameters, `|S(x) - L(x)| <= d`, and the triangles are
+//!   the image of the same domain, every mesh point has an exact partner
+//!   within `d`.
+//! - **A chord and its curve.** A curve that joins the chord's ends projects
+//!   onto the whole chord, so where the curve lies within `d` of the chord,
+//!   every chord point is within `d` of the curve. For regions bounded by
+//!   them (caps, faces, trims): moving each curve point straight to its
+//!   nearest chord point is a homotopy of the boundary, so a point inside
+//!   one region and not the other is passed on the way and lies within `d`
+//!   of both boundaries.
+//!
+//! Certified both ways:
+//!
+//! - every construction's proof ([`DeviationBound::Proven`]): authored
+//!   meshes, extrusions, revolutions (also tapered), swept disks and
+//!   fixed-reference sweeps along segments and arcs, primitives,
+//!   curve-bounded planes. Their walls are chords of the exact walls paired
+//!   as above, and `loft::quad_deviation`'s bounds hold from either side
+//!   (each is a pointwise pairing, or a projection along which the patch
+//!   and the triangles cover the same convex quad);
+//! - warped faces and keyhole points (the slab holds the mesh and every
+//!   reading), planar faces, trimmed and ruled surfaces, runs of sections at
+//!   stations, a mitre included;
+//! - curved B-rep faces: the triangles pointwise, a pcurve's lens by the
+//!   region argument. Along an edge without a pcurve the lens term pairs an
+//!   exact point with the 3D chord, not with the edge, so the other
+//!   direction adds the edge's own chord bound once more, and `two_sided`
+//!   may exceed `bound` there;
+//! - the moves and roundings named as contributions of their own (placement,
+//!   station frame, snap, readings, rounding floor);
+//! - a boolean measured against an all-planar exact result, by
+//!   [`MESH_TO_EXACT`], and one the exact compiler refereed, by its
+//!   tessellation.
+//!
+//! One direction only, so `two_sided` is `None`: the branch and bound against
+//! an exact parameterisation covers the exact surface, never the mesh. That
+//! is a tube along an ellipse, a B-spline or an elevated or banked curve,
+//! a corner mitred beside an arc ([`MITRE_BESIDE_AN_ARC`]), and a boolean
+//! whose exact result has a curved face (#348).
 //!
 //! # How each path is bounded
 //!
@@ -541,15 +592,20 @@ pub struct DeviationContribution {
     pub detail: &'static str,
     /// The worst bound over every part of the mesh this path made.
     pub bound: DeviationBound,
+    /// The other direction (#492): an upper bound on how far any point of
+    /// the mesh this path made lies from the exact shape, in world units.
+    /// `None` where nothing certifies it: material the mesh has and the
+    /// exact shape lacks would not show. The module's "Both directions"
+    /// says which paths have it.
+    pub mesh_to_exact: Option<Scalar>,
 }
 
 /// A certified bound on the distance from the exact surface to a compiled
 /// mesh (#232).
 ///
-/// The bound is one-sided: it limits how far the exact surface lies from
-/// the mesh, and does not detect extra material in the mesh. Only a
-/// measured all-planar boolean also bounds the mesh's distance to the exact
-/// result ([`MESH_TO_EXACT`], #329).
+/// [`Self::bound`] is one-sided: it limits how far the exact surface lies
+/// from the mesh, and does not detect extra material in the mesh.
+/// [`Self::two_sided`] covers both directions, where they are certified.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviationReport {
@@ -560,8 +616,16 @@ pub struct DeviationReport {
     /// surface to the mesh's triangles, in world units; `None` when any
     /// contribution is unbounded. It does not bound material the mesh has
     /// beyond the exact surface, except for a measured all-planar
-    /// boolean's ([`MESH_TO_EXACT`]).
+    /// boolean's ([`MESH_TO_EXACT`]); [`Self::two_sided`] does.
     pub bound: Option<Scalar>,
+    /// An upper bound on the Hausdorff distance between the exact shape and
+    /// the mesh, in world units (#492): the largest over both directions of
+    /// every contribution, never below [`Self::bound`]. `None` when any
+    /// contribution is unbounded or certified in one direction only
+    /// ([`DeviationContribution::mesh_to_exact`]), as a boolean with a
+    /// curved exact result is (#348). A consumer that widens a measurement
+    /// of the mesh to enclose the exact shape's needs this one.
+    pub two_sided: Option<Scalar>,
     /// Each path that contributed, with the worst bound it reached, in
     /// first-seen order.
     pub contributions: Vec<DeviationContribution>,
@@ -606,11 +670,33 @@ impl Default for Deviation {
 }
 
 impl Deviation {
+    /// One contribution certified in one direction only: the exact surface
+    /// to the mesh.
     pub(crate) fn one(path: DeviationPath, detail: &'static str, bound: DeviationBound) -> Self {
+        Self::directed(path, detail, bound, None)
+    }
+
+    /// One contribution whose bound holds in both directions.
+    pub(crate) fn both_ways(
+        path: DeviationPath,
+        detail: &'static str,
+        bound: DeviationBound,
+    ) -> Self {
+        Self::directed(path, detail, bound, bound.value())
+    }
+
+    /// One contribution with each direction's own bound.
+    pub(crate) fn directed(
+        path: DeviationPath,
+        detail: &'static str,
+        bound: DeviationBound,
+        mesh_to_exact: Option<Scalar>,
+    ) -> Self {
         Self(vec![DeviationContribution {
             path,
             detail,
             bound,
+            mesh_to_exact,
         }])
     }
 
@@ -619,18 +705,48 @@ impl Deviation {
         Self(Vec::new())
     }
 
-    /// Fold one contribution in, keeping the worst per path and detail.
+    /// Fold in a contribution certified in one direction only, keeping the
+    /// worst per path and detail.
     pub(crate) fn add(&mut self, path: DeviationPath, detail: &'static str, bound: DeviationBound) {
+        self.add_directed(path, detail, bound, None);
+    }
+
+    /// [`Self::add`] for a bound that holds in both directions.
+    pub(crate) fn add_both_ways(
+        &mut self,
+        path: DeviationPath,
+        detail: &'static str,
+        bound: DeviationBound,
+    ) {
+        self.add_directed(path, detail, bound, bound.value());
+    }
+
+    /// [`Self::add`] with each direction's own bound: the worst of each, a
+    /// direction nobody certified staying uncertified.
+    pub(crate) fn add_directed(
+        &mut self,
+        path: DeviationPath,
+        detail: &'static str,
+        bound: DeviationBound,
+        mesh_to_exact: Option<Scalar>,
+    ) {
         match self
             .0
             .iter_mut()
             .find(|c| c.path == path && c.detail == detail)
         {
-            Some(existing) => existing.bound = existing.bound.worst(bound),
+            Some(existing) => {
+                existing.bound = existing.bound.worst(bound);
+                existing.mesh_to_exact = existing
+                    .mesh_to_exact
+                    .zip(mesh_to_exact)
+                    .map(|(a, b)| a.max(b));
+            }
             None => self.0.push(DeviationContribution {
                 path,
                 detail,
                 bound,
+                mesh_to_exact,
             }),
         }
     }
@@ -638,7 +754,7 @@ impl Deviation {
     /// Fold another node's contributions in.
     pub(crate) fn absorb(&mut self, other: &Self) {
         for c in &other.0 {
-            self.add(c.path, c.detail, c.bound);
+            self.add_directed(c.path, c.detail, c.bound, c.mesh_to_exact);
         }
     }
 
@@ -661,7 +777,7 @@ impl Deviation {
                     | (DeviationPath::BRepFace, KEYHOLE_STEINER_POINT)
             );
             if carried {
-                self.add(c.path, c.detail, c.bound);
+                self.add_directed(c.path, c.detail, c.bound, c.mesh_to_exact);
             }
         }
     }
@@ -707,7 +823,7 @@ impl Deviation {
         frame: Scalar,
     ) -> Self {
         let mut placed = self.moved(transform, rounding, frame);
-        placed.add(
+        placed.add_both_ways(
             DeviationPath::StationPlacement,
             NUMERICAL_STATION_FRAME,
             DeviationBound::Certified(frame),
@@ -725,12 +841,15 @@ impl Deviation {
                 .iter()
                 .map(|c| DeviationContribution {
                     bound: c.bound.placed(factor, rounding + frame),
+                    mesh_to_exact: c
+                        .mesh_to_exact
+                        .map(|value| grown(value, factor, rounding + frame)),
                     ..*c
                 })
                 .collect(),
         );
         if rounding > 0.0 {
-            placed.add(
+            placed.add_both_ways(
                 DeviationPath::Placement,
                 PLACEMENT_ROUNDING,
                 DeviationBound::Certified(rounding),
@@ -762,6 +881,17 @@ impl Deviation {
         })
     }
 
+    /// The worst bound over every contribution on how far the mesh lies from
+    /// the exact shape, `None` when any has none or there is none.
+    pub(crate) fn mesh_to_exact(&self) -> Option<Scalar> {
+        if self.0.is_empty() {
+            return None;
+        }
+        self.0.iter().try_fold(0.0, |worst: Scalar, c| {
+            c.mesh_to_exact.map(|value| worst.max(value))
+        })
+    }
+
     /// The worst certified bound above `budget`, if any: what a mesh
     /// rebuilt finer could still bring within it. A proven bound is the
     /// construction's own and does not move with a finer mesh.
@@ -779,6 +909,10 @@ impl Deviation {
         DeviationReport {
             requested,
             bound: self.bound(),
+            two_sided: self
+                .bound()
+                .zip(self.mesh_to_exact())
+                .map(|(a, b)| a.max(b)),
             contributions: self.0.clone(),
         }
     }

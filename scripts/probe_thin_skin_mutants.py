@@ -190,8 +190,8 @@ MUTANTS = [
      '                s.finer = true;\n                s.extends_ends = true;', [EXACT]),
     # Report.
     ('the snap is not reported', COMPILER,
-     '        if moved > 0.0 {\n            built.deviation.add(',
-     '        if moved > 0.0 && false {\n            built.deviation.add(', [MESH]),
+     '        if moved > 0.0 {\n            built.deviation.add_both_ways(',
+     '        if moved > 0.0 && false {\n            built.deviation.add_both_ways(', [MESH]),
     ('the snap reported smaller than the move', COMPILER,
      '                crate::deviation::DeviationBound::Certified(moved),',
      '                crate::deviation::DeviationBound::Certified(moved * 0.25),', [MESH]),

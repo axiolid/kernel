@@ -311,6 +311,7 @@ pub(crate) fn of_boolean(
         return with_readings(
             detail,
             DeviationBound::Unbounded("boolean: the mesh is empty and the exact result is not"),
+            None,
             &report,
         );
     }
@@ -351,13 +352,15 @@ pub(crate) fn of_boolean(
         Ok(value) => DeviationBound::Certified(widened(value, flattened)),
         Err(reason) => DeviationBound::Unbounded(reason),
     };
-    let mut deviation = with_readings(detail, bound, &report);
-    if let Some(reverse) = reverse {
-        let bound = match reverse {
-            Ok(distance) => DeviationBound::Certified(widened(distance, flattened)),
-            Err(reason) => DeviationBound::Unbounded(reason),
-        };
-        deviation.add(
+    let reverse = reverse.map(|reverse| match reverse {
+        Ok(distance) => DeviationBound::Certified(widened(distance, flattened)),
+        Err(reason) => DeviationBound::Unbounded(reason),
+    });
+    // A curved exact result is not measured the other way (#348).
+    let back = reverse.and_then(DeviationBound::value);
+    let mut deviation = with_readings(detail, bound, back, &report);
+    if let Some(bound) = reverse {
+        deviation.add_both_ways(
             DeviationPath::Boolean,
             MESH_TO_EXACT,
             covered(bound, report.rounding_floor(), reading_distance(&report)),
@@ -390,11 +393,17 @@ fn empty_result(mesh: &TriMesh, flattened: Scalar, report: &BooleanReport) -> De
             ),
         );
     }
-    with_readings(EMPTY_RESULT, DeviationBound::Certified(0.0), report)
+    with_readings(
+        EMPTY_RESULT,
+        DeviationBound::Certified(0.0),
+        Some(0.0),
+        report,
+    )
 }
 
-/// The deviation of a boolean whose mesh lies `bound` from the exact
-/// result of `report` (#421): the bound covers the boolean of the operands
+/// The deviation of a boolean whose exact result lies `bound` from its mesh,
+/// and the mesh `mesh_to_exact` from it where that is certified, the exact
+/// result that of `report` (#421): the bound covers the boolean of the operands
 /// as read, each moved by at most the named readings, so the exact
 /// result's perturbation is added to it, not combined by worst; a reading
 /// may change the topology against the operands as given, and the named
@@ -407,14 +416,16 @@ fn empty_result(mesh: &TriMesh, flattened: Scalar, report: &BooleanReport) -> De
 pub(crate) fn with_readings(
     detail: &'static str,
     bound: DeviationBound,
+    mesh_to_exact: Option<Scalar>,
     report: &BooleanReport,
 ) -> Deviation {
     let reading = reading_distance(report);
     let floor = report.rounding_floor();
-    let mut deviation = Deviation::one(
+    let mut deviation = Deviation::directed(
         DeviationPath::Boolean,
         detail,
         covered(bound, floor, reading),
+        mesh_to_exact.map(|value| widened(widened(value, floor), reading)),
     );
     if let Some(moved) = report
         .decisions()
@@ -422,7 +433,7 @@ pub(crate) fn with_readings(
         .find(|d| d.kind == ToleranceDecisionKind::CoincidentSupports)
         .map(|d| d.linear)
     {
-        deviation.add(
+        deviation.add_both_ways(
             DeviationPath::Boolean,
             COINCIDENT_OPERANDS,
             DeviationBound::Certified(moved),
@@ -433,7 +444,7 @@ pub(crate) fn with_readings(
         (BOOLEAN_ROUNDING_FLOOR, floor),
     ] {
         if value > 0.0 {
-            deviation.add(
+            deviation.add_both_ways(
                 DeviationPath::Boolean,
                 detail,
                 DeviationBound::Certified(value),

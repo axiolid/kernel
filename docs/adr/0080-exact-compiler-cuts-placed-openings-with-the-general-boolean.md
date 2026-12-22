@@ -1127,3 +1127,42 @@ the first 1.1 times its budget under `TODO(#380)`.
   (the intersection within 1.0 times its budget, the oblique column, and the
   mesh not depending on the report); probe
   `scripts/probe_section_angle_mutants.py`.
+
+## Amendment 2026-12-22: a report's two-sided bound (#492)
+
+A consumer that widens a measurement of the mesh to enclose the exact
+shape's needs both directions: no exact surface far from the mesh, and no
+mesh material far from the exact shape. `DeviationReport::bound` is the
+first; since #329 a planar boolean also measured the second, but a reader
+could not tell a report that covers both from one that does not, because a
+curved boolean's missing direction is silent.
+
+- **Decision.** `DeviationReport::two_sided` is the largest over both
+  directions of every contribution, `None` when any is unbounded or
+  certified one way only. Each contribution carries its other direction as
+  `mesh_to_exact`, `None` where nothing certifies it, so the default for a
+  path nobody argued is "one-sided", never a guess. Both fields are additive
+  (the structs are non-exhaustive); `bound` and `meets_requested` keep their
+  meaning.
+- **Why most paths have it.** A proof that pairs exact and mesh points at
+  equal parameters holds from either side. Where a curve joins the ends of
+  its chord, it projects onto the whole chord, so the chord lies as near
+  the curve as the curve does the chord; for caps, faces and trims the same
+  pairing is a homotopy of the boundary, which passes every point inside
+  one region and not the other. The `deviation` module lists the paths.
+- **Edges without a pcurve** pair the lens with the 3D chord, so the other
+  direction adds the edge's own chord bound once more: `two_sided` may
+  exceed `bound` there, by at most the trim's share again.
+- **One-sided, so `None`:** the branch and bound over an exact
+  parameterisation (a tube along an ellipse, a B-spline, an elevated or
+  banked curve; a corner mitred beside an arc) and a boolean with a curved
+  exact result (#348).
+- **Rejected.** A flag on the report alone: contributions are merged by path
+  and detail, so a curved boolean beside a planar one would have to be found
+  by walking the graph, as a consumer did. Sampling the missing
+  direction: it is not a bound.
+- **Tests and probe.** `tests/two_sided.rs` measures points of the mesh
+  against closed forms (extrusion, revolution, primitives, a mitred pipe),
+  `tests/boolean_deviation.rs` and `tests/edge_inversion.rs` pin the
+  booleans and the edges; the mutants are in
+  `scripts/probe_deviation_report_mutants.py`.

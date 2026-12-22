@@ -50,8 +50,8 @@ I = ["-p", "axiolid-inspect", "--test", "coplanar"]
 
 MUTANTS = [
     ("referee names no reading within tolerance", REFEREE,
-     "with_readings(detail, tessellation.worst_bound(), &report)",
-     "with_readings(detail, tessellation.worst_bound(), &Default::default())",
+     "tessellation.worst_bound(),\n        tessellation.mesh_to_exact(),\n        &report,",
+     "tessellation.worst_bound(),\n        tessellation.mesh_to_exact(),\n        &Default::default(),",
      [E]),
     ("referee never asked", COMPILER,
      "            if half_space_tool && rounding.is_none() {",
@@ -114,8 +114,8 @@ MUTANTS = [
      "    let detail = if !report.is_exact() {",
      [E]),
     ("referee reports no bound of its own", REFEREE,
-     "with_readings(detail, tessellation.worst_bound(), &report)",
-     "with_readings(detail, crate::deviation::DeviationBound::Certified(0.0), &report)",
+     "tessellation.worst_bound(),\n        tessellation.mesh_to_exact(),\n        &report,",
+     "crate::deviation::DeviationBound::Certified(0.0),\n        tessellation.mesh_to_exact(),\n        &report,",
      [E, L]),
     ("referee keeps its operands' channels", REFEREE,
      "AttributeFate::Dropped(DropReason::ProviderLimitation)))",

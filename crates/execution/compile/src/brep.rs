@@ -606,11 +606,16 @@ fn append_face(
                 (ctx.chord_error, ctx.endpoint_limit()),
                 |state| append_curved_face(state, ctx, face, surface, flip, &mut bound),
             )?;
-            deviation.add(DeviationPath::BRepFace, surface.family(), bound.finish());
+            deviation.add_directed(
+                DeviationPath::BRepFace,
+                surface.family(),
+                bound.finish(),
+                bound.mesh_to_exact(),
+            );
             return Ok(());
         }
     }
-    deviation.add(
+    deviation.add_both_ways(
         DeviationPath::BRepFace,
         "plane",
         planar_face_bound(
@@ -876,7 +881,7 @@ fn report_warp(rings: &[Ring], deviation: &mut Deviation) -> GeomResult<()> {
         GeomError::Degenerate(format!("planar face cannot be measured: {refusal}"))
     })?;
     if let Some(warp) = warp {
-        deviation.add(
+        deviation.add_both_ways(
             DeviationPath::BRepFace,
             crate::deviation::WARPED_BREP_FACE,
             DeviationBound::Certified(warp),
@@ -902,7 +907,7 @@ fn report_steiner(rings: &[Ring], steiner: &[Vec3], deviation: &mut Deviation) -
         GeomError::Degenerate(format!("planar face cannot be measured: {refusal}"))
     })?;
     if let Some(offset) = offset {
-        deviation.add(
+        deviation.add_both_ways(
             DeviationPath::BRepFace,
             crate::deviation::KEYHOLE_STEINER_POINT,
             DeviationBound::Certified(offset),
@@ -2757,6 +2762,11 @@ struct FaceBound<'s> {
     interior: Scalar,
     /// The worst trim lens or pcurve gap term.
     trim: Scalar,
+    /// The worst trim term the other way, mesh to surface (#492): a lens
+    /// between a pcurve and its chord is crossed from either side within
+    /// the same term; along an edge without a pcurve the term reaches the
+    /// 3D chord, and the edge lies its chord bound further.
+    trim_back: Scalar,
     unbounded: Option<&'static str>,
 }
 
@@ -2771,7 +2781,23 @@ impl<'s> FaceBound<'s> {
             oracle,
             interior: 0.0,
             trim: 0.0,
+            trim_back: 0.0,
         }
+    }
+
+    /// Fold in a trim term, and what the edge lies beyond it when the mesh
+    /// is measured against the surface.
+    fn trimmed(&mut self, term: Scalar, edge: Scalar) {
+        self.trim = self.trim.max(term);
+        self.trim_back = self.trim_back.max(term + edge);
+    }
+
+    /// [`Self::finish`] for the other direction: how far a point of the
+    /// face's triangles lies from the exact face.
+    fn mesh_to_exact(&self) -> Option<Scalar> {
+        self.unbounded
+            .is_none()
+            .then_some((self.interior + self.trim_back) * (1.0 + 1e-12))
     }
 
     fn unbounded(&mut self, reason: &'static str) {
@@ -2817,7 +2843,7 @@ impl<'s> FaceBound<'s> {
                 self.unbounded("surface has no derivative bound over a trim");
                 return;
             };
-            self.trim = self.trim.max(g * d);
+            self.trimmed(g * d, 0.0);
         }
     }
 
@@ -2836,7 +2862,7 @@ impl<'s> FaceBound<'s> {
             return;
         }
         match self.lipschitz(end.min(near), end.max(near)) {
-            Some(g) => self.trim = self.trim.max(g * gap),
+            Some(g) => self.trimmed(g * gap, 0.0),
             None => self.unbounded("surface has no derivative bound over a trim gap"),
         }
     }

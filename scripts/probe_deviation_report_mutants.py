@@ -28,6 +28,10 @@ K = "crates/execution/compile/src/certify.rs"
 P = "crates/execution/compile/src/deviation/paths.rs"
 D = "crates/execution/compile/src/deviation.rs"
 R = "crates/algorithms/construction/construct/src/profile.rs"
+I = "crates/execution/compile/src/brep/inversion.rs"
+W = "crates/execution/compile/src/deviation/boolean.rs"
+TWO_SIDED = ["-p", "axiolid-mesh-compile", "--test", "two_sided"]
+INVERSION = ["-p", "axiolid-mesh-compile", "--test", "edge_inversion"]
 REPORT = ["-p", "axiolid-mesh-compile", "--test", "deviation_report"]
 BOUND = ["-p", "axiolid-evaluate", "--lib", "bound"]
 CERTIFY = ["-p", "axiolid-mesh-compile", "--lib"]
@@ -59,8 +63,8 @@ MUTANTS = [
      '    ((ab * bc * ca).sqrt() / (2.0 * twice_area)).max(0.5 * longest.sqrt())',
      '    0.5 * longest.sqrt()', [CERTIFY, REPORT]),
     ('B-rep trim lens ignored', B,
-     '            self.trim = self.trim.max(g * d);',
-     '            self.trim = self.trim.max(0.0 * g * d);', [REPORT]),
+     '            self.trimmed(g * d, 0.0);',
+     '            self.trimmed(0.0 * g * d, 0.0);', [REPORT]),
     ('B-rep vertex offset ignored', B,
      '            self.interior = self.interior.max(interp + offset);',
      '            self.interior = self.interior.max(interp + 0.0 * offset);', [CERTIFY, REPORT]),
@@ -86,6 +90,28 @@ MUTANTS = [
     ('instance stretch ignored', D,
      '        let factor = stretch(transform);',
      '        let factor = 1.0;', [REPORT]),
+    # Both directions (#492).
+    ('a certified tube reads as two-sided', P,
+     '        _ => Deviation::one(path, detail, bound),',
+     '        _ => Deviation::both_ways(path, detail, bound),', [TWO_SIDED]),
+    ('a proof reads as one-sided', P,
+     '        DeviationBound::Proven(_) => Deviation::both_ways(path, detail, bound),',
+     '        DeviationBound::Proven(_) => Deviation::one(path, detail, bound),', [TWO_SIDED]),
+    ('a curved boolean reads as two-sided', W,
+     '    let back = reverse.and_then(DeviationBound::value);',
+     '    let back = reverse.map_or(bound.value(), DeviationBound::value);', [TWO_SIDED]),
+    ('an uncertified direction is dropped, not kept', D,
+     '            c.mesh_to_exact.map(|value| worst.max(value))',
+     '            Some(c.mesh_to_exact.map_or(worst, |value| worst.max(value)))', [TWO_SIDED]),
+    ('two-sided bound without the other direction', D,
+     '                .map(|(a, b)| a.max(b)),\n            contributions',
+     '                .map(|(a, _)| a),\n            contributions', [INVERSION]),
+    ('a placement leaves the other direction unscaled', D,
+     '                        .map(|value| grown(value, factor, rounding + frame)),',
+     '                        .map(|value| grown(value, 3.0, rounding + frame)),', [TWO_SIDED]),
+    ('an edge without a pcurve adds no chord the other way', I,
+     '            self.trimmed(term, span.chord);\n        }',
+     '            self.trimmed(term, 0.0);\n        }', [INVERSION]),
 ]
 
 probe_lib.main(MUTANTS, timeout=1800)

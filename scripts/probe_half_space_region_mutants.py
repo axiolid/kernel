@@ -145,8 +145,8 @@ MUTANTS = [
      "            built_tool.is_some_and("),
     # The deviation of an empty result.
     ("D1 an empty result against an empty mesh is unbounded", DEVIATION,
-     "    with_readings(EMPTY_RESULT, DeviationBound::Certified(0.0), report)",
-     "    with_readings(EMPTY_RESULT, DeviationBound::Unbounded(\"mutant\"), report)"),
+     "    with_readings(\n        EMPTY_RESULT,\n        DeviationBound::Certified(0.0),\n        Some(0.0),\n        report,\n    )",
+     "    with_readings(\n        EMPTY_RESULT,\n        DeviationBound::Unbounded(\"mutant\"),\n        Some(0.0),\n        report,\n    )"),
     ("D2 an empty mesh is never read", DEVIATION,
      "    if mesh.indices.is_empty() {\n"
      "        return with_readings(",
@@ -233,7 +233,7 @@ MUTANTS = [
      "return if emptiness_is_exact(&subject, &solid, operator) {",
      "return if true {"),
     ("F3a an empty result ignores its readings", DEVIATION,
-     "    with_readings(EMPTY_RESULT, DeviationBound::Certified(0.0), report)",
+     "    with_readings(\n        EMPTY_RESULT,\n        DeviationBound::Certified(0.0),\n        Some(0.0),\n        report,\n    )",
      "    Deviation::one(\n"
      "        DeviationPath::Boolean,\n"
      "        EMPTY_RESULT,\n"
