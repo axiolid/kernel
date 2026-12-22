@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A planar sector swept by a partial turn is used reversed where its profile
+  segment leaves the axis, with its loop anticlockwise about its surface's
+  normal, as the full turn's annulus and cap are (#503).
+
 ## [0.4.0] - 2026-11-13
 
 ### Changed

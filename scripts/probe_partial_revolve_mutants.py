@@ -33,6 +33,7 @@ MUTANTS = [
     ('crossing section accepted', P, '    if min < -epsilon && max > epsilon {', '    if false {', TESTS),
     ('tube reaching the axis accepted', P, '                if radius >= centre.x.abs() - Scalar::EPSILON {', '                if false {', TESTS),
     ('turn beyond a full turn not named', X, '    if angle.abs() > TAU + tolerance.linear() {', '    if false {', TESTS),
+    ('an outward sector keeps its clockwise loop', P, '        if clockwise {\n            uses.reverse();', '        if false {\n            uses.reverse();', TESTS),
     ('partial turn built as a full turn', X, '        return revolve_partial(profile, &frame, angle, tolerance);', '        let _ = revolve_partial;', TESTS),
 ]
 

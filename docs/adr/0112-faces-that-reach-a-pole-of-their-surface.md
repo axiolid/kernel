@@ -278,13 +278,14 @@ the argument needs it on any other support.
   coarse and its spans into the poles cannot be shown regular.
 - The generic regime is first order at the pole and can reach the
   certified refinement depth near it.
-- Unrelated to poles, found here: a partial turn from
-  `revolve_profile_exact` tessellates with its base sector's triangles laid
-  against the wall's rim the wrong way round (a three-quarter cylinder as a
-  three-quarter cone), so it is not reported a solid; the cut faces and the
-  wall close. The sector's loop runs clockwise about its plane's normal
-  with the face forward, which the planar path reads by its winding and the
-  curved path by the face's orientation alone.
+- Unrelated to poles, found here and since fixed (#503): the curved path took
+  a face's side from its flags alone, while an exact B-rep's walls may be used
+  forward with a loop that runs clockwise in the parameters. A revolved
+  section with a falling segment (a ring's inner wall, a partial turn's base)
+  was not reported a solid. An exact B-rep's curved faces now take their side
+  from the outer loop's winding, as the planar path, the audit and mass
+  properties (ADR 0073) do; a graph B-rep's keep the flags, since its producer
+  may walk a reversed face's loop about either normal.
 
 **Follow-ups / risks to watch**
 

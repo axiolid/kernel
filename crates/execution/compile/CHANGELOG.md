@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- An exact B-rep's curved face takes its side from the way its outer loop
+  runs, as the topology audit and mass properties read it. A revolved section
+  with a falling profile segment (a ring, a partial cylinder or cone) was
+  tessellated with that wall or sector inside out and not reported a solid
+  (#503).
+
 ## [0.3.51] - 2026-12-22
 
 ### Added

@@ -34,7 +34,11 @@
 //! Every ring is walked so the material is on its left in `(r, h)`: the
 //! outer ring anticlockwise, each hole clockwise. Walls then follow the
 //! full-turn convention (face forward, loop anticlockwise in `(u, v)` for a
-//! rising segment). The start cap's plane normal `radial(u0) x axis` points
+//! rising segment). A planar sector's loop is the same walk, but its surface
+//! is a plane whose normal is the axis whichever way the segment runs: where
+//! the segment leaves the axis the walk is clockwise about it, so the face is
+//! used reversed and its loop walked backwards, as the full turn's cap and
+//! annulus are (#503). The start cap's plane normal `radial(u0) x axis` points
 //! against the sweep, out of the material, so it is used forward; the end
 //! cap's points into the material, so it is used reversed.
 
@@ -549,6 +553,8 @@ impl Sweep {
         (here, there): (Station, Station),
     ) -> FaceId {
         let (u0, u1) = (self.u0, self.u1);
+        // Whether the walk is clockwise about the surface's normal.
+        let clockwise = matches!(wall, Wall::Planar { .. }) && there.radius > here.radius;
         // Each use: edge, orientation, pcurve, pcurve interval.
         let mut uses: Vec<(EdgeId, Orientation, Curve2, Interval)> = Vec::with_capacity(4);
         let surface = match *wall {
@@ -637,6 +643,16 @@ impl Sweep {
                 surface
             }
         };
+        if clockwise {
+            uses.reverse();
+            for (_, orientation, _, interval) in &mut uses {
+                *orientation = match *orientation {
+                    Orientation::Forward => Orientation::Reversed,
+                    Orientation::Reversed => Orientation::Forward,
+                };
+                *interval = Interval::new(interval.end, interval.start);
+            }
+        }
         let loop_id = add_loop(builder, uses);
         builder.topology_mut().add_face(Face {
             surface: Some(surface),
@@ -645,7 +661,11 @@ impl Sweep {
                 orientation: Orientation::Forward,
                 outer: true,
             }],
-            orientation: Orientation::Forward,
+            orientation: if clockwise {
+                Orientation::Reversed
+            } else {
+                Orientation::Forward
+            },
         })
     }
 }

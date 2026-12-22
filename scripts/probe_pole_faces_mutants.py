@@ -103,6 +103,16 @@ MUTANTS = [
     ("demotion removed", P,
      "                Some(terms) if terms.rest <= budget => row.push(triangle),\n",
      "                Some(_) => row.push(triangle),\n"),
+    # The side of an exact B-rep's curved face (#503).
+    ("an exact face's side read from its flags alone", B,
+     "        if index == 0 && ctx.facing == Facing::Loop {\n",
+     "        if false {\n"),
+    ("a graph face's side read from its loop", B,
+     "        if index == 0 && ctx.facing == Facing::Loop {\n",
+     "        if index == 0 {\n"),
+    ("the winding read the wrong way", B,
+     "    (twice != 0.0).then_some(twice < 0.0)\n",
+     "    (twice != 0.0).then_some(twice > 0.0)\n"),
     # The uneven lattice of a ring with a pole row.
     ("a pole ring with uneven samples left to the clipper", B,
      "    if uniform.is_some() || !has_pole_row(boundary) {\n",

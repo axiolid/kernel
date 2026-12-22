@@ -607,43 +607,84 @@ fn faces_reaching_an_apex_or_a_pole_are_solids_within_their_bound() {
     }
 }
 
-/// Three quarters of the cone mesh within the certified bound, the wall
-/// closing on its apex row and its two cut faces. The base, a sector
-/// bounded by straight and curved edges, is laid against the wall's rim
-/// the wrong way round, as a three-quarter cylinder's is, with no pole: a
-/// defect of partial turns, not of poles. Every open edge lies in the base.
+/// The walls of an extruded hole: a tube, whose inner wall runs the other way
+/// round than its outer one.
 #[test]
-fn three_quarters_of_a_cone_close_at_their_apex() {
-    let corners = [(0.0, 0.0), (1.5, 0.0), (0.0, 2.0)].map(|(x, y)| Point2::new(x, y));
-    let cone = contour(
-        (0..3)
-            .map(|i| segment(corners[i], corners[(i + 1) % 3]))
-            .collect(),
+fn an_extruded_tube_is_a_closed_solid() {
+    let tube = Profile::Circle(CircleProfile {
+        radius: 1.0,
+        thickness: Some(0.25),
+    });
+    let exact = extrude_profile_exact(&tube, Vec3::Z, 0.5, TOLERANCE).expect("a tube");
+    let (mesh, deviation) = mesh_of(&exact, 1e-3);
+    let bound = deviation.bound().expect("a certified bound");
+    let (volume, area) = (
+        exact_volume(&exact),
+        exact_properties(&exact, TOLERANCE).unwrap().area,
     );
-    let square = [(0.0, 0.0), (1.5, 0.0), (1.5, 2.0), (0.0, 2.0)].map(|(x, y)| Point2::new(x, y));
-    let cylinder = contour(
-        (0..4)
-            .map(|i| segment(square[i], square[(i + 1) % 4]))
-            .collect(),
-    );
-    for (name, profile) in [("cone", &cone), ("cylinder", &cylinder)] {
-        let exact = revolve_profile_exact(profile, Point3::ZERO, Vec3::Y, 1.5 * PI, TOLERANCE)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let (mesh, _, deviation) = tessellate_exact(&exact, TOLERANCE, 1e-3, 0.0)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let bound = deviation.bound().expect("a certified bound");
-        assert!(bound <= 1e-3, "{name}: bound {bound:e} above the budget");
-        let open = open_edges(&mesh);
-        assert!(
-            !open.is_empty(),
-            "{name}: the base closes now: assert a solid"
+    assert!((volume - PI * (1.0 - 0.5625) * 0.5).abs() < 1e-12);
+    assert!((mesh_volume(&mesh) - volume).abs() <= bound * area);
+    assert_within_bound(&exact, &mesh, &deviation);
+}
+
+/// Turns close, partial and whole (#503): a planar sector faces out of the
+/// material whichever way its segment runs, and a wall swept by a falling
+/// segment, whose loop runs clockwise in its parameters, faces the axis. The
+/// base of a cylinder leaves the axis and its top comes back; a ring has both
+/// off the axis and a falling wall inside; a cone standing on its apex has
+/// only the top.
+#[test]
+fn revolved_sections_are_closed_solids_whichever_way_their_segments_run() {
+    let turn = 1.5 * PI;
+    // (name, section, volume of the full turn).
+    let cases: [(&str, &[(f64, f64)], f64); 4] = [
+        (
+            "cylinder",
+            &[(0.0, 0.0), (1.5, 0.0), (1.5, 2.0), (0.0, 2.0)],
+            PI * 2.25 * 2.0,
+        ),
+        (
+            "cone",
+            &[(0.0, 0.0), (1.5, 0.0), (0.0, 2.0)],
+            PI * 2.25 * 2.0 / 3.0,
+        ),
+        (
+            "cone on its apex",
+            &[(0.0, 0.0), (1.5, 2.0), (0.0, 2.0)],
+            PI * 2.25 * 2.0 / 3.0,
+        ),
+        (
+            "ring",
+            &[(1.0, 0.0), (2.0, 0.0), (2.0, 0.5), (1.0, 0.5)],
+            PI * 3.0 * 0.5,
+        ),
+    ];
+    for (name, section, full) in cases {
+        let corners: Vec<Point2> = section.iter().map(|&(x, y)| Point2::new(x, y)).collect();
+        let count = corners.len();
+        let profile = contour(
+            (0..count)
+                .map(|i| segment(corners[i], corners[(i + 1) % count]))
+                .collect(),
         );
-        for (x, y) in open {
-            let (p, q) = (mesh.positions[x as usize], mesh.positions[y as usize]);
+        for angle in [turn, -turn, 2.0 * PI] {
+            let volume = full * angle.abs() / (2.0 * PI);
+            let name = format!("{name} through {angle:.2}");
+            let exact = revolve_profile_exact(&profile, Point3::ZERO, Vec3::Y, angle, TOLERANCE)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (mesh, closure, deviation) = tessellate_exact(&exact, TOLERANCE, 1e-3, 0.0)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(closure, MeshClosure::Solid, "{name}");
+            assert!(open_edges(&mesh).is_empty(), "{name}");
+            let bound = deviation.bound().expect("a certified bound");
+            assert!(bound <= 1e-3, "{name}: bound {bound:e} above the budget");
+            let area = exact_properties(&exact, TOLERANCE).unwrap().area;
+            let got = mesh_volume(&mesh);
             assert!(
-                p.y == 0.0 && q.y == 0.0,
-                "{name}: open off the base, {p} {q}"
+                (got - volume).abs() <= bound * area,
+                "{name}: volume {got} against {volume}"
             );
+            assert_within_bound(&exact, &mesh, &deviation);
         }
     }
 }

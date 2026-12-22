@@ -85,7 +85,43 @@ fn revolve_about(profile: &Profile, axis_x: f64, direction: Vec3, angle: f64) ->
     );
     let topology = axiolid_topology::audit_brep(solid.topology());
     assert!(topology.is_closed_manifold(), "{topology:?}");
+    planar_loops_run_about_their_normal(&solid);
     solid
+}
+
+/// Every planar face's loops enclose its area anticlockwise about its
+/// surface's normal, whichever way the profile segment that sweeps it runs
+/// (#503): the face's flag, not its loop, then says which side is out.
+fn planar_loops_run_about_their_normal(solid: &ExactBRep) {
+    let topology = solid.topology();
+    for face in topology.faces() {
+        let Some(Surface::Plane(_)) = face.surface.map(|id| &solid.surfaces()[id.index()]) else {
+            continue;
+        };
+        let mut twice = 0.0;
+        for bound in &face.bounds {
+            assert_eq!(bound.orientation, axiolid_topology::Orientation::Forward);
+            let mut points = Vec::new();
+            for (index, use_) in topology.loops()[bound.loop_id.index()]
+                .edges
+                .iter()
+                .enumerate()
+            {
+                let pcurve = &solid.curves2()[use_.pcurve.expect("a pcurve").index()];
+                let interval = solid
+                    .pcurve_interval(bound.loop_id, index)
+                    .expect("an interval");
+                points.extend((0..64).map(|k| {
+                    let t = interval.start + (interval.end - interval.start) * f64::from(k) / 64.0;
+                    axiolid_evaluate::evaluate2(pcurve, t).expect("a point")
+                }));
+            }
+            for (k, a) in points.iter().enumerate() {
+                twice += a.perp_dot(points[(k + 1) % points.len()]);
+            }
+        }
+        assert!(twice > 0.0, "a planar loop runs clockwise: {twice}");
+    }
 }
 
 fn measure(solid: &ExactBRep) -> MassProperties {

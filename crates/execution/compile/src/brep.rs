@@ -322,7 +322,13 @@ pub fn tessellate(
     // Structure before handles: a broken topology is reported as such, not
     // as the first handle that does not resolve.
     check_tessellable(brep)?;
-    tessellate_resolved(&view::from_graph(brep, graph)?, tolerance, chord_error, 0.0)
+    tessellate_resolved(
+        &view::from_graph(brep, graph)?,
+        tolerance,
+        chord_error,
+        0.0,
+        Facing::Flags,
+    )
 }
 
 /// Structure before geometry. A dangling handle or an open loop produces a
@@ -348,6 +354,8 @@ fn check_tessellable<C3, C2, S>(brep: &BRep<C3, C2, S>) -> GeomResult<()> {
 /// An exact boolean closes its result only within its reading, so a
 /// pcurve's end may sit up to `endpoint_slack` from its topology vertex,
 /// where a graph B-rep's may sit only within the chord budget (#413).
+///
+/// A curved face's side is read from its outer loop ([`Facing::Loop`]).
 pub(crate) fn tessellate_exact(
     exact: &axiolid_brep::ExactBRep,
     tolerance: axiolid_core::Tolerance,
@@ -361,7 +369,22 @@ pub(crate) fn tessellate_exact(
         tolerance,
         chord_error,
         endpoint_slack,
+        Facing::Loop,
     )
+}
+
+/// Where a curved face's side comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Facing {
+    /// The orientation flags of the face and its outer bound alone. A graph
+    /// B-rep may walk a reversed face's loop about the surface's normal or
+    /// about the face's; its flags say which side either way.
+    Flags,
+    /// The way its outer loop runs in the parameters, turned by the face's
+    /// flag, as the topology audit and mass properties (ADR 0073) read an
+    /// exact B-rep. Its walls are built that way: one swept by a falling
+    /// profile segment is used forward and its loop runs clockwise (#503).
+    Loop,
 }
 
 /// [`tessellate`] over a B-rep whose supports are already resolved (#412).
@@ -370,6 +393,7 @@ fn tessellate_resolved(
     tolerance: axiolid_core::Tolerance,
     chord_error: Scalar,
     endpoint_slack: Scalar,
+    facing: Facing,
 ) -> GeomResult<(TriMesh, MeshClosure, Deviation)> {
     check_tessellation_input_budget(brep)?;
     check_tessellable(brep)?;
@@ -450,6 +474,7 @@ fn tessellate_resolved(
         tolerance,
         chord_error,
         endpoint_slack,
+        facing,
         closure,
         splits: shared_edge_splits(brep, &shells),
     };
@@ -560,6 +585,8 @@ struct FaceContext<'a> {
     /// the first pcurve end welded to its topology vertex: an exact
     /// boolean's reading (#413); zero for a graph B-rep.
     endpoint_slack: Scalar,
+    /// Where a curved face's side comes from.
+    facing: Facing,
     /// What the tessellated shells are: [`MeshClosure::Surface`] for a
     /// surface model, where a planar face that encloses no area covers
     /// nothing and is skipped (#171). In a solid it stays refused.
@@ -1436,6 +1463,8 @@ struct CurvedBoundary {
     uv: Vec<axiolid_core::Point2>,
     shared: Vec<u32>,
     hole_starts: Vec<usize>,
+    /// Whether the triangles, laid anticlockwise in the parameters, are to be
+    /// turned beside the face's own flag ([`Facing`]).
     winding_reversed: bool,
 }
 
@@ -1845,8 +1874,35 @@ fn curved_boundary(
         out.uv.extend_from_slice(&raw_uv[start..end]);
         out.shared.extend_from_slice(&raw_shared[start..end]);
         unwrap_parameter_ring(surface, &mut out.uv[ring_start..], outer_anchor)?;
+        if index == 0 && ctx.facing == Facing::Loop {
+            // The ring as the bound walks it, so its flag is spent. A rim that
+            // runs once round the surface has no side in the parameters, and
+            // the flags stay.
+            if let Some(clockwise) = runs_clockwise(surface, &out.uv) {
+                out.winding_reversed = clockwise;
+            }
+        }
     }
     Ok(out)
+}
+
+/// Whether an unwrapped ring runs clockwise in the parameters, by the sign of
+/// its area; `None` when it does not close there or has no area.
+fn runs_clockwise(surface: Support<'_>, ring: &[Point2]) -> Option<bool> {
+    let (first, last) = (*ring.first()?, *ring.last()?);
+    let (u_period, v_period) = surface.periods();
+    let apart = |a: Scalar, b: Scalar, period: Option<Scalar>| {
+        period.is_some_and(|period| (a - b).abs() > 0.5 * period)
+    };
+    if apart(first.x, last.x, u_period) || apart(first.y, last.y, v_period) {
+        return None;
+    }
+    let twice: Scalar = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| (*a - first).perp_dot(*b - first))
+        .sum();
+    (twice != 0.0).then_some(twice < 0.0)
 }
 
 /// Intern one edge's 3D samples, or return the existing ones.
