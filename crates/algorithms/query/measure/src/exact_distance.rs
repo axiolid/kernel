@@ -1870,11 +1870,13 @@ fn plan_patches_overlap(
         }
     }
     let at = poly.iter().fold(Point2::ZERO, |s, p| s + *p) / poly.len() as Scalar;
-    let scale = pa
-        .iter()
-        .chain(pb.iter())
-        .fold(1.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
-    let margin = 1e-9 * scale;
+    // The centroid and the edges are known to a few units in the last place of
+    // their coordinates, and the clip to a part of the patches' own size; read
+    // off the coordinates alone the margin was millimetres at a site's (#440).
+    let ring = || pa.iter().chain(pb.iter());
+    let scale = ring().fold(1.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
+    let extent = ring().fold(0.0f64, |m, p| m.max((*p - pa[0]).length()));
+    let margin = 64.0 * Scalar::EPSILON * scale + 1e-9 * extent;
     let clears = |ring: &[Point2; 4]| {
         (0..4).all(|k| {
             let (e0, e1) = (ring[k], ring[(k + 1) % 4]);

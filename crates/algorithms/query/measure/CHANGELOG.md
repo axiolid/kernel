@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Plan overlap, face domains (`FaceDomain`) and the layout of a body's items are
+  decided at georeferenced coordinates as at the origin. Their slacks were a part
+  in 1e9 of where the geometry sits, millimetres at a site's coordinates, and are
+  now that part of its own size plus the rounding of its coordinates (#440).
+
 ## [0.3.15] - 2026-11-13
 
 ### Changed

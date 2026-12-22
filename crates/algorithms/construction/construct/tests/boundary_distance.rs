@@ -10,7 +10,10 @@ use axiolid_brep::ExactBRep;
 use axiolid_construct::boolean_exact::{boolean_arc_prisms_exact, ArcPrism};
 use axiolid_construct::extrude::extrude_profile_exact;
 use axiolid_core::{BooleanOperator, Point2, Tolerance, Vec3};
-use axiolid_measure::{boundary_clearance, boundary_distance, Clearance};
+use axiolid_measure::{
+    boundary_clearance, boundary_distance, one_sided_body_boundary_hausdorff, plan_overlap,
+    BodyMeasureError, Clearance, FaceDomain, PlanOverlap,
+};
 use axiolid_overlay::ArcRing;
 use axiolid_profile::{CircleProfile, Profile};
 
@@ -442,4 +445,93 @@ fn clearance_far_from_the_origin_is_decided() {
     assert_eq!(above, Clearance::Above);
     let (_, exact) = boundary_clearance(&wall, &column, truth, tol()).expect("decided");
     assert_eq!(exact, Clearance::Indeterminate);
+}
+
+/// Corners of `[x0, x1] x [y0, y1]`, moved to the georeferenced position.
+fn site_rect(x0: f64, x1: f64, y0: f64, y1: f64) -> [Point2; 4] {
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| Point2::new(FAR_X + x, FAR_Y + y))
+}
+
+/// A strip of overlap 3 mm wide is shown at a site's coordinates, where the
+/// margin was once 5.6 mm (#440).
+#[test]
+fn a_thin_plan_overlap_is_shown_far_from_the_origin() {
+    let a = block(&site_rect(0.0, 4.0, 0.0, 1.0), 0.0, 3.0);
+    let b = block(&site_rect(1.0, 3.0, 0.997, 2.0), 5.0, 6.0);
+    let found = plan_overlap(&a, &b, tol()).expect("decided");
+    let PlanOverlap::Overlapping { at } = found else {
+        panic!("{found:?}");
+    };
+    assert!(at.y > FAR_Y + 0.997 && at.y < FAR_Y + 1.0, "{at:?}");
+}
+
+/// Points a millimetre either side of a trim are decided on a face charted in
+/// a site's coordinates (#440).
+#[test]
+fn a_face_domain_decides_beside_its_trim_far_from_the_origin() {
+    let slab = block(&site_rect(0.0, 4.0, 0.0, 2.0), 0.0, 1.0);
+    let topology = slab.topology();
+    let mut decided = 0;
+    for index in 0..topology.faces().len() {
+        let face = topology.face_id_at(index).unwrap();
+        let domain = FaceDomain::new(&slab, face, tol())
+            .expect("a domain")
+            .expect("classifiable");
+        let (lo, hi) = domain.bounds();
+        let mid = (lo + hi) * 0.5;
+        for (at, inside) in [
+            (Point2::new(mid.x + 0.01, lo.y + 1e-3), true),
+            (Point2::new(mid.x + 0.01, hi.y - 1e-3), true),
+            (Point2::new(mid.x + 0.01, lo.y - 1e-3), false),
+            (Point2::new(mid.x + 0.01, hi.y + 1e-3), false),
+        ] {
+            let found = domain.contains(at).expect("evaluates");
+            assert_eq!(found, Some(inside), "face {index} at {at:?}");
+            decided += usize::from(lo.abs().max_element() > 1e5);
+        }
+    }
+    assert!(decided > 0, "no face is charted in site coordinates");
+}
+
+/// Items of a body that sink 3 mm into each other are refused at a site's
+/// coordinates as at the origin, and one that clears another's box by 3 mm is
+/// not taken for its cavity (#440).
+#[test]
+fn a_bodys_items_are_laid_out_far_from_the_origin_as_at_the_origin() {
+    let probe = [block(&site_rect(10.0, 11.0, 0.0, 1.0), 0.0, 3.0)];
+    let sunk = [
+        block(&site_rect(0.0, 1.0, 0.0, 1.0), 0.0, 3.0),
+        block(&site_rect(0.0, 1.0, 0.997, 2.0), 0.0, 3.0),
+    ];
+    let found = one_sided_body_boundary_hausdorff(&sunk, &probe, 1e-2, tol());
+    assert!(
+        matches!(found, Err(BodyMeasureError::ItemsOverlap { .. })),
+        "{found:?}"
+    );
+    let ell = [
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 4.0),
+        (0.0, 4.0),
+    ]
+    .map(|(x, y)| Point2::new(FAR_X + x, FAR_Y + y));
+    let ell = boolean_arc_prisms_exact(
+        &ArcPrism {
+            section: ArcRing::from_points(&ell),
+            bottom: 0.0,
+            top: 3.0,
+        },
+        &ArcPrism {
+            section: ArcRing::from_points(&site_rect(-1.0, 5.0, -1.0, 5.0)),
+            bottom: 0.0,
+            top: 3.0,
+        },
+        BooleanOperator::Intersection,
+        tol(),
+    )
+    .expect("an L");
+    let nested = [ell, block(&site_rect(1.1, 3.9, 1.1, 4.003), 0.0, 3.0)];
+    one_sided_body_boundary_hausdorff(&nested, &probe, 1e-2, tol()).expect("two items apart");
 }

@@ -909,6 +909,13 @@ struct Plane {
     gap: Scalar,
 }
 
+/// How far two projections in the range `[lo, hi]` may differ and be one: a
+/// part of the range's own width, and a few units in the last place of the
+/// coordinates it is made of.
+fn range_slack((lo, hi): (Scalar, Scalar)) -> Scalar {
+    1e-9 * (1.0 + (hi - lo)) + 64.0 * Scalar::EPSILON * lo.abs().max(hi.abs())
+}
+
 /// How the items' ranges along the unit `d` lie: certainly apart (a
 /// positive gap), within rounding of a plane between them, overlapping by
 /// no more than `tolerance`, or overlapping more.
@@ -920,8 +927,8 @@ fn separate(
 ) -> Result<Separation, ExactMeasureError> {
     let (a_lo, a_hi) = extent(a, d)?;
     let (b_lo, b_hi) = extent(b, d)?;
-    let scale = a_lo.abs().max(a_hi.abs()).max(b_lo.abs()).max(b_hi.abs());
-    let slack = 1e-9 * (1.0 + scale);
+    // The bodies' own size, and the rounding of where they are (#440).
+    let slack = range_slack((a_lo.min(b_lo), a_hi.max(b_hi)));
     let mut found = Separation::Overlapping;
     for (gap, d, level) in [
         (b_lo - a_hi, d, 0.5 * (a_hi + b_lo)),
@@ -1138,7 +1145,7 @@ fn sticks_out(a: &Side<'_>, b: &Side<'_>) -> Result<bool, ExactMeasureError> {
     let outside = |p: Point3| {
         (0..3).any(|axis| {
             let (lo, hi) = boxes[axis];
-            let margin = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
+            let margin = range_slack((lo, hi));
             p[axis] < lo - margin || p[axis] > hi + margin
         })
     };

@@ -369,6 +369,8 @@ pub(crate) struct Domain<'a> {
     across: Option<Scalar>,
     /// The pole the domain reaches and the net winding that reaches it.
     pole: Option<(Scalar, i64)>,
+    /// The boundary's size along each (possibly swapped) coordinate.
+    extent: Vec2,
     /// Box of the domain, in unswapped `(u, v)`.
     pub(crate) min: Point2,
     pub(crate) max: Point2,
@@ -476,8 +478,16 @@ fn scanned_turns(curve: &Curve2, lo: Scalar, hi: Scalar) -> Option<Vec<Scalar>> 
     Some(out)
 }
 
-fn slack(value: Scalar) -> Scalar {
-    1e-9 * (1.0 + value.abs())
+/// How far two coordinates near `value` may differ and be one, in a domain
+/// `extent` wide along that axis.
+///
+/// The domain's own size sets how well its trims are known; where it sits only
+/// adds the rounding of its coordinates, a few units in the last place of
+/// them. Read off the coordinate alone the slack was millimetres on a face
+/// charted in site coordinates, and every point that near a trim undecided
+/// (#440).
+fn slack(value: Scalar, extent: Scalar) -> Scalar {
+    1e-9 * (1.0 + extent) + 64.0 * Scalar::EPSILON * value.abs()
 }
 
 impl<'a> Domain<'a> {
@@ -537,14 +547,24 @@ impl<'a> Domain<'a> {
         if arcs.is_empty() {
             return Ok(None);
         }
+        let (least, most) = arcs.iter().fold(
+            (
+                Point2::splat(Scalar::INFINITY),
+                Point2::splat(Scalar::NEG_INFINITY),
+            ),
+            |(lo, hi), arc| (lo.min(arc.a.min(arc.b)), hi.max(arc.a.max(arc.b))),
+        );
+        let extent = most - least;
         // Where two pieces meet, their ends are the same vertex evaluated
         // twice and may differ in the last bits. One value per vertex keeps
         // the ray test's left/right decision at that vertex the same for
         // both arcs.
         let mut vertices: Vec<Point2> = Vec::new();
         let mut snap = |p: Point2| -> Point2 {
-            let near =
-                |q: &Point2| (q.x - p.x).abs() <= slack(p.x) && (q.y - p.y).abs() <= slack(p.y);
+            let near = |q: &Point2| {
+                (q.x - p.x).abs() <= slack(p.x, extent.x)
+                    && (q.y - p.y).abs() <= slack(p.y, extent.y)
+            };
             if let Some(q) = vertices.iter().find(|q| near(q)) {
                 return *q;
             }
@@ -588,6 +608,7 @@ impl<'a> Domain<'a> {
             period,
             across,
             pole,
+            extent,
             min,
             max,
         }))
@@ -651,8 +672,8 @@ impl<'a> Domain<'a> {
     ) -> Result<bool, ExactMeasureError> {
         let (a_lo, a_hi) = (arc.a.min(arc.b), arc.a.max(arc.b));
         let (sx, sy) = (
-            slack(a_hi.x.abs().max(a_lo.x.abs())),
-            slack(a_hi.y.abs().max(a_lo.y.abs())),
+            slack(a_hi.x.abs().max(a_lo.x.abs()), self.extent.x),
+            slack(a_hi.y.abs().max(a_lo.y.abs()), self.extent.y),
         );
         if a_lo.x - sx > hi.x || a_hi.x + sx < lo.x || a_lo.y - sy > hi.y || a_hi.y + sy < lo.y {
             return Ok(false);
@@ -708,7 +729,8 @@ impl<'a> Domain<'a> {
                 };
                 let k = ((0.5 * (lo + hi) - q.y) / period).round();
                 let moved = q.y + k * period;
-                if moved >= lo - slack(lo) && moved <= hi + slack(hi) {
+                let extent = self.extent.y;
+                if moved >= lo - slack(lo, extent) && moved <= hi + slack(hi, extent) {
                     self.swap(Point2::new(q.x, moved))
                 } else {
                     p
@@ -719,16 +741,17 @@ impl<'a> Domain<'a> {
         // Outside the domain's box in a coordinate that does not wrap is
         // outside, certainly -- and it is where a ray cast along the box's
         // own edge could not decide.
-        let beyond = |value: Scalar, lo: Scalar, hi: Scalar| {
-            value < lo - slack(lo) || value > hi + slack(hi)
+        let extent = self.swap(self.extent);
+        let beyond = |value: Scalar, lo: Scalar, hi: Scalar, extent: Scalar| {
+            value < lo - slack(lo, extent) || value > hi + slack(hi, extent)
         };
         let (u_wraps, v_wraps) = if self.transpose {
             (false, self.period.is_some())
         } else {
             (self.period.is_some(), false)
         };
-        if (!u_wraps && beyond(p.x, self.min.x, self.max.x))
-            || (!v_wraps && beyond(p.y, self.min.y, self.max.y))
+        if (!u_wraps && beyond(p.x, self.min.x, self.max.x, extent.x))
+            || (!v_wraps && beyond(p.y, self.min.y, self.max.y, extent.y))
         {
             return Ok(Some(false));
         }
@@ -743,7 +766,7 @@ impl<'a> Domain<'a> {
             }
         }
         if let Some((pole, winding)) = self.pole {
-            if (pole - q.y).abs() <= slack(pole) {
+            if (pole - q.y).abs() <= slack(pole, self.extent.y) {
                 return Ok(None);
             }
             if pole > q.y {
@@ -783,7 +806,7 @@ impl<'a> Domain<'a> {
             return Ok(Some(0));
         }
         let weight = if b.x < a.x { 1 } else { -1 };
-        let dy = slack(y0);
+        let dy = slack(y0, self.extent.y);
         if a.y.min(b.y) > y0 + dy {
             return Ok(Some(weight));
         }

@@ -21,15 +21,30 @@ import probe_lib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 D = "crates/algorithms/query/measure/src/exact_distance.rs"
+DOMAIN = "crates/algorithms/query/measure/src/exact_domain.rs"
 B = "crates/algorithms/query/measure/src/exact_bodies.rs"
 P = "crates/algorithms/query/measure/src/exact_bodies/plan.rs"
 TESTS = [
+    ["-p", "axiolid-construct", "--test", "boundary_distance"],
     ["-p", "axiolid-construct", "--test", "plan_distance"],
     ["-p", "axiolid-construct", "--test", "plan_bodies"],
     ["-p", "axiolid-measure", "--all-features", "--lib"],
 ]
 
 MUTANTS = [
+    # Gates from a thing's size and its rounding, not from where it is (#440).
+    ("the overlap margin grows with the position", D,
+     "    let margin = 64.0 * Scalar::EPSILON * scale + 1e-9 * extent;\n",
+     "    let margin = 1e-9 * scale + 0.0 * extent;\n"),
+    ("the domain's slack grows with the position", DOMAIN,
+     "    1e-9 * (1.0 + extent) + 64.0 * Scalar::EPSILON * value.abs()\n",
+     "    1e-9 * (1.0 + 0.0 * extent + value.abs())\n"),
+    ("the bodies' slack grows with the position", B,
+     "    1e-9 * (1.0 + (hi - lo)) + 64.0 * Scalar::EPSILON * lo.abs().max(hi.abs())\n",
+     "    1e-9 * (1.0 + lo.abs().max(hi.abs()))\n"),
+    ("a box's margin grows with the position", B,
+     "            let margin = range_slack((lo, hi));\n",
+     "            let margin = 1e-9 * (1.0 + lo.abs().max(hi.abs()));\n"),
     ("the plan gap measured in space", D,
      "        (flat(b.centre - a.centre), a.plan_radius + b.plan_radius)\n    } else {",
      "        (b.centre - a.centre, a.plan_radius + b.plan_radius)\n    } else {"),
