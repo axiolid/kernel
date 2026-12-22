@@ -74,7 +74,7 @@ MUTANTS = [
     ('the behind layer order is not checked', VF, '        if !in_order {', '        if false && !in_order {', FACES),
     ('the registry ignores the behind budget', VF, '        if behind > limits.max_behind_surfaces {', '        if false && behind > limits.max_behind_surfaces {', FACES),
     ('regions are not ordered by what is behind them', VF, '            let order = order.then_with(|| behind_order(request, last_behind, &region.behind));', '            let order = order;', FACES),
-    ('the registry accepts a mixed single group', VF, '                if flags.contains(&Occlusion::Opaque) {', '                if false && flags.contains(&Occlusion::Opaque) {', FACES),
+    ('the registry accepts a mixed single group', VF, '        FaceGroups::Single if flags.contains(&Occlusion::Opaque) =>', '        FaceGroups::Single if false && flags.contains(&Occlusion::Opaque) =>', FACES),
     ('the registry accepts a region listing its own source', VF, '        if surface.layer == 0 && (surface.mesh, surface.source) == (region.mesh, region.source) {', '        if false && surface.layer == 0 && (surface.mesh, surface.source) == (region.mesh, region.source) {', FACES),
     ('the registry accepts an occluder before the last layer', VF, '        if occludes && surface.layer != last.layer {', '        if false && occludes && surface.layer != last.layer {', FACES),
     ('the registry accepts a cap behind a mesh that has none', VF, '        if surface.source == FaceSource::Cap\n', '        if false && surface.source == FaceSource::Cap\n', FACES),
@@ -84,7 +84,7 @@ MUTANTS = [
     ('hidden lines: seen-through segments are not checked', HR, '        || evidence.seen_through_segments != seen_through\n', '', LINES),
     ('hidden lines: see-through triangles are not checked', HR, '        || evidence.see_through_triangles != see_through_triangles(request.meshes)\n', '', LINES),
     ('a short occlusion slice is routed first', HR, '        validate_occlusion_lengths(request.meshes)?;\n', '', LINES),
-    ('the registry accepts a mixed face group', VF, '        if let Some(pair) = pairs.windows(2).find(|pair| pair[0].0 == pair[1].0) {', '        if let Some(pair) = pairs.windows(2).find(|pair| false && pair[0].0 == pair[1].0) {', FACES),
+    ('the registry accepts a mixed face group', VF, '                .find(|pair| pair[0].0 == pair[1].0)', '                .find(|pair| false && pair[0].0 == pair[1].0)', FACES),
     # Registration verifies a claim.
     ('hidden lines: register_conformant ignores a see-through claim', HR, REGISTER, '        if false && provider.supports_occlusion(Occlusion::SeeThrough) {', PROVIDERS + ["register_conformant"]),
     ('visible faces: register_conformant ignores a see-through claim', VF, REGISTER, '        if false && provider.supports_occlusion(Occlusion::SeeThrough) {', PROVIDERS + ["register_conformant"]),

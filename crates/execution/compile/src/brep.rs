@@ -1406,7 +1406,8 @@ fn chord_bound_across_breaks(
 
 /// Whether the pcurve span `[t0, t1]` has its certified 3D chord bound
 /// within `tolerance` (the terms [`certified_edge_count`] describes), or
-/// `None` when the bound cannot be had.
+/// `None` when the bound cannot be had. The pcurve's lens takes at most
+/// [`TRIM_SHARE`] of it.
 fn span_fits(
     oracle: &SupportOracle<'_>,
     (curve, breaks): (&axiolid_curve::Curve2, &[Scalar]),
@@ -1430,7 +1431,10 @@ fn span_fits(
         bounds.du * span.x.abs() + bounds.dv * span.y.abs()
     };
     let lipschitz = (bounds.du * bounds.du + bounds.dv * bounds.dv).sqrt();
-    let misses = lipschitz * d + along > tolerance;
+    let lens = lipschitz * d;
+    // A flat face's triangles need none of the budget.
+    let flat = [x, y, z] == [0.0; 3];
+    let misses = lens + along > tolerance || (!flat && lens > TRIM_SHARE * tolerance);
     Some(!misses)
 }
 
@@ -2180,10 +2184,16 @@ fn local_boundary_edges(
 /// Refine a curved face, also splitting where its certified bound misses
 /// the budget (#232) while that stays within the refinement limits.
 ///
-/// The certified splits are best effort, never a new refusal: if the pass
-/// that makes them runs out of depth or vertices, everything it added is
-/// discarded and the face is refined on the midpoint and centroid checks
-/// alone, as before, its bound then reported as it is.
+/// The face's bound is its worst triangle's and its worst trim lens's
+/// together, so the triangles get what the trims, sampled before, leave of the
+/// budget (#462). Trims that leave next to nothing have cost the budget by
+/// themselves, and the triangles settle within the whole of it.
+///
+/// The certified splits are best effort, never a new refusal: if a pass that
+/// makes them runs out of depth or vertices, or misses the budget at the
+/// smaller target, everything it added is discarded.
+/// The face is then refined to the whole budget, and failing that on the
+/// midpoint and centroid checks alone, its bound reported as it is.
 fn refine_curved_face(
     state: &mut CurvedMeshState<'_>,
     surface: Support<'_>,
@@ -2196,25 +2206,34 @@ fn refine_curved_face(
     let indices = state.mesh.indices.len();
     let local = state.face_local_vertices;
     let records = *state.total_curved_records;
-    match refine_pass(
-        state,
-        surface,
-        triangles.clone(),
-        next_local,
-        flip,
-        bound,
-        true,
-    ) {
-        Err(GeomError::BudgetExceeded { resource }) => {
-            let _ = resource;
-            state.mesh.positions.truncate(positions);
-            state.mesh.indices.truncate(indices);
-            state.face_local_vertices = local;
-            *state.total_curved_records = records;
-            refine_pass(state, surface, triangles, next_local, flip, bound, false)
+    let budget = state.chord_error;
+    let before = (bound.interior, bound.unbounded);
+    let left = budget - bound.trim;
+    let shared = (left < budget && left > LEAST_INTERIOR * budget).then_some(left);
+    for target in shared.into_iter().chain([budget]) {
+        let pass = refine_pass(
+            state,
+            surface,
+            triangles.clone(),
+            next_local,
+            flip,
+            bound,
+            Some(target),
+        );
+        // Splits stop at a face's vertex budget wherever they are then, so a
+        // target the face cannot reach may leave it coarser than the whole
+        // budget would.
+        let short = target < budget && bound.interior + bound.trim > budget;
+        if !(short || matches!(pass, Err(GeomError::BudgetExceeded { .. }))) {
+            return pass;
         }
-        other => other,
+        (bound.interior, bound.unbounded) = before;
+        state.mesh.positions.truncate(positions);
+        state.mesh.indices.truncate(indices);
+        state.face_local_vertices = local;
+        *state.total_curved_records = records;
     }
+    refine_pass(state, surface, triangles, next_local, flip, bound, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2225,10 +2244,11 @@ fn refine_pass(
     mut next_local: u32,
     flip: bool,
     bound: &mut FaceBound<'_>,
-    certified: bool,
+    certified: Option<Scalar>,
 ) -> GeomResult<()> {
+    let interior = certified.unwrap_or(state.chord_error);
+    let certified = certified.is_some();
     let mut midpoint_cache: HashMap<LocalEdgeKey, SurfaceVertex> = HashMap::new();
-
     loop {
         let mut requested_edges = HashSet::new();
         let mut self_masks = Vec::with_capacity(triangles.len());
@@ -2249,9 +2269,7 @@ fn refine_pass(
                 let opposite = fan.opposite();
                 if triangle.depth < limit && !triangle.boundary[opposite] {
                     if let Some(terms) = bound.fan(state.mesh, surface, &triangle)? {
-                        if terms.along + terms.rest > state.chord_error
-                            && terms.rest < state.chord_error
-                        {
+                        if terms.along + terms.rest > interior && terms.rest < interior {
                             let (a, b) = triangle_edge(triangle.vertices, opposite);
                             requested_edges.insert(local_edge_key(a, b));
                             self_mask = 1 << opposite;
@@ -2284,7 +2302,7 @@ fn refine_pass(
                 && state.face_local_vertices < CERTIFIED_FACE_VERTICES
             {
                 if let Some(certified) = bound.triangle_bound(state.mesh, surface, &triangle)? {
-                    if certified > state.chord_error {
+                    if certified > interior {
                         if let Some(edge) = bound.widest_free_edge(&triangle) {
                             let (a, b) = triangle_edge(triangle.vertices, edge);
                             requested_edges.insert(local_edge_key(a, b));
@@ -3097,6 +3115,13 @@ impl<'s> FaceBound<'s> {
     }
 }
 
+/// The part of the budget a trim's lens may take. The face's triangles have to
+/// make do with the rest, over the whole face and not only beside the trim
+/// that took it (#462).
+const TRIM_SHARE: Scalar = 0.5;
+/// The part of the budget the trims must leave for the triangles to be
+/// refined to what is left (#462).
+const LEAST_INTERIOR: Scalar = 0.125;
 /// Refinement depth below which a triangle whose certified bound misses
 /// the budget has its widest free edge split (#232); deeper ones are
 /// accepted and their bound reported as it is.

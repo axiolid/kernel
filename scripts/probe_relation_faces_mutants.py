@@ -21,6 +21,7 @@ Not listed, as not observable (no fixture, not equivalent):
 import probe_lib
 
 S = "crates/execution/compile/src/surface_relation.rs"
+BREP = "crates/execution/compile/src/brep.rs"
 V = "crates/execution/compile/src/brep/view.rs"
 R = "crates/execution/compile/src/ruled.rs"
 TARGETS = [
@@ -140,6 +141,13 @@ MUTANTS = [
     ("the family of a revolution is named a surface", S,
      '            Self::Revolution { .. } => "surface of revolution",\n',
      '            Self::Revolution { .. } => "surface",\n'),
+    # A face with a hole keeps within the budget (#462).
+    ("the triangles take the whole budget beside the trims", BREP,
+     "    let shared = (left < budget && left > LEAST_INTERIOR * budget).then_some(left);\n",
+     "    let shared = (false && left < budget && left > LEAST_INTERIOR * budget).then_some(left);\n"),
+    ("a trim's lens may take the whole budget", BREP,
+     "    let misses = lens + along > tolerance || (!flat && lens > TRIM_SHARE * tolerance);\n",
+     "    let misses = lens + along > tolerance;\n"),
 ]
 
 probe_lib.main(MUTANTS, tests=TARGETS, command=probe_lib.CARGO_TEST + ("--all-features",), timeout=1800)

@@ -27,6 +27,12 @@ caret rule for `0.x` versions.
   tested against the seam's own plane, so a run with a row between the two was
   meshed and reported unbounded, and one with a row clear of the moved plane
   could be refused (#484).
+- A curved B-rep face with a hole or a curved trim is refined until its bound is
+  within the chord budget. The bound adds the worst lens between a trim and its
+  chords to the worst triangle, and each had the whole budget: a hole in a
+  cylinder's wall was reported at 1.24e-3 to 1.73e-3 of a budget of 1e-3. A
+  lens now takes at most half, and the triangles get what the trims leave
+  (#462).
 
 ## [0.3.53] - 2026-12-22
 

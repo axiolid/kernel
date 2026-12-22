@@ -179,9 +179,8 @@ fn a_bezier_profile_revolved_like_a_revit_hermite_meshes_within_its_bound() {
     assert_sheet("revolved Bezier", &support, &sheet, "surface of revolution");
 }
 
-/// A hole on a curved face is bounded above the budget today, on an atomic
-/// surface as much as on a relation: the relation's bound is the atomic
-/// one's, which this checks instead of the budget.
+/// A face with a hole is bounded within the budget, its trims' lenses and its
+/// triangles together (#462), and the relation's bound is the atomic one's.
 #[test]
 fn a_revolved_sheet_with_a_hole_meshes_round_it() {
     let hole = || Hole {
@@ -225,6 +224,39 @@ fn a_revolved_sheet_with_a_hole_meshes_round_it() {
         let inside = ((u - FRAC_PI_2) * RADIUS / (0.1 * RADIUS - BUDGET)).powi(2)
             + ((z - 0.25) / (0.1 - BUDGET)).powi(2);
         assert!(inside > 1.0, "a triangle centred in the hole at ({u}, {z})");
+    }
+}
+
+/// Holes of any size and place on a cylinder's wall leave the face within the
+/// budget: what the hole's chords take of it, the triangles do without.
+#[test]
+fn a_hole_anywhere_on_a_curved_face_keeps_it_within_the_budget() {
+    let support = |b: &mut GeometryGraphBuilder| {
+        atomic(
+            b,
+            Surface::Cylinder(Cylinder {
+                frame: frame_at(0.0),
+                radius: RADIUS,
+            }),
+        )
+    };
+    for radius in [0.02, 0.05, 0.1, 0.17, 0.24] {
+        for centre in [(FRAC_PI_2, 0.25), (0.6, 0.25), (2.3, 0.255)] {
+            let (mesh, _, report) = check_sheet(
+                "cylinder sheet with a hole",
+                &support,
+                &cylinder_sheet(true, Some(Hole { centre, radius })),
+                "cylinder",
+                false,
+            );
+            assert!(
+                report.meets_requested(),
+                "hole {radius} at {centre:?}: {:?}",
+                report.bound
+            );
+            let triangles = mesh.indices.len() / 3;
+            assert!(triangles < 6000, "hole {radius} at {centre:?}: {triangles}");
+        }
     }
 }
 
