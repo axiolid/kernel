@@ -557,12 +557,12 @@ fn the_referee_keeps_an_authored_skin() {
     );
 }
 
-/// Pinned by search: at this site the exact compiler cannot classify a
-/// point near a face boundary, so there is no referee result and the skin
+/// Pinned by search: six thousand kilometres out the pieces the exact compiler
+/// splits a face into do not close, so there is no referee result and the skin
 /// is refused by name with the referee's reason.
 #[test]
 fn a_skin_the_exact_compiler_cannot_decide_is_refused_by_name() {
-    let frame = world(6.0e5, 5.6e6, 1);
+    let frame = world(6.0e6 + 0.125, 5.6e6, 29);
     let error = compile_reported(Scene::World { frame }, (0.0, THICKNESS))
         .expect_err("the exact compiler refuses it");
     let GeomError::Degenerate(text) = error else {
