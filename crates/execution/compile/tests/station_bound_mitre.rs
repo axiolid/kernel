@@ -703,6 +703,56 @@ fn a_longitudinal_offset_across_a_mitre_on_arcs_reports_the_gap() {
     assert!(!compiled.meets);
 }
 
+/// Two radius-20 arcs of 0.3 rad with a 30 degree corner at 6, a 2 by 1
+/// section moved `long` along the run, stations `at`: the bound, or the
+/// refusal.
+fn moved_run(long: Scalar, at: [Scalar; 2]) -> Result<(Compiled, Strays), String> {
+    let mut b = GeometryGraphBuilder::new();
+    let arcs = two_arcs(&mut b, 20.0, 0.3, 30.0, 0.3);
+    let root = spine(&mut b, arcs.directrix, at, [2.0, 2.0], long, None);
+    let graph = b.finish(vec![root]).unwrap();
+    let options = ExecutionOptions::new(Tolerance::MILLIMETRE)
+        .with_chord_error(0.01)
+        .unwrap();
+    if let Err(error) = ReferenceMeshCompiler::new(BoolmeshBoolean::new())
+        .compile_mesh_with_deviation(&graph, root, &options)
+    {
+        return Err(error.to_string());
+    }
+    let compiled = compile(&graph, root, 0.01);
+    let strays = Mitred {
+        pieces: arc_pieces(&arcs, at),
+        at,
+        section: Section::rectangle([2.0, 2.0]),
+        long,
+        turn: None,
+    }
+    .measure(&compiled.mesh, 400, 12);
+    Ok((compiled, strays))
+}
+
+/// The mitre's section stands in the plane through the seam moved along its
+/// normal by the longitudinal offset, and a section of the run may not reach
+/// beyond that plane, whichever way it is moved (#484): the rows were tested
+/// against the plane through the seam, so one between the two was meshed and
+/// then left unbounded, and one past the seam's plane and short of the moved
+/// one was refused.
+#[test]
+fn a_moved_section_is_cut_by_the_plane_its_mitre_stands_in() {
+    // A row in the slab between the planes reaches past the moved one.
+    for (long, at) in [(-2.0, [5.9, 11.0]), (2.0, [1.0, 6.1])] {
+        let refused = moved_run(long, at)
+            .err()
+            .expect("the mitre cuts the section");
+        assert!(refused.contains("mitre plane"), "{refused}");
+    }
+    // Past the seam's own plane and clear of the moved one, it stands.
+    for (long, at) in [(-2.0, [1.0, 7.2]), (2.0, [4.8, 11.0])] {
+        let (compiled, strays) = moved_run(long, at).expect("clear of the moved plane");
+        assert_holds(&compiled, &strays);
+    }
+}
+
 #[test]
 fn a_line_then_a_tight_arc_across_a_right_angle_is_certified() {
     let mut b = GeometryGraphBuilder::new();
@@ -1086,29 +1136,6 @@ fn a_twisting_section_on_straight_legs_is_certified() {
         assert_holds(&compiled, &strays);
         // The straight-cell shortcut reported 7.5e-11 at 0.2.
         assert_value(&compiled, expected, tolerance);
-    }
-}
-
-#[test]
-fn a_shifted_plane_the_mesh_cuts_elsewhere_is_unbounded_by_name() {
-    // The mesher refuses to place a row past the unshifted mitre plane,
-    // the bound cuts at the plane shifted by the longitudinal offset: a far
-    // row between the two is not decided (#484), and named, not certified.
-    for (long, at) in [(-2.0, [5.9, 11.0]), (2.0, [1.0, 6.1])] {
-        let mut b = GeometryGraphBuilder::new();
-        let arcs = two_arcs(&mut b, 20.0, 0.3, 30.0, 0.3);
-        let root = spine(&mut b, arcs.directrix, at, [2.0, 1.0], long, None);
-        let graph = b.finish(vec![root]).unwrap();
-        let compiled = compile(&graph, root, 0.01);
-        match compiled.bound {
-            DeviationBound::Unbounded(reason) => {
-                assert!(
-                    reason.contains("does not advance across the mitre plane"),
-                    "{reason}"
-                );
-            }
-            other => panic!("not unbounded by name at {long}: {other:?}"),
-        }
     }
 }
 

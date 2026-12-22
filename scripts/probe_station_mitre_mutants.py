@@ -127,6 +127,13 @@ MUTANTS = [
     ('refinement bounds the plain section at the last knot', STATION,
      '                let row_hi = if hi == b { &end_row } else { &at_hi };',
      '                let row_hi = &at_hi;', [CELLS, QUADRATURE]),
+    # The plane a mitre cuts the run's rows at (#484).
+    ("rows tested against the seam's own plane", STATION,
+     '            let on = mitre.outgoing.point + mitre.normal * along;',
+     '            let on = mitre.outgoing.point + 0.0 * mitre.normal * along;', [CELLS]),
+    ('the plane moved the other way', STATION,
+     '            let on = mitre.outgoing.point + mitre.normal * along;',
+     '            let on = mitre.outgoing.point - mitre.normal * along;', [CELLS]),
 ]
 
 probe_lib.main(MUTANTS, root=ROOT, timeout=TIMEOUT, baseline=False, reject_uncompiled=True)

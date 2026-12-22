@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A run of sections with a longitudinal offset is cut at a mitre by the plane
+  its mitred section stands in, the seam's plane moved by that offset. Rows were
+  tested against the seam's own plane, so a run with a row between the two was
+  meshed and reported unbounded, and one with a row clear of the moved plane
+  could be refused (#484).
+
 ## [0.3.53] - 2026-12-22
 
 ### Added

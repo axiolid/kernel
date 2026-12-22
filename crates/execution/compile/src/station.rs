@@ -650,6 +650,9 @@ struct Run<'g> {
     /// Mitred sections at interior distances, each one of the run's
     /// knots.
     mitres: Vec<(Scalar, Mitre)>,
+    /// Each mitre's knot and the plane its section stands in: the mitre's,
+    /// moved along its normal by the longitudinal offset there.
+    planes: Vec<(Scalar, MitrePlane)>,
     /// The run's last distance, when it lies on a seam: read from the
     /// incoming piece there.
     end: Option<Scalar>,
@@ -747,12 +750,14 @@ impl<'g> Run<'g> {
     /// the run's stations name at their distances (#301); the first
     /// knot's is dropped, since the run reads the outgoing piece there (a
     /// seam on the last knot is read from its incoming side whatever side
-    /// a station there names). Returns the run and its knots.
+    /// a station there names). `stations` are the
+    /// run's own stations and their offsets. Returns the run and its knots.
     fn new(
         basis: Basis<'g>,
         frame: StationFrame,
         mut knots: Vec<Scalar>,
         mut sides: RunSides,
+        (stations, offsets): (&[Scalar], &[StationOffsets]),
     ) -> GeomResult<(Self, Vec<Scalar>)> {
         let (first, last) = (knots[0], knots[knots.len() - 1]);
         sides.retain(|(at, _)| *at > first);
@@ -760,6 +765,7 @@ impl<'g> Run<'g> {
             basis,
             frame,
             mitres: Vec::new(),
+            planes: Vec::new(),
             end: None,
             sides,
         };
@@ -785,6 +791,10 @@ impl<'g> Run<'g> {
                     at
                 }
             };
+            let (i, u) = interval(stations, knot);
+            let along = lerp_offsets(&offsets[i], &offsets[i + 1], u).longitudinal;
+            let on = mitre.outgoing.point + mitre.normal * along;
+            run.planes.push((knot, (on, mitre.normal)));
             run.mitres.push((knot, mitre));
         }
         Ok((run, knots))
@@ -830,10 +840,10 @@ impl<'g> Run<'g> {
                 .map_or(SeamSide::Outgoing, |(_, side)| *side)
         };
         let base = self.basis.section_on(s, self.frame, side)?;
-        let plane = |(_, mitre): &(Scalar, Mitre)| (mitre.outgoing.point, mitre.normal);
-        let before = self.mitres.iter().find(|(knot, _)| *knot > s).map(plane);
+        let plane = |(_, plane): &(Scalar, MitrePlane)| *plane;
+        let before = self.planes.iter().find(|(knot, _)| *knot > s).map(plane);
         let after = self
-            .mitres
+            .planes
             .iter()
             .rev()
             .find(|(knot, _)| *knot < s)
@@ -1096,7 +1106,8 @@ pub(crate) fn offset_curve_points(
         knots.insert(0, lo);
         knots.push(hi);
     }
-    let (run, knots) = Run::new(basis, frame, knots, sides)?;
+    let offsets: Vec<StationOffsets> = stations.iter().map(|s| s.station.offsets).collect();
+    let (run, knots) = Run::new(basis, frame, knots, sides, (&distances, &offsets))?;
     let chord = crate::compiler::chord_error(options);
     let at = |s, reading| offset_point(&run, &stations, &distances, s, reading);
     let samples = sample_run(
@@ -1174,7 +1185,14 @@ pub(crate) fn stationed_spine_bounded(
     let half = 0.5 * crate::compiler::chord_error(options);
     let (rings, tagged, paired) = spine_rings(graph, sections, half, options.tolerance())?;
     let (distances, sides) = spine_distances(&basis, sections)?;
-    let (run, knots) = Run::new(basis, frame, distances.clone(), sides)?;
+    let offsets: Vec<StationOffsets> = sections.iter().map(|s| s.station.offsets).collect();
+    let (run, knots) = Run::new(
+        basis,
+        frame,
+        distances.clone(),
+        sides,
+        (&distances, &offsets),
+    )?;
     let placed = |s: Scalar, reading: Reading| -> GeomResult<Option<(Rings, Vec<Point3>)>> {
         let (i, u) = interval(&distances, s);
         let local = lerp_rings(&rings[i], &rings[i + 1], u);
@@ -1303,7 +1321,14 @@ pub(super) fn refuse_fold(
     else {
         return Ok(());
     };
-    let (run, _) = Run::new(basis, frame, distances.clone(), sides)?;
+    let offsets: Vec<StationOffsets> = sections.iter().map(|s| s.station.offsets).collect();
+    let (run, _) = Run::new(
+        basis,
+        frame,
+        distances.clone(),
+        sides,
+        (&distances, &offsets),
+    )?;
     let edges = wall_edges(&rings[0]);
     let law = bound::SectionLaw::new(
         &run,
@@ -1796,7 +1821,14 @@ pub(crate) fn sectioned_surface(
         ));
     }
     let (distances, sides) = snapped_sections(&basis, sections)?;
-    let (run, knots) = Run::new(basis, frame, distances.clone(), sides)?;
+    let offsets: Vec<StationOffsets> = sections.iter().map(|s| s.station.offsets).collect();
+    let (run, knots) = Run::new(
+        basis,
+        frame,
+        distances.clone(),
+        sides,
+        (&distances, &offsets),
+    )?;
     let placed = |s: Scalar, reading: Reading| -> GeomResult<Option<Vec<Point3>>> {
         let (i, u) = interval(&distances, s);
         let offsets = lerp_offsets(
