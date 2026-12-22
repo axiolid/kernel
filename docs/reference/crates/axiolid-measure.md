@@ -33,8 +33,10 @@ Default: none.
 - [`axiolid-core`](./axiolid-core)
 - [`axiolid-curve`](./axiolid-curve)
 - [`axiolid-evaluate`](./axiolid-evaluate)
+- [`axiolid-guarantees`](./axiolid-guarantees)
 - [`axiolid-mesh`](./axiolid-mesh)
 - [`axiolid-overlay`](./axiolid-overlay)
+- [`axiolid-predicates`](./axiolid-predicates)
 - [`axiolid-surface`](./axiolid-surface)
 - [`axiolid-topology`](./axiolid-topology)
 

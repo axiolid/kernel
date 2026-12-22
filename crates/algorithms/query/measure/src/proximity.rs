@@ -1,12 +1,14 @@
 //! Deterministic metric proximity queries for 3D primitives.
 //!
-//! These routines construct floating-point witnesses only. Certified topological
+//! These routines construct floating-point witnesses. Certified topological
 //! classification belongs in `axiolid-reference`; callers that need an exact
 //! contact decision must perform that classification separately.
 
 use core::fmt;
 
 use axiolid_core::Point3;
+use axiolid_guarantees::{Certified, Sign};
+use axiolid_predicates::orient3d;
 
 /// Two witnesses, ordered to match the first and second inputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,8 +130,9 @@ pub fn closest_point_on_triangle(
 ///
 /// Candidate ties retain this stable order: first-triangle vertices,
 /// second-triangle vertices, then first/second edge pairs lexicographically.
-/// This function does not certify intersection; pair it with scalar predicates
-/// when zero separation changes control flow.
+/// An edge passing through the other's face is decided by exact orientation
+/// signs and reports exactly zero. Contact within one plane is measured, to
+/// within rounding, and is not certified.
 pub fn closest_points_on_triangles(
     first: [Point3; 3],
     second: [Point3; 3],
@@ -167,71 +170,105 @@ pub fn closest_points_on_triangles(
     // all miss it and the pair would report its nearest non-intersecting
     // feature instead of zero. Checked last so it cannot disturb the tie order
     // of the metric candidates; it only ever lowers the result to exactly zero.
-    if let Some(point) = crossing_point(first, second) {
-        update_best(
-            &mut best,
-            ClosestPoints3 {
+    if best.distance_squared > 0.0 {
+        if let Some(point) = crossing_point(first, second, &best) {
+            best = ClosestPoints3 {
                 point_a: point,
                 point_b: point,
                 distance_squared: 0.0,
-            },
-        );
+            };
+        }
     }
     Ok(best)
 }
 
 /// Where an edge of either triangle pierces the other's face, if anywhere.
 ///
+/// Whether one does is decided by exact orientation signs: the answer
+/// replaces a measured distance by zero, and quotients of rounding errors
+/// once did so for flush triangles lying apart (#517).
+///
 /// Reports the intersection as a single coincident witness pair: the surfaces
 /// meet there, so both witnesses are the same point and the separation is
-/// exactly zero rather than a rounded near-zero.
-fn crossing_point(first: [Point3; 3], second: [Point3; 3]) -> Option<Point3> {
-    for edge in triangle_edges(first) {
-        if let Some(point) = segment_triangle_crossing(edge, second) {
-            return Some(point);
-        }
+/// exactly zero rather than a rounded near-zero. Of an edge within rounding of
+/// the other's plane the crossing itself is ill conditioned, but every point
+/// both hold is one within rounding, and `nearest`, the metric result, is
+/// nearer to both than a badly placed crossing.
+fn crossing_point(
+    first: [Point3; 3],
+    second: [Point3; 3],
+    nearest: &ClosestPoints3,
+) -> Option<Point3> {
+    let first_sides = sides_of(second, first);
+    if !straddles(first_sides) {
+        return None;
     }
-    for edge in triangle_edges(second) {
-        if let Some(point) = segment_triangle_crossing(edge, first) {
-            return Some(point);
+    let second_sides = sides_of(first, second);
+    if !straddles(second_sides) {
+        return None;
+    }
+    for (triangle, sides, other) in [(first, first_sides, second), (second, second_sides, first)] {
+        for k in 0..3 {
+            let next = (k + 1) % 3;
+            let segment = [triangle[k], triangle[next]];
+            if pierces(segment, [sides[k], sides[next]], other) {
+                let point = plane_crossing(segment, other);
+                let off = (point - closest_point_on_valid_triangle(point, other)).length_squared();
+                return Some(if off <= nearest.distance_squared {
+                    point
+                } else {
+                    nearest.point_a
+                });
+            }
         }
     }
     None
 }
 
-/// Möller–Trumbore segment/triangle intersection.
-///
-/// The determinant threshold is scaled by the operands' own magnitudes so the
-/// parallel test means the same thing for a millimetre model and a metre one;
-/// a fixed epsilon would be wrong in one of them.
-fn segment_triangle_crossing(segment: [Point3; 2], triangle: [Point3; 3]) -> Option<Point3> {
-    let [start, end] = segment;
-    let direction = end - start;
-    let edge1 = triangle[1] - triangle[0];
-    let edge2 = triangle[2] - triangle[0];
-    let cross = direction.cross(edge2);
-    let determinant = edge1.dot(cross);
+/// The exact side of `triangle`'s plane each of `points` lies on.
+fn sides_of(triangle: [Point3; 3], points: [Point3; 3]) -> [Sign; 3] {
+    let [a, b, c] = triangle;
+    points.map(|p| side(a, b, c, p))
+}
 
-    let scale = direction.length() * edge1.length() * edge2.length();
-    if determinant.abs() <= scale * f64::EPSILON {
-        // Parallel: any contact is coplanar, which the edge/edge family
-        // already reports.
-        return None;
+fn side(a: Point3, b: Point3, c: Point3, p: Point3) -> Sign {
+    match orient3d(a, b, c, p) {
+        Certified::Certain { sign, .. } => sign,
+        // Unreachable for finite points, which the callers have checked; no
+        // crossing is claimed on it.
+        _ => Sign::Zero,
     }
+}
 
-    let inverse = 1.0 / determinant;
-    let to_start = start - triangle[0];
-    let u = to_start.dot(cross) * inverse;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
+/// Whether points on these sides of a plane are neither all strictly on one
+/// side of it nor all in it. Contact in one plane is the metric candidates'.
+fn straddles(sides: [Sign; 3]) -> bool {
+    sides != [Sign::Zero; 3] && sides != [Sign::Positive; 3] && sides != [Sign::Negative; 3]
+}
+
+/// Whether the segment, its ends on these sides of the triangle's plane, meets
+/// the triangle at one point of that plane.
+fn pierces(segment: [Point3; 2], ends: [Sign; 2], triangle: [Point3; 3]) -> bool {
+    // On one side, or in the plane, where the edges report any contact.
+    if ends[0] == ends[1] {
+        return false;
     }
-    let q = to_start.cross(edge1);
-    let v = direction.dot(q) * inverse;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let t = edge2.dot(q) * inverse;
-    (0.0..=1.0).contains(&t).then(|| start + direction * t)
+    let ([p, q], [a, b, c]) = (segment, triangle);
+    let turns = [side(p, q, a, b), side(p, q, b, c), side(p, q, c, a)];
+    !(turns.contains(&Sign::Positive) && turns.contains(&Sign::Negative))
+}
+
+/// Where the segment meets the triangle's plane, by the heights of its ends.
+fn plane_crossing(segment: [Point3; 2], triangle: [Point3; 3]) -> Point3 {
+    let ([start, end], [a, b, c]) = (segment, triangle);
+    let normal = (b - a).cross(c - a);
+    let (from, to) = (normal.dot(start - a).abs(), normal.dot(end - a).abs());
+    let share = if from + to > 0.0 {
+        from / (from + to)
+    } else {
+        0.5
+    };
+    start + (end - start) * share
 }
 
 fn validate_triangle(triangle: [Point3; 3]) -> Result<(), ProximityError> {

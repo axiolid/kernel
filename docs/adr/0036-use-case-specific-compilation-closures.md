@@ -262,3 +262,12 @@ restates the original finding: closure profiles separate a big
 consumer from a small one; they do not usefully separate two small
 ones. Disk size, unlike wall time, does separate cleanly at every step.
 
+### Mesh measurement takes the sign predicates (2026-12-22, kernel#517)
+
+`axiolid-measure` depends on `axiolid-predicates` and `axiolid-guarantees`, so
+`mesh-rule-checker` grows from four internal packages to six. A triangle
+distance answers exactly zero where an edge passes through the other's face,
+and that zero replaces a measured distance; decided in binary64 it was claimed
+of flush triangles 0.1 m apart. The two packages depend on `axiolid-core`
+alone. The profile still forbids analytic geometry, exact B-rep, NURBS and the
+reference umbrella.

@@ -22,6 +22,8 @@ import probe_lib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 D = "crates/algorithms/query/measure/src/exact_distance.rs"
 DOMAIN = "crates/algorithms/query/measure/src/exact_domain.rs"
+PAIR = "crates/algorithms/query/measure/src/proximity.rs"
+PAIRS = [["-p", "axiolid-measure", "--test", "proximity", "--test", "mesh_proximity"]]
 B = "crates/algorithms/query/measure/src/exact_bodies.rs"
 P = "crates/algorithms/query/measure/src/exact_bodies/plan.rs"
 TESTS = [
@@ -32,6 +34,17 @@ TESTS = [
 ]
 
 MUTANTS = [
+    # A triangle pair's zero is decided by exact signs (#517).
+    ("an edge that turns past the triangle pierces it", PAIR,
+     "    !(turns.contains(&Sign::Positive) && turns.contains(&Sign::Negative))\n",
+     "    let _ = turns;\n    true\n", PAIRS),
+    ("an edge on one side pierces the plane", PAIR,
+     "    if ends[0] == ends[1] {\n", "    if false {\n", PAIRS),
+    ("an ill-conditioned crossing is the witness", PAIR,
+     "                return Some(if off <= nearest.distance_squared {\n",
+     "                return Some(if off <= f64::INFINITY {\n", PAIRS),
+    ("a crossing is never looked for", PAIR,
+     "    if best.distance_squared > 0.0 {\n", "    if false {\n", PAIRS),
     # Gates from a thing's size and its rounding, not from where it is (#440).
     ("the overlap margin grows with the position", D,
      "    let margin = 64.0 * Scalar::EPSILON * scale + 1e-9 * extent;\n",

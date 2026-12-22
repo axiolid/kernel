@@ -12,7 +12,9 @@ description = "Metric properties: area, volume, centroid, moments of inertia."
 
 [dependencies]
 axiolid-core.workspace = true
+axiolid-guarantees.workspace = true
 axiolid-mesh.workspace = true
+axiolid-predicates.workspace = true
 axiolid-brep = { workspace = true, optional = true }
 axiolid-curve = { workspace = true, optional = true }
 axiolid-evaluate = { workspace = true, optional = true }
@@ -41,4 +43,4 @@ role = "algorithm.query"
 domain = "query.measure"
 public = true
 format-neutral = true
-allowed-internal-dependencies = ["axiolid-brep", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-mesh", "axiolid-overlay", "axiolid-surface", "axiolid-topology"]
+allowed-internal-dependencies = ["axiolid-brep", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-guarantees", "axiolid-mesh", "axiolid-overlay", "axiolid-predicates", "axiolid-surface", "axiolid-topology"]

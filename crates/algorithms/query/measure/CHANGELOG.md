@@ -15,6 +15,11 @@ caret rule for `0.x` versions.
   decided at georeferenced coordinates as at the origin. Their slacks were a part
   in 1e9 of where the geometry sits, millimetres at a site's coordinates, and are
   now that part of its own size plus the rounding of its coordinates (#440).
+- `closest_points_on_triangles`, and the mesh distances built on it, decide by
+  exact orientation signs whether an edge passes through the other's face. Flush
+  triangles whose corners a turn had rounded off one plane could be answered 0
+  while lying apart (#517). The crate now depends on `axiolid-predicates` and
+  `axiolid-guarantees`.
 
 ## [0.3.15] - 2026-11-13
 

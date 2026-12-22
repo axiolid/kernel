@@ -528,8 +528,10 @@ dependencies = [
  "axiolid-core",
  "axiolid-curve",
  "axiolid-evaluate",
+ "axiolid-guarantees",
  "axiolid-mesh",
  "axiolid-overlay",
+ "axiolid-predicates",
  "axiolid-surface",
  "axiolid-topology",
 ]

@@ -290,8 +290,10 @@ graph TD
     axiolid_measure --> axiolid_core
     axiolid_measure --> axiolid_curve
     axiolid_measure --> axiolid_evaluate
+    axiolid_measure --> axiolid_guarantees
     axiolid_measure --> axiolid_mesh
     axiolid_measure --> axiolid_overlay
+    axiolid_measure --> axiolid_predicates
     axiolid_measure --> axiolid_surface
     axiolid_measure --> axiolid_topology
     axiolid_mesh --> axiolid_core

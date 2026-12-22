@@ -52,11 +52,14 @@ description = "A rule checker over discrete meshes: mesh values, spatial acceler
 features = []
 
 # A discrete rule checker must not acquire analytic curves/surfaces, exact
-# B-rep, NURBS, or the reference umbrella.
+# B-rep, NURBS, or the reference umbrella. The sign predicates decide whether
+# two triangles cross (#517, ADR 0036).
 expected_internal = [
     "axiolid-core",
+    "axiolid-guarantees",
     "axiolid-measure",
     "axiolid-mesh",
+    "axiolid-predicates",
     "axiolid-spatial",
 ]
 
@@ -73,7 +76,6 @@ forbidden_internal = [
     "axiolid-exact-arrangement",
     "axiolid-field",
     "axiolid-field-ops",
-    "axiolid-guarantees",
     "axiolid-heal",
     "axiolid-linear",
     "axiolid-linear-intersection",
@@ -86,7 +88,6 @@ forbidden_internal = [
     "axiolid-model",
     "axiolid-nurbs",
     "axiolid-overlay",
-    "axiolid-predicates",
     "axiolid-primitive",
     "axiolid-profile",
     "axiolid-reference",
