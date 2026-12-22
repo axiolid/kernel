@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.2 (2026-11-14) |
+| Latest release | 0.4.3 (2026-12-22) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -109,21 +109,15 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.2 (2026-11-14):
+Latest release, 0.4.3 (2026-12-22):
 
 ### Fixed
 
-- `Region::minkowski_sum`, `minkowski_erosion` and their region and disc
-  siblings read the union of their terms from the term edges that can bound
-  it. An edge proved, exactly, to lie strictly inside one convex term is left
-  out, and the rest are cut once and read by the same rule. A 304-corner
-  cluster of furniture outlines summed with a 1.7 m by 0.9 m rectangle took
-  0.26 s and 89 MB, now 8 ms and 6 MB; at 3,040 corners 3.1 s and 941 MB,
-  now 84 ms and 26 MB (`minkowski_furniture`, release, median of 3). Results,
-  refusals and both morphology modes are unchanged bit for bit: every hash of
-  `minkowski_furniture`, `minkowski_plan` and `disc_erosion` is the same
-  (`tools/benchmark/benches/minkowski_furniture.rs`; `src/term_union.rs`,
-  ADR 0108, #344). `scripts/probe_term_union_mutants.py` lists the faults its
-  tests must catch.
+- A ring's winding number around a point is read from boxes of its runs of
+  consecutive edges, not from every edge at the point's height (#512). A run
+  wholly to one side of the point is settled by its two ends. Subtracting a
+  comb whose tooth tips stand on one straight edge took time quadratic in the
+  teeth: 28.7 s for two combs of 4,000 teeth, now 0.48 s, and 11 s for two of
+  50,000 (`ring_validation`, `combs`). Results are unchanged bit for bit.
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

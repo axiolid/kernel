@@ -337,10 +337,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.52",
+      "released": "0.3.53",
       "released_date": "2026-12-22",
       "role": "execution.orchestration",
-      "version": "0.3.52"
+      "version": "0.3.53"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -418,10 +418,10 @@
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.2",
-      "released_date": "2026-11-14",
+      "released": "0.4.3",
+      "released_date": "2026-12-22",
       "role": "algorithm.planar",
-      "version": "0.4.2"
+      "version": "0.4.3"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",

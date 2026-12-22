@@ -5264,6 +5264,29 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-compile
 
+### 0.3.53 - 2026-12-22
+
+### Added
+
+- A boolean whose exact result has cylinders, cones, spheres or tori among its
+  faces is bounded from the mesh to the exact result as well
+  (`MESH_TO_EXACT`), and `DeviationReport::two_sided` is certified there (#348).
+  `bound` covers this direction, so a mesh with material left in a curved cut,
+  a round window not cut, now fails `meets_requested()`. A result with an
+  elliptical or B-spline face keeps the one-sided bound (#514).
+
+### Fixed
+
+- A boolean whose operands lie flush along a curved face is decided by the exact
+  compiler. The mesh cut left a skin thinner than the chord budget over a
+  niche whose front lies on a round wall's face, and gaps round a plug that
+  fills its round hole, because the two operands facet the shared surface at
+  different angles (#348).
+- `ReferenceExactCompiler` evaluates its bodies from an explicit stack, as the
+  mesh compiler does, so a chain of clips, booleans or placements of any depth
+  compiles instead of overflowing the thread's stack (#485; it took about 3,000
+  clips on 8 MiB). A refused node is refused once per compilation.
+
 ### 0.3.52 - 2026-12-22
 
 ### Fixed
@@ -8686,6 +8709,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.3 - 2026-12-22
+
+### Fixed
+
+- A ring's winding number around a point is read from boxes of its runs of
+  consecutive edges, not from every edge at the point's height (#512). A run
+  wholly to one side of the point is settled by its two ends. Subtracting a
+  comb whose tooth tips stand on one straight edge took time quadratic in the
+  teeth: 28.7 s for two combs of 4,000 teeth, now 0.48 s, and 11 s for two of
+  50,000 (`ring_validation`, `combs`). Results are unchanged bit for bit.
 
 ### 0.4.2 - 2026-11-14
 

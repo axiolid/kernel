@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.52 (2026-12-22) |
+| Latest release | 0.3.53 (2026-12-22) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,26 +128,27 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.52 (2026-12-22):
+Latest release, 0.3.53 (2026-12-22):
+
+### Added
+
+- A boolean whose exact result has cylinders, cones, spheres or tori among its
+  faces is bounded from the mesh to the exact result as well
+  (`MESH_TO_EXACT`), and `DeviationReport::two_sided` is certified there (#348).
+  `bound` covers this direction, so a mesh with material left in a curved cut,
+  a round window not cut, now fails `meets_requested()`. A result with an
+  elliptical or B-spline face keeps the one-sided bound (#514).
 
 ### Fixed
 
-- A planar B-rep face's bound is measured at the mesh vertices its triangles
-  use. A vertex that a curved neighbour's pcurve had placed within its slack
-  was read where the topology has it, so the bound could be too small (#453).
-- A measured boolean's search leaves room for the readings and the rounding
-  floor its bound is widened by, so `meets_requested()` no longer fails by a
-  reading a finer search could have absorbed (#469).
-- An exact B-rep's curved face takes its side from the way its outer loop
-  runs, as the topology audit and mass properties read it. A revolved section
-  with a falling profile segment (a ring, a partial cylinder or cone) was
-  tessellated with that wall or sector inside out and not reported a solid
-  (#503).
-
-### Changed
-
-- A compiled polyline of a chain, or of an elevated or banked curve over a
-  measured plan, builds its position table once instead of at every span
-  (#487).
+- A boolean whose operands lie flush along a curved face is decided by the exact
+  compiler. The mesh cut left a skin thinner than the chord budget over a
+  niche whose front lies on a round wall's face, and gaps round a plug that
+  fills its round hole, because the two operands facet the shared surface at
+  different angles (#348).
+- `ReferenceExactCompiler` evaluates its bodies from an explicit stack, as the
+  mesh compiler does, so a chain of clips, booleans or placements of any depth
+  compiles instead of overflowing the thread's stack (#485; it took about 3,000
+  clips on 8 MiB). A refused node is refused once per compilation.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

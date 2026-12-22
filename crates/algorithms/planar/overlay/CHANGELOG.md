@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-22
+
 ### Fixed
 
 - A ring's winding number around a point is read from boxes of its runs of
