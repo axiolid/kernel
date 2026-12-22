@@ -33,7 +33,7 @@ step "axiolid facade: model + serde" cargo check -q -p axiolid --no-default-feat
 
 features=(
     mesh profiles curves surfaces topology primitives model
-    evaluate nurbs tessellation spatial ray-mesh measure overlay field field-ops field-navigation heal
+    evaluate nurbs tessellation spatial ray-mesh measure overlay height-field field field-ops field-navigation heal
     contracts mesh-contracts mesh-boolean mesh-section mesh-hidden-lines graph-compile
     dispatch-mesh-boolean dispatch-mesh-section dispatch-mesh-hidden-lines hidden-lines-provider generate
     cpu parallel simd gpu

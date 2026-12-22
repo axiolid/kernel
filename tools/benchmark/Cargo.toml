@@ -34,6 +34,8 @@ axiolid-contracts.workspace = true
 axiolid-exact-compile-contract.workspace = true
 # The hidden-line scenario (#138) draws a grid of boxes with the scalar provider.
 axiolid-hidden-lines.workspace = true
+# The excavation benchmark (#493) cuts a pit from a terrain.
+axiolid-height-field.workspace = true
 axiolid-mesh-hidden-lines-contract.workspace = true
 axiolid-measure = { workspace = true, features = ["exact"] }
 axiolid-mesh-compile.workspace = true
@@ -70,6 +72,7 @@ allowed-internal-dependencies = [
     "axiolid-brep",
     "axiolid-contracts",
     "axiolid-exact-compile-contract",
+    "axiolid-height-field",
     "axiolid-hidden-lines",
     "axiolid-mesh-hidden-lines-contract",
     "axiolid-mesh-compile",
@@ -155,4 +158,8 @@ harness = false
 
 [[bench]]
 name = "visible_site"
+harness = false
+
+[[bench]]
+name = "height_field"
 harness = false

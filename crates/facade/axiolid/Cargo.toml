@@ -67,6 +67,7 @@ measure = ["mesh", "dep:axiolid-measure"]
 overlay = ["dep:axiolid-overlay"]
 project = ["mesh", "overlay", "dep:axiolid-project"]
 route = ["overlay", "predicates", "dep:axiolid-route"]
+height-field = ["mesh", "dep:axiolid-height-field"]
 field = ["dep:axiolid-field"]
 # Point-sampled geometry. `pointcloud` is representation-only, so a consumer
 # that just wants to hold scan data pays for nothing else.
@@ -170,6 +171,7 @@ axiolid-measure = { workspace = true, optional = true }
 axiolid-overlay = { workspace = true, optional = true }
 axiolid-project = { workspace = true, optional = true }
 axiolid-route = { workspace = true, optional = true }
+axiolid-height-field = { workspace = true, optional = true }
 axiolid-field = { workspace = true, optional = true }
 axiolid-hidden-lines = { workspace = true, optional = true }
 axiolid-mesh-hidden-lines-contract = { workspace = true, optional = true }
@@ -200,4 +202,5 @@ format-neutral = true
 allowed-internal-dependencies = ["axiolid-backend-cpu", "axiolid-backend-gpu", "axiolid-brep", "axiolid-core", "axiolid-curve", "axiolid-linear", "axiolid-linear-intersection", "axiolid-predicates", "axiolid-project", "axiolid-route", "axiolid-field", "axiolid-field-ops", "axiolid-construct", "axiolid-heal", "axiolid-contracts", "axiolid-dispatch", "axiolid-evaluate", "axiolid-mesh-boolean-boolmesh",
     "axiolid-pointcloud",
     "axiolid-pointcloud-reconstruction-contract",
-    "axiolid-pointcloud-reconstruction-sdf", "axiolid-mesh-boolean-contract", "axiolid-mesh-compile-contract", "axiolid-mesh-contracts", "axiolid-hidden-lines", "axiolid-mesh-hidden-lines-contract", "axiolid-mesh-section-contract", "axiolid-measure", "axiolid-mesh", "axiolid-model", "axiolid-nurbs", "axiolid-overlay", "axiolid-primitive", "axiolid-profile", "axiolid-ray-mesh", "axiolid-reference", "axiolid-spatial", "axiolid-surface", "axiolid-tessellation-contract", "axiolid-topology"]
+    "axiolid-pointcloud-reconstruction-sdf", "axiolid-mesh-boolean-contract", "axiolid-mesh-compile-contract", "axiolid-mesh-contracts", "axiolid-height-field",
+    "axiolid-hidden-lines", "axiolid-mesh-hidden-lines-contract", "axiolid-mesh-section-contract", "axiolid-measure", "axiolid-mesh", "axiolid-model", "axiolid-nurbs", "axiolid-overlay", "axiolid-primitive", "axiolid-profile", "axiolid-ray-mesh", "axiolid-reference", "axiolid-spatial", "axiolid-surface", "axiolid-tessellation-contract", "axiolid-topology"]

@@ -1076,12 +1076,11 @@ cgal = ["Arrangement_on_surface_2"]
 id = "F5"
 area = "planar"
 name = "envelopes / lower envelope"
-level = "scoped"
-summary = "No lower/upper envelope algorithm found; all \"envelope\" hits in the codebase refer to unrelated navigation/traversal \"clearance envelope\" (agent radius/height/slope) concepts in axiolid-field, not the CGAL curve-envelope sense."
-evidence = ["crates/algorithms/sampled/field/src/navigate.rs"]
+level = "narrow"
+summary = "Lower and upper envelopes of piecewise-linear height fields over the plan (axiolid-height-field, #493, ADR 0113): triangulated surfaces that are functions of x and y, and planes over convex plan regions, any number of them, cropped to a domain with holes. HeightArrangement::envelope returns one triangulated surface whose triangles name their field and piece, with the curves where the field changes (crossings and rims); between returns the closed solid of every part where one field lies below another, with its plan outline and volume. Overlap, crossing and order are decided exactly; output points are rounded once by snap rounding with a reported displacement. Refused by name: a field that is not a function, one with a step, a vertical triangle, a non-convex patch, a domain no field covers. Not provided: envelopes of curves in the plane (Envelope_2), of curved surfaces (Envelope_3's quadrics) and of unbounded planes."
+evidence = ["crates/algorithms/planar/height-field/src/overlay.rs::build", "crates/algorithms/planar/height-field/src/surface.rs::envelope", "crates/algorithms/planar/height-field/src/solid.rs::between", "crates/algorithms/planar/height-field/tests/oracle.rs", "crates/algorithms/planar/height-field/tests/closed_forms.rs", "scripts/probe_height_field_mutants.py"]
 occt = []
 cgal = ["Envelope_2", "Envelope_3"]
-scope_rationale = "Lower and upper envelopes serve computational-geometry research and motion planning; no Axiolid consumer needs them. Reopen when one does."
 
 [[capability]]
 id = "F6"

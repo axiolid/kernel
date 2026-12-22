@@ -37,6 +37,7 @@ members = [
     "crates/algorithms/construction/brep-boolean",
     "crates/algorithms/planar/overlay",
     "crates/algorithms/planar/project",
+    "crates/algorithms/planar/height-field",
     "crates/algorithms/planar/route",
     "crates/algorithms/planar/triangulate",
     "crates/algorithms/planar/constraint2d",
@@ -116,6 +117,7 @@ axiolid-brep-boolean = { path = "crates/algorithms/construction/brep-boolean", v
 axiolid-fixtures = { path = "crates/representations/fixtures", version = "0.3.1" }
 axiolid-overlay = { path = "crates/algorithms/planar/overlay", version = "0.4.2" }
 axiolid-project = { path = "crates/algorithms/planar/project", version = "0.4.0" }
+axiolid-height-field = { path = "crates/algorithms/planar/height-field", version = "0.1.0" }
 axiolid-route = { path = "crates/algorithms/planar/route", version = "0.4.0" }
 axiolid-triangulate = { path = "crates/algorithms/planar/triangulate", version = "0.3.7" }
 axiolid-constraint2d = { path = "crates/algorithms/planar/constraint2d", version = "0.1.2" }

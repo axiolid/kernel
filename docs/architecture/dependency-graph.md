@@ -38,6 +38,7 @@ graph TD
     axiolid_fixtures["axiolid-fixtures\nrepresentation.fixtures"]
     axiolid_guarantees["axiolid-guarantees\ncontract.guarantees"]
     axiolid_heal["axiolid-heal\nalgorithm.repair"]
+    axiolid_height_field["axiolid-height-field\nalgorithm.planar"]
     axiolid_hidden_lines["axiolid-hidden-lines\nalgorithm.discrete"]
     axiolid_inspect["axiolid-inspect\nalgorithm.query"]
     axiolid_levelset["axiolid-levelset\nalgorithm.sampled"]
@@ -88,6 +89,7 @@ graph TD
     axiolid --> axiolid_field
     axiolid --> axiolid_field_ops
     axiolid --> axiolid_heal
+    axiolid --> axiolid_height_field
     axiolid --> axiolid_hidden_lines
     axiolid --> axiolid_linear
     axiolid --> axiolid_linear_intersection
@@ -131,6 +133,7 @@ graph TD
     axiolid_benchmark --> axiolid_curve
     axiolid_benchmark --> axiolid_exact_compile_contract
     axiolid_benchmark --> axiolid_guarantees
+    axiolid_benchmark --> axiolid_height_field
     axiolid_benchmark --> axiolid_hidden_lines
     axiolid_benchmark --> axiolid_measure
     axiolid_benchmark --> axiolid_mesh
@@ -251,6 +254,14 @@ graph TD
     axiolid_heal --> axiolid_mesh
     axiolid_heal --> axiolid_predicates
     axiolid_heal --> axiolid_spatial
+    axiolid_height_field --> axiolid_contracts
+    axiolid_height_field --> axiolid_core
+    axiolid_height_field --> axiolid_exact
+    axiolid_height_field --> axiolid_exact_arrangement
+    axiolid_height_field --> axiolid_mesh
+    axiolid_height_field --> axiolid_predicates
+    axiolid_height_field --> axiolid_spatial
+    axiolid_height_field --> axiolid_triangulate
     axiolid_hidden_lines --> axiolid_contracts
     axiolid_hidden_lines --> axiolid_core
     axiolid_hidden_lines --> axiolid_dispatch

@@ -243,6 +243,15 @@
       "role": "algorithm.repair",
       "version": "0.3.4"
     },
+    "axiolid-height-field": {
+      "description": "Exact envelopes of piecewise-linear height fields, their switch curves and the solids between them",
+      "layer": "algorithms",
+      "path": "crates/algorithms/planar/height-field",
+      "released": null,
+      "released_date": null,
+      "role": "algorithm.planar",
+      "version": "0.1.0"
+    },
     "axiolid-hidden-lines": {
       "description": "Exact scalar hidden-line drawings of triangle meshes in orthographic and perspective views, and visible face regions in orthographic views",
       "layer": "algorithms",
@@ -627,6 +636,7 @@
           "axiolid-exact-arrangement",
           "axiolid-field-ops",
           "axiolid-heal",
+          "axiolid-height-field",
           "axiolid-hidden-lines",
           "axiolid-inspect",
           "axiolid-levelset",
@@ -676,6 +686,6 @@
         "title": "Facade"
       }
     ],
-    "total": 63
+    "total": 64
   }
 }

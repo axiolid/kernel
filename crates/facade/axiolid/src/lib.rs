@@ -261,6 +261,13 @@ pub mod route {
     pub use axiolid_route::*;
 }
 
+/// Envelopes of piecewise-linear height fields over the plan, their switch
+/// curves and the closed solids between two of them (ADR 0113).
+#[cfg(feature = "height-field")]
+pub mod height_field {
+    pub use axiolid_height_field::*;
+}
+
 /// Geometry generation: discrete sweeps plus focused certified trimmed arrangements.
 ///
 /// Broad profile/path generators still return explicit meshes. The certified affine

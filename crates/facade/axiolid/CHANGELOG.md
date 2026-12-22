@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `height_field` re-exports `axiolid-height-field` under the `height-field`
+  feature: envelopes of triangulated terrains and planes over convex regions,
+  with switch curves and the solids between two fields (#493, ADR 0113).
+
 ## [0.5.2] - 2026-11-14
 
 ### Added
