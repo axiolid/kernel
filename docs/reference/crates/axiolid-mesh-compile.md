@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.53 (2026-12-22) |
+| Latest release | 0.3.54 (2026-12-22) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,27 +128,38 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.53 (2026-12-22):
+Latest release, 0.3.54 (2026-12-22):
 
-### Added
+### Changed
 
-- A boolean whose exact result has cylinders, cones, spheres or tori among its
-  faces is bounded from the mesh to the exact result as well
-  (`MESH_TO_EXACT`), and `DeviationReport::two_sided` is certified there (#348).
-  `bound` covers this direction, so a mesh with material left in a curved cut,
-  a round window not cut, now fails `meets_requested()`. A result with an
-  elliptical or B-spline face keeps the one-sided bound (#514).
+- A boolean of placed operands is cut in its subject's frame whatever turn the
+  tool is placed by, and one turn composed two ways is read as one (#458, #504,
+  ADR 0096). A hole tangent to a beam's flange, a door flush with its wall or a
+  corbel on a turned column no longer depends on the turn or on the distance
+  from the origin, where some turns were refused as tangent contacts, and is
+  not handed to the exact compiler, so attribute channels are kept. Meshes of
+  booleans whose operands are turned against each other differ in their last
+  bits.
 
 ### Fixed
 
-- A boolean whose operands lie flush along a curved face is decided by the exact
-  compiler. The mesh cut left a skin thinner than the chord budget over a
-  niche whose front lies on a round wall's face, and gaps round a plug that
-  fills its round hole, because the two operands facet the shared surface at
-  different angles (#348).
-- `ReferenceExactCompiler` evaluates its bodies from an explicit stack, as the
-  mesh compiler does, so a chain of clips, booleans or placements of any depth
-  compiles instead of overflowing the thread's stack (#485; it took about 3,000
-  clips on 8 MiB). A refused node is refused once per compilation.
+- A run of sections with a longitudinal offset is cut at a mitre by the plane
+  its mitred section stands in, the seam's plane moved by that offset. Rows were
+  tested against the seam's own plane, so a run with a row between the two was
+  meshed and reported unbounded, and one with a row clear of the moved plane
+  could be refused (#484).
+- A curved B-rep face with a hole or a curved trim is refined until its bound is
+  within the chord budget. The bound adds the worst lens between a trim and its
+  chords to the worst triangle, and each had the whole budget: a hole in a
+  cylinder's wall was reported at 1.24e-3 to 1.73e-3 of a budget of 1e-3. A
+  lens now takes at most half, and the triangles get what the trims leave
+  (#462).
+- A curved B-rep face over a surface with a corner inside it (a revolution,
+  extrusion or ruled surface of a curve with a kink, a B-spline surface with a
+  knot of full multiplicity) is sampled and meshed along the corner. Triangles
+  across it were bounded to first order only: a kinked revolution stopped at
+  262,144 triangles with a bound of 4.5e-2, and now meets 1e-3 with 2,080 (#466).
+- A trim is sampled at its pcurve's own breaks too, and one with no chord bound is
+  reported by its family and the reason (#436).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

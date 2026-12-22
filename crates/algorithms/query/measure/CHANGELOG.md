@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-22
+
 ### Fixed
 
 - Plan overlap, face domains (`FaceDomain`) and the layout of a body's items are

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-22
+
 ### Added
 
 - `MeshVisibleFacesRegistry::audit` lists every mesh `visible_faces` would

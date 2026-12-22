@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.15 (2026-11-13) |
+| Latest release | 0.3.16 (2026-12-22) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,55 +42,18 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.15 (2026-11-13):
-
-### Changed
-
-- `DistanceBounds::upper` (all distance and clearance queries, plan and body
-  variants) is at least the distance between the boundary points the
-  witnesses stand for, not their computed distance: it adds their evaluation
-  rounding, 16 ulps of each side's witness scale. A plan overlap still
-  reports `[0, 0]` (#439).
+Latest release, 0.3.16 (2026-12-22):
 
 ### Fixed
 
-- At georeferenced coordinates `Clearance::Below` could be claimed within
-  about `1e-8` of a limit the distance does not go below (#439).
-- The exact Hausdorff lower bound takes off its witness's rounding (a face
-  charted from far away but lying near the origin raised it up to about
-  `1e-9` past the distance), and a point query's upper adds its nearest
-  point's (#439).
-- B-spline witnesses are padded by the de Boor evaluation's rounding, a
-  bound that counts the degrees and the weights' spread (#439). A B-spline
-  face whose weight ratio exceeds `1 / (64 L eps)` (`L` the sum of its
-  degrees, about `3.5e13` for a bilinear patch) is refused with
-  `ExactMeasureError::NonPlanarFace`, since that bound is first order.
-- The exact Hausdorff upper bound about a B-spline patch's witness adds the
-  distance from the witness to the centre of the patch's enclosing sphere
-  (the control net's box midpoint), which it left out and so could report an
-  upper bound below the distance (#459).
-- The exact boundary distance and Hausdorff distance carry rounding margins
-  derived from the magnitudes their numbers are computed from, in ulps of the
-  coordinates, instead of `1e-12` of them. At georeferenced coordinates
-  (450000, 5600000) the old margins left an interval about `1e-5` wide that
-  never closed to the accuracy asked; a search now settles at a floor of
-  128 ulps of its scale, about `3.2e-7` there and `6e-14` at unit scale, and
-  an accuracy below the floor is never reported as met (#318).
-- The distance search closes gaps along a planar face's normal on certified
-  foot witnesses (the foot of a witness on a planar face, the closest points
-  of two line edges) instead of waiting for patch centres to line up, and
-  the point queries of the Hausdorff search pop equal bounds first in, first
-  out (#318).
-- The margin for taking two boundary points as touching is 128 ulps of their
-  magnitudes, not `1e-12` of them: items of one body apart by more than that
-  are measured instead of refused as `ItemsNearlyShareFace`, and at unit scale
-  a `1e-13` gap is now a gap (#318).
-- The sphere and torus branches of a projected range carried no rounding pad
-  at all (#318).
-- The Hausdorff matched bound, a translate's re-charted surface and cone pole,
-  and the displacement gate use the same derived margins, and a plane,
-  cylinder or elliptical cylinder is Lipschitz by its axes rather than
-  `1 + |v|` times as steep, which had inflated the bound of patches charted
-  in world coordinates (#318).
+- Plan overlap, face domains (`FaceDomain`) and the layout of a body's items are
+  decided at georeferenced coordinates as at the origin. Their slacks were a part
+  in 1e9 of where the geometry sits, millimetres at a site's coordinates, and are
+  now that part of its own size plus the rounding of its coordinates (#440).
+- `closest_points_on_triangles`, and the mesh distances built on it, decide by
+  exact orientation signs whether an edge passes through the other's face. Flush
+  triangles whose corners a turn had rounded off one plane could be answered 0
+  while lying apart (#517). The crate now depends on `axiolid-predicates` and
+  `axiolid-guarantees`.
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

@@ -2670,6 +2670,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.15 - 2026-12-22
+
+### Added
+
+- `MeshVisibleFacesRegistry::audit` lists every mesh `visible_faces` would
+  refuse, in request order and with the same refusals, without searching (#488).
+
 ### 0.3.14 - 2026-11-14
 
 ### Added
@@ -2858,6 +2865,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-evaluate
+
+### 0.3.25 - 2026-12-22
+
+### Fixed
+
+- Derivative and chord bounds of a B-spline curve or surface over a box that ends
+  exactly on a knot no longer take in the piece beyond it, and a derivative's
+  bound takes only the control points that act on it. Where the knot is a corner
+  the next piece's bend could be many times the box's own (#466).
 
 ### 0.3.24 - 2026-12-22
 
@@ -4292,6 +4308,24 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.11 - 2026-12-22
+
+### Changed
+
+- `line_of_sight` decides a target hidden by several blockers together, such as
+  two walls standing end to end, and finds a strip in view however thin. It cuts
+  the shadow of every blocker triangle from the target exactly, where it halved
+  the target until one blocker covered each cell and spent its whole budget at a
+  seam. A target just grazed is hidden, as a ray touching a blocker's edge is
+  blocked. `line_of_sight_within` counts the parts the target is cut into (#516).
+
+### Fixed
+
+- `line_of_sight` no longer takes a target standing before a convex solid for
+  hidden by it. A point past the plane of one face turned to the eye counted as
+  behind the solid, where it has to be past all of them; a part in view that the
+  first rays missed could be called hidden (#518).
+
 ### 0.3.10 - 2026-11-13
 
 ### Added
@@ -4527,6 +4561,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-measure
+
+### 0.3.16 - 2026-12-22
+
+### Fixed
+
+- Plan overlap, face domains (`FaceDomain`) and the layout of a body's items are
+  decided at georeferenced coordinates as at the origin. Their slacks were a part
+  in 1e9 of where the geometry sits, millimetres at a site's coordinates, and are
+  now that part of its own size plus the rounding of its coordinates (#440).
+- `closest_points_on_triangles`, and the mesh distances built on it, decide by
+  exact orientation signs whether an edge passes through the other's face. Flush
+  triangles whose corners a turn had rounded off one plane could be answered 0
+  while lying apart (#517). The crate now depends on `axiolid-predicates` and
+  `axiolid-guarantees`.
 
 ### 0.3.15 - 2026-11-13
 
@@ -5263,6 +5311,40 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.54 - 2026-12-22
+
+### Changed
+
+- A boolean of placed operands is cut in its subject's frame whatever turn the
+  tool is placed by, and one turn composed two ways is read as one (#458, #504,
+  ADR 0096). A hole tangent to a beam's flange, a door flush with its wall or a
+  corbel on a turned column no longer depends on the turn or on the distance
+  from the origin, where some turns were refused as tangent contacts, and is
+  not handed to the exact compiler, so attribute channels are kept. Meshes of
+  booleans whose operands are turned against each other differ in their last
+  bits.
+
+### Fixed
+
+- A run of sections with a longitudinal offset is cut at a mitre by the plane
+  its mitred section stands in, the seam's plane moved by that offset. Rows were
+  tested against the seam's own plane, so a run with a row between the two was
+  meshed and reported unbounded, and one with a row clear of the moved plane
+  could be refused (#484).
+- A curved B-rep face with a hole or a curved trim is refined until its bound is
+  within the chord budget. The bound adds the worst lens between a trim and its
+  chords to the worst triangle, and each had the whole budget: a hole in a
+  cylinder's wall was reported at 1.24e-3 to 1.73e-3 of a budget of 1e-3. A
+  lens now takes at most half, and the triangles get what the trims leave
+  (#462).
+- A curved B-rep face over a surface with a corner inside it (a revolution,
+  extrusion or ruled surface of a curve with a kink, a B-spline surface with a
+  knot of full multiplicity) is sampled and meshed along the corner. Triangles
+  across it were bounded to first order only: a kinked revolution stopped at
+  262,144 triangles with a bound of 4.5e-2, and now meets 1e-3 with 2,080 (#466).
+- A trim is sampled at its pcurve's own breaks too, and one with no chord bound is
+  reported by its family and the reason (#436).
 
 ### 0.3.53 - 2026-12-22
 

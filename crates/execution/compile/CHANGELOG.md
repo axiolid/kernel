@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.54] - 2026-12-22
+
 ### Changed
 
 - A boolean of placed operands is cut in its subject's frame whatever turn the

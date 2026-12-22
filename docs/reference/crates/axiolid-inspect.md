@@ -8,7 +8,7 @@ Mesh queries: clearance, containment, ray casting, and genus.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.10 (2026-11-13) |
+| Latest release | 0.3.11 (2026-12-22) |
 | crates.io | [`axiolid-inspect`](https://crates.io/crates/axiolid-inspect) |
 | Layer | algorithms (`algorithm.query`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_inspect/index.html) · [docs.rs](https://docs.rs/axiolid-inspect) |
@@ -30,13 +30,22 @@ Queries over triangle meshes: clearance between meshes, faces that nearly share 
 
 ## Changes
 
-Latest release, 0.3.10 (2026-11-13):
+Latest release, 0.3.11 (2026-12-22):
 
-### Added
+### Changed
 
-- `thin_sheet` and `ThinSheet`: the first pair of triangles of one mesh that
-  face each other within a linear distance on one plane and overlap in more
-  than an edge. A boolean whose operand lands a rounding residue off the
-  face it should meet leaves such a lid in a Solid (#400).
+- `line_of_sight` decides a target hidden by several blockers together, such as
+  two walls standing end to end, and finds a strip in view however thin. It cuts
+  the shadow of every blocker triangle from the target exactly, where it halved
+  the target until one blocker covered each cell and spent its whole budget at a
+  seam. A target just grazed is hidden, as a ray touching a blocker's edge is
+  blocked. `line_of_sight_within` counts the parts the target is cut into (#516).
+
+### Fixed
+
+- `line_of_sight` no longer takes a target standing before a convex solid for
+  hidden by it. A point past the plane of one face turned to the eye counted as
+  behind the solid, where it has to be past all of them; a part in view that the
+  first rays missed could be called hidden (#518).
 
 Full history: [`crates/algorithms/query/inspect/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/inspect/CHANGELOG.md)
