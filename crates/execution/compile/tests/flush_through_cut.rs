@@ -27,9 +27,7 @@ use axiolid_inspect::{enclosed_volume, thin_sheet, VolumeInterval};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::deviation::SNAPPED_OPERANDS;
-use axiolid_mesh_compile::{
-    DeviationBound, DeviationReport, ReferenceMeshCompiler, SKIN_WITHIN_ROUNDING,
-};
+use axiolid_mesh_compile::{DeviationBound, DeviationReport, ReferenceMeshCompiler};
 use axiolid_mesh_compile_contract::MeshCompiler;
 use axiolid_model::{
     GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
@@ -374,28 +372,24 @@ fn lidded(mesh: &TriMesh, placement: Option<Transform3>) -> Vec<usize> {
 /// The slab's bottom face tilts by the rounded sine of the half turn,
 /// `1.22e-16`, and the openings' bottoms sit at `z = 0`: in exact arithmetic
 /// every opening keeps a lid up to `8.6e-15` thick across the slab's bottom.
-/// The mesh cut returned all of them lidded (the volume agrees, a lid has
-/// none) and, placed, a self-intersecting mesh. The exact referee cannot
-/// decide it either: the round trip through world coordinates also moved the
-/// openings' sides by `2^-30`, `9.3e-10`, authored at the slab's scale, and
-/// the exact compiler cannot classify below that. The cut is refused by
-/// name, and the refusal is the skin's, not the void tangent to its host's
-/// face the #276 snap once caused (#291).
-// TODO(#457): decided once brep-boolean classifies at the reach.
+/// The mesh cut in the world returned all of them lidded, and the exact referee
+/// cannot decide it (#457): the round trip through world coordinates also moved
+/// the openings' sides by `2^-30`, `9.3e-10`, authored at the slab's scale, and
+/// the exact compiler cannot classify below that. Cut in the slab's frame
+/// (#458) the openings' bottoms land on its bottom and every one is open.
 #[test]
-fn a_slab_under_a_rounded_half_turn_with_round_tripped_openings_is_refused_by_name() {
+fn a_slab_under_a_rounded_half_turn_with_round_tripped_openings_opens_every_one() {
     let openings = Openings {
         frame: Frame::HalfTurn,
         storey: false,
         round_trip: true,
     };
     let (graph, root) = slab(Frame::RoundedHalfTurn, openings, None);
-    let Err(GeomError::Degenerate(text)) = mesh(&graph, root) else {
-        panic!("a skin within rounding is refused by name");
-    };
-    assert!(text.starts_with(SKIN_WITHIN_ROUNDING), "{text}");
-    assert!(text.contains("the exact referee refused"), "{text}");
-    assert!(!text.contains("touches itself"), "{text}");
+    let mesh = mesh(&graph, root).unwrap_or_else(|e| panic!("{e}"));
+    let volume = enclosed_volume(&mesh).expect("a valid solid");
+    assert_volume(volume, net(), SLAB_AREA * 1e-9, "unplaced");
+    assert_eq!(thin_sheet(&mesh, 1e-12), None);
+    assert_eq!(lidded(&mesh, None), Vec::<usize>::new());
 }
 
 /// Placed at the site, the same slab is decided by the exact referee, which

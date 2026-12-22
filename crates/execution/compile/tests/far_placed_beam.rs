@@ -1,13 +1,11 @@
-//! A designed tangent contact placed far from the origin (#380).
+//! A designed tangent contact placed far from the origin (#380, #504).
 //!
 //! The beam of #243, whose round web hole touches the top flange's inner
-//! face, under a placement that turns about `z` and moves it. The rounding
-//! of the placement makes the tangent contact read as a graze of a few
-//! thousandths of a radian that is no section: it keeps its chord, as it
-//! does without #380, so the mesh cut refuses it no more often than it did.
-//! The cut's own refusals ("meet tangentially") at the rounding of the
-//! coordinates were counted per scale before #380: one of twelve turns at
-//! 12.5 m, none at a few hundred metres, one at a kilometre, five at UTM.
+//! face, under a placement that turns about `z` and moves it. In the world the
+//! placement's rounding makes the contact a graze of a few thousandths of a
+//! radian, and the mesh cut refused it ("meet tangentially") for one of twelve
+//! turns at 12.5 m and at a kilometre and for five at UTM coordinates. Cut in
+//! the beam's frame the hole lands on the flange, whatever the placement.
 
 use std::f64::consts::FRAC_PI_2;
 
@@ -92,17 +90,14 @@ fn refused(at: Vec3) -> usize {
 }
 
 #[test]
-fn a_tangent_hole_placed_far_away_is_refused_no_more_often_than_before() {
-    for (at, before) in [
-        (Vec3::new(12.5, -4.0, 3.2), 1),
-        (Vec3::new(250.0, -400.0, 3.2), 0),
-        (Vec3::new(1000.0, 2000.0, 10.0), 1),
-        (Vec3::new(3.6e5, 5.8e6, 120.0), 5),
+fn a_tangent_hole_is_cut_at_every_turn_and_every_distance() {
+    for at in [
+        Vec3::ZERO,
+        Vec3::new(12.5, -4.0, 3.2),
+        Vec3::new(250.0, -400.0, 3.2),
+        Vec3::new(1000.0, 2000.0, 10.0),
+        Vec3::new(3.6e5, 5.8e6, 120.0),
     ] {
-        let now = refused(at);
-        assert!(
-            now <= before,
-            "{at:?}: {now} of 12 refused, {before} before"
-        );
+        assert_eq!(refused(at), 0, "{at:?}: turns refused of 12");
     }
 }

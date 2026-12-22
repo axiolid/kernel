@@ -11,22 +11,30 @@
 //! where the tool then lies in it; the boolean itself is cut by
 //! `ReferenceMeshCompiler::boolean_in_shared_frame`.
 //!
-//! The linear parts must be equal bit for bit: parts that differ in the last
-//! bits (a rotation composed another way) place the same face on slightly
-//! different planes, and no frame holds both exactly. A union of such operands
-//! that the mesh cut cannot settle is decided by the exact compiler
-//! ([`crate::referee`], #391). So is a union whose operands'
-//! instance chains compose to linear parts that differ in a bit beneath
-//! equal outer frames: the frame yields to the world path.
+//! Any other tool is placed in its subject's frame too (#458, #504,
+//! [`tool_in_subject`]): an opening turned across its wall, a hole run through
+//! a beam's web. Its own coordinates round there as they would in the world,
+//! and no more: the difference between the two is reported with the
+//! placement's rounding ([`moved`]). In the frame the subject's faces are
+//! axis-aligned, so the snap can land the tool's on them, and the distance
+//! from the origin no longer decides whether a contact is one. Linear parts
+//! that differ from one another by rounding alone (a rotation composed another
+//! way) are one turn, and the tool's is read as the subject's.
 //!
-//! A half-space clip is the exception (#400): it is a constructed stand-in
-//! with no coordinates of its own, so [`relative`] places it in its subject's
-//! frame whether or not the linear parts agree, and it is cut there. A
+//! The world cut decides what the frame cannot: where the frame cut is
+//! refused, leaves a skin within rounding, or leaves faces of differently
+//! turned operands that nearly share a plane, and where the operands' instance
+//! chains compose to linear parts that differ in a bit beneath equal outer
+//! frames. The exact compiler referees that one ([`crate::referee`], #391).
+//!
+//! A half-space clip (#400) is a constructed stand-in with no coordinates of
+//! its own: [`relative`] places it in its subject's frame and it is rebuilt
+//! there. A
 //! region, an intersection of half-spaces (#326), is placed leaf by leaf: each
 //! leaf's chain is relative to the subject's frame, and the region is cut in
 //! it unless one of them has no finite form there.
 
-use axiolid_core::{Transform3, Vec3};
+use axiolid_core::{Point3, Transform3, Vec3};
 
 /// Whether two transforms have the same linear part, bit for bit (`-0.0`
 /// read as `0.0`), finite, invertible and a similarity: orthogonal columns
@@ -102,6 +110,50 @@ pub(crate) fn relative(subject: Transform3, tool: Transform3) -> Option<Transfor
         .all(|v| v.is_finite())
         && relative.translation.is_finite())
     .then_some(relative)
+}
+
+/// How far a linear part may be from the identity and be the rounding of one
+/// turn composed two ways, not an authored turn: each coefficient of a product
+/// of three rotations is within a few units of the last place.
+const SAME_TURN: f64 = 16.0 * f64::EPSILON;
+
+/// Where any tool lies in the frame of its subject (#458, #504): [`relative`],
+/// with a linear part that differs from the identity by rounding alone read as
+/// the identity. Two placements composed differently from one turn then leave
+/// the tool's faces parallel to the subject's, exactly.
+pub(crate) fn tool_in_subject(subject: Transform3, tool: Transform3) -> Option<Transform3> {
+    let relative = relative(subject, tool)?;
+    if !similarity(relative) {
+        return None;
+    }
+    let same = relative
+        .matrix3
+        .to_cols_array()
+        .iter()
+        .zip(Transform3::IDENTITY.matrix3.to_cols_array())
+        .all(|(a, b)| (a - b).abs() <= SAME_TURN);
+    Some(if same {
+        Transform3::from_translation(relative.translation)
+    } else {
+        relative
+    })
+}
+
+/// The farthest a point of `positions` lands from where `tool` places it when
+/// it is placed by `relative` and then `subject`.
+pub(crate) fn moved(
+    positions: &[Point3],
+    subject: Transform3,
+    relative: Transform3,
+    tool: Transform3,
+) -> f64 {
+    positions
+        .iter()
+        .map(|p| {
+            let through = subject.transform_point3(relative.transform_point3(*p));
+            through.distance(tool.transform_point3(*p))
+        })
+        .fold(0.0, f64::max)
 }
 
 #[cfg(test)]
@@ -217,6 +269,43 @@ mod tests {
         let in_world = tool.transform_point3(p);
         let through = subject.transform_point3(by.transform_point3(p));
         assert!((in_world - through).abs().max_element() < 1e-14);
+    }
+
+    /// One turn composed two ways is one turn, a real turn stays, and a point
+    /// lands where the tool's own transform puts it but for rounding.
+    #[test]
+    fn a_tool_turned_with_its_subject_keeps_its_translation_alone() {
+        let site = Vec3::new(3.6e5, 5.8e6, 120.0);
+        let half = Transform3::from_rotation_z(0.15);
+        let subject = turn(0.3, site);
+        let tool = Transform3::from_translation(site)
+            * half
+            * half
+            * Transform3::from_translation(Vec3::new(1.0, 2.0, 3.0));
+        assert!(!shared_linear(subject, tool));
+        let by = tool_in_subject(subject, tool).expect("finite");
+        assert_eq!(by.matrix3, Transform3::IDENTITY.matrix3);
+        assert!((by.translation - Vec3::new(1.0, 2.0, 3.0)).length() < 1e-8);
+        let corners = [Vec3::ZERO, Vec3::new(4.0, -3.0, 2.0)];
+        let off = moved(&corners, subject, by, tool);
+        assert!(off < 4e-9, "{off:e}");
+        // An authored turn of a nanoradian is no rounding.
+        let nudged = subject * Transform3::from_rotation_z(1e-9);
+        let by = tool_in_subject(subject, nudged).expect("finite");
+        assert_ne!(by.matrix3, Transform3::IDENTITY.matrix3);
+        // Read as no turn it would be off by its angle over the reach, and
+        // `moved` says so.
+        let as_none = Transform3::from_translation(by.translation);
+        let near = turn(0.3, Vec3::ZERO);
+        let nudged = near * Transform3::from_rotation_z(1e-9);
+        let off = moved(&corners, near, as_none, nudged);
+        assert!((off - 5e-9).abs() < 1e-10, "{off:e}");
+    }
+
+    #[test]
+    fn a_stretched_tool_is_left_to_the_world() {
+        let stretched = Transform3::from_scale(Vec3::new(1.0, 1.0, 1000.0));
+        assert_eq!(tool_in_subject(Transform3::IDENTITY, stretched), None);
     }
 
     #[test]

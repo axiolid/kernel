@@ -5,19 +5,22 @@
 //! the same turn composed another way: their linear parts differ in the
 //! last bits, so no shared frame holds both exactly and the mesh boolean,
 //! which has no tolerance, returns two bodies, a pinch, or one body with
-//! sub-rounding wedge cracks. The exact compiler reads the faces as one
-//! surface within the tolerance and fuses them; its union is tessellated.
+//! sub-rounding wedge cracks. Since #458 the corbel is cut in the column's
+//! frame, its turn read as the column's, and lands on the face there. A column
+//! written in place, its turn in its profile, has no frame to cut in: the exact
+//! compiler reads its faces as one surface with the corbel's within the
+//! tolerance and fuses them, and its union is tessellated.
 //!
 //! The referee is never worse than the mesh path: where it refuses, the
 //! mesh result stands, or the mesh refusal with the referee's reason.
 
 use axiolid_contracts::{ExecutionOptions, GeomError};
-use axiolid_core::{BooleanOperator, Mat3, Scalar, Tolerance, Transform3, Vec3};
+use axiolid_core::{BooleanOperator, Interval, Mat3, Point2, Scalar, Tolerance, Transform3, Vec3};
+use axiolid_curve::{Curve2, Line2};
 use axiolid_heal::self_intersections;
 use axiolid_inspect::enclosed_volume;
 use axiolid_mesh::{component_count, TriMesh};
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
-use axiolid_mesh_boolean_contract::MeshBoolean;
 use axiolid_mesh_compile::deviation::{
     BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, REFEREED_UNION, REFEREED_UNION_EXACT,
     SNAPPED_OPERANDS, TOLERANCE_READINGS,
@@ -29,7 +32,9 @@ use axiolid_mesh_compile_contract::{MeshClosure, MeshCompiler};
 use axiolid_model::{
     GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
 };
-use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
+use axiolid_profile::{
+    CircleProfile, Contour, ContourProfile, Profile, ProfileSegment, RectangleProfile,
+};
 
 const EPS: Scalar = 1e-6;
 
@@ -75,15 +80,18 @@ impl Graph {
     }
 
     fn prism(&mut self, size: [Scalar; 2], depth: Scalar) -> NodeId {
-        let profile = self.push(GeometryNode::Profile(Profile::Rectangle(
-            RectangleProfile {
-                x: size[0],
-                y: size[1],
-                thickness: None,
-                outer_radius: None,
-                inner_radius: None,
-            },
-        )));
+        let profile = Profile::Rectangle(RectangleProfile {
+            x: size[0],
+            y: size[1],
+            thickness: None,
+            outer_radius: None,
+            inner_radius: None,
+        });
+        self.extruded(profile, depth)
+    }
+
+    fn extruded(&mut self, profile: Profile, depth: Scalar) -> NodeId {
+        let profile = self.push(GeometryNode::Profile(profile));
         self.push(GeometryNode::SolidOperation(SolidOperation::Extrusion {
             profile,
             direction: Vec3::Z,
@@ -207,9 +215,9 @@ fn names_the_referee(error: &GeomError) -> bool {
 
 /// Every differently composed turn at the origin, on every face, is one
 /// solid that crosses nowhere (before #391 a third of them were refused and
-/// some came back with wedge cracks). Far from the origin the exact
-/// compiler refuses most turns by itself (`exact_placed_boolean.rs`); those
-/// keep the mesh path's answer: a body, or its refusal naming the referee.
+/// some came back with wedge cracks), far from the origin too, where the
+/// exact compiler refuses most turns by itself (`exact_placed_boolean.rs`) and
+/// the cut in the column's frame does not need it (#458).
 #[test]
 fn a_union_under_differently_composed_turns_is_one_solid() {
     for face in 0..FACES.len() {
@@ -228,60 +236,61 @@ fn a_union_under_differently_composed_turns_is_one_solid() {
     for face in 0..FACES.len() {
         for k in 0..50 {
             let (graph, root) = column_and_corbel(theta(k), face, FAR);
-            match compile(&graph, root) {
-                Ok((mesh, _)) => assert_eq!(
-                    component_count(&mesh),
-                    1,
-                    "far, face {face}, theta {}: two bodies in contact",
-                    theta(k)
-                ),
-                Err(error) => assert!(
-                    (is_unmerged(&error) || is_pinch(&error)) && names_the_referee(&error),
-                    "far, face {face}, theta {}: {error}",
-                    theta(k)
-                ),
-            }
+            let (mesh, _) = compile(&graph, root)
+                .unwrap_or_else(|e| panic!("far, face {face}, theta {}: {e}", theta(k)));
+            assert_eq!(
+                component_count(&mesh),
+                1,
+                "far, face {face}, theta {}: two bodies in contact",
+                theta(k)
+            );
         }
     }
 }
 
-/// The #356 case the mesh cut answers wrongly with `Ok`: the column and the
-/// corbel on face 3 at `theta(36)` come out of the mesh boolean as one body
-/// that crosses itself where the faces meet. The referee replaces it.
+/// A column written in place, its turn in its profile, and a corbel placed on
+/// one of its faces: no frame, so the mesh boolean cuts them in the world. The
+/// referee fuses what that leaves cracked, pinched or apart.
 #[test]
-fn a_union_the_mesh_cut_cracks_is_decided_by_the_referee() {
-    let (face, k) = (3, 36);
-    let (column_at, corbel_at) = placements(theta(k), face, Vec3::ZERO);
-    // The mesh boolean alone: one component, and it crosses itself.
-    let mesh_of = |size: [Scalar; 2], depth: Scalar, at: Transform3| {
+fn a_union_without_a_frame_the_mesh_cut_cracks_is_decided_by_the_referee() {
+    let mut decided = 0;
+    for k in 0..50 {
+        let face = k % FACES.len();
+        let (column_at, corbel_at) = placements(theta(k), face, Vec3::ZERO);
         let mut g = Graph::new();
-        let solid = g.prism(size, depth);
-        let root = g.placed(solid, at);
+        let corners = [(-0.2, -0.25), (0.2, -0.25), (0.2, 0.25), (-0.2, 0.25)].map(|(x, y)| {
+            let p = column_at.transform_point3(Vec3::new(x, y, 0.0));
+            Point2::new(p.x, p.y)
+        });
+        let sides = (0..4)
+            .map(|i| ProfileSegment {
+                curve: Curve2::Line(Line2 {
+                    origin: corners[i],
+                    direction: corners[(i + 1) % 4] - corners[i],
+                }),
+                domain: Interval::UNIT,
+                same_sense: true,
+            })
+            .collect();
+        let profile = Profile::Contour(ContourProfile {
+            outer: Contour::new(sides),
+            holes: Vec::new(),
+        });
+        let column = g.extruded(profile, 6.0);
+        let corbel = g.prism(FACES[face].1, 0.5);
+        let corbel = g.placed(corbel, corbel_at);
+        let root = g.union(column, corbel, BooleanOperator::Union);
         let (graph, root) = g.finish(root);
-        compile(&graph, root).expect("an operand").0
-    };
-    let column = mesh_of([0.4, 0.5], 6.0, column_at);
-    let corbel = mesh_of(FACES[face].1, 0.5, corbel_at);
-    let raw = BoolmeshBoolean::new()
-        .boolean(&column, &corbel, BooleanOperator::Union, &options())
-        .expect("the mesh boolean answers")
-        .mesh;
-    assert_eq!(component_count(&raw), 1);
-    assert!(
-        !self_intersections(&raw).is_empty(),
-        "the mesh cut must be cracked for this case to mean anything"
-    );
-    // The compiler's answer is the exact union's.
-    let (graph, root) = column_and_corbel(theta(k), face, Vec3::ZERO);
-    let (mesh, closure) = compile(&graph, root).expect("fused");
-    assert_fused(&mesh, closure, VOLUME, "the cracked case");
-    let report = report(&graph, root);
-    assert!(
-        detail_bound(&report, REFEREED_UNION).is_some()
-            || detail_bound(&report, REFEREED_UNION_EXACT).is_some(),
-        "{:?}",
-        report.contributions
-    );
+        let (mesh, closure) =
+            compile(&graph, root).unwrap_or_else(|e| panic!("face {face}, turn {k}: {e}"));
+        assert_fused(&mesh, closure, VOLUME, &format!("face {face}, turn {k}"));
+        let report = report(&graph, root);
+        decided += usize::from(
+            detail_bound(&report, REFEREED_UNION).is_some()
+                || detail_bound(&report, REFEREED_UNION_EXACT).is_some(),
+        );
+    }
+    assert!(decided > 10, "{decided} of 50 unions were refereed");
 }
 
 /// Operands that share a frame are cut exactly there and never refereed.
@@ -386,9 +395,14 @@ fn a_gap_within_the_tolerance_is_read_as_contact_and_says_so() {
         "{moved:?} {readings:?}"
     );
     assert!(detail_bound(&report, BOOLEAN_ROUNDING_FLOOR).is_some());
-    assert!(detail_bound(&report, REFEREED_UNION).is_some());
-    assert!(detail_bound(&report, REFEREED_UNION_EXACT).is_none());
-    assert!(detail_bound(&report, SNAPPED_OPERANDS).is_none());
+    // The boxes' turns are one turn (#458): the cut in the first one's frame
+    // moves the second onto it by the gap, and names that.
+    assert!(detail_bound(&report, REFEREED_UNION).is_none());
+    let snapped = detail_bound(&report, SNAPPED_OPERANDS).expect("the snap is named");
+    assert!(
+        matches!(snapped, DeviationBound::Certified(m) if m > 0.4 * EPS && m <= EPS),
+        "{snapped:?}"
+    );
 }
 
 /// A sheared placement is no similarity, and the exact compiler refuses it:
@@ -464,11 +478,9 @@ fn a_dowel_union_is_certified_against_its_closed_form() {
     let report = report(&graph, root);
     let bound = report.bound.expect("a certified bound");
     assert!(bound <= 1e-3, "{bound}");
-    // The union's own bound is the tessellation's: positive for a round
-    // dowel, and what the report's overall bound is made of.
-    let own = detail_bound(&report, REFEREED_UNION)
-        .or_else(|| detail_bound(&report, REFEREED_UNION_EXACT))
-        .expect("a refereed union");
+    // The union's own bound is positive for a round dowel, and what the
+    // report's overall bound is made of.
+    let own = report.contributions[0].bound;
     assert!(
         matches!(own, DeviationBound::Certified(b) if b > 0.0 && b <= bound),
         "{own:?}"

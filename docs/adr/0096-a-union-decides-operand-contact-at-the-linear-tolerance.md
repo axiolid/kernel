@@ -184,3 +184,37 @@ left recorded: a difference or intersection whose result holds a skin
 thinner than the snap's rounding reach is refused by name,
 `SKIN_WITHIN_ROUNDING`. A skin above the reach but below the tolerance stays
 authored, as D7 says.
+
+## Amendment 2026-12-22: every tool is cut in its subject's frame (#458, #504)
+
+D3 asked for linear parts equal bit for bit, because a tool has coordinates to
+preserve, and D6 left operands whose parts differ in a bit to the world cut and
+its referee. Neither served what it protected. The world cut rounds the tool's
+coordinates as well, at the size of the site, and where the subject's faces are
+turned the snap lands nothing on them, so whether a contact was one depended on
+the turn and on the distance from the origin: an I-beam whose web hole touches
+its flange was refused for one of twelve turns at 12.5 m and for five at UTM
+coordinates.
+
+- **Decision.** A boolean whose subject is framed cuts any framed tool in that
+  frame, placed there by `subject^-1 * tool`, for every operator. The subject's
+  faces are axis-aligned there, so the snap lands the tool's on them. The tool's
+  points then lie a rounding away from where its own transform puts them; that
+  distance is measured over its vertices and reported with the placement's
+  rounding.
+- **One turn composed two ways is one turn.** Where every coefficient of the
+  relative linear part is within `16 eps` of the identity's, the difference is
+  the rounding of composing placements and the part is read as the identity. An
+  authored turn, a nanoradian included, is far above that and stays.
+- **What stays with the world cut.** A frame cut that is refused, that leaves a
+  skin within rounding or faces of differently turned operands that nearly share
+  a plane, and operands whose instance chains differ in a bit beneath equal
+  frames; and a subject written in place, which has no frame. The referee
+  (ADR 0098) decides those as before.
+- **Results.** The beam above is cut at every turn and distance. Doors flush with
+  a placed wall, corbels on a column turned another way and a slab under a
+  rounded half turn (#457's scene) come out of the mesh cut without the referee,
+  so their channels are kept, and far from the origin too, where the exact
+  compiler refuses most turns.
+- **Rejected.** Keeping the world cut as a second mode: it would reproduce the
+  lids and refusals, and no consumer asked for them.

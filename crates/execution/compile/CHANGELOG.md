@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- A boolean of placed operands is cut in its subject's frame whatever turn the
+  tool is placed by, and one turn composed two ways is read as one (#458, #504,
+  ADR 0096). A hole tangent to a beam's flange, a door flush with its wall or a
+  corbel on a turned column no longer depends on the turn or on the distance
+  from the origin, where some turns were refused as tangent contacts, and is
+  not handed to the exact compiler, so attribute channels are kept. Meshes of
+  booleans whose operands are turned against each other differ in their last
+  bits.
+
 ### Fixed
 
 - A run of sections with a longitudinal offset is cut at a mitre by the plane

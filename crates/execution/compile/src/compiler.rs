@@ -1484,13 +1484,12 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         let Some((tool_frame, tool)) = self.frame_of(graph, right, tool_budget, cache)? else {
             return Ok(None);
         };
-        if !crate::frame::shared_linear(subject_frame, tool_frame) {
-            return Ok(None);
-        }
+        let shared = crate::frame::shared_linear(subject_frame, tool_frame);
         // The outer frames agree, but a source placed beneath them by turns
         // computed differently leaves faces that nearly share a plane in
         // the frame as well: the world path re-reads and referees it (#391).
-        if let (Some(a), Some(b)) = (
+        if let (true, Some(a), Some(b)) = (
+            shared,
             chain_linear(graph, left, subject_frame),
             chain_linear(graph, right, tool_frame),
         ) {
@@ -1498,16 +1497,22 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 return Ok(None);
             }
         }
-        let offset = crate::frame::relative_offset(subject_frame, tool_frame).ok_or_else(|| {
-            GeomError::InvalidInput("operand translations have no finite offset".into())
-        })?;
+        let Some(relative) = crate::frame::tool_in_subject(subject_frame, tool_frame) else {
+            return Ok(None);
+        };
         let shifted;
-        let tool = if offset == Vec3::ZERO {
+        let tool = if relative == Transform3::IDENTITY {
             tool
         } else {
-            let shift = Transform3::from_translation(offset);
-            let rounding = crate::deviation::placement_rounding(&tool.mesh.positions, shift);
-            shifted = channels::transform(tool, shift, rounding);
+            let positions = &tool.mesh.positions;
+            let mut rounding = crate::deviation::placement_rounding(positions, relative);
+            // Where the turns are not the same, the frame places the tool a
+            // rounding away from where its own transform does: said with it.
+            if !shared {
+                let moved = crate::frame::moved(positions, subject_frame, relative, tool_frame);
+                rounding = rounding.max(moved);
+            }
+            shifted = channels::transform(tool, relative, rounding);
             &shifted
         };
         let local_budget = instance_local_budget(subject_frame, budget, 0.0)?;
@@ -1522,9 +1527,14 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 local_budget.placed.max(tool_local.placed),
             )
             .map_err(CutRefusal::into_error)?;
-        // A skin within rounding is the world cut's to decide (#400).
+        // A skin within rounding is the world cut's to decide (#400), and so
+        // are faces of differently turned operands that nearly share a plane
+        // and still do in the frame (#391).
         if let Some(skin) = local.skin {
             return Err(skin.error);
+        }
+        if !shared && local.unsettled {
+            return Ok(None);
         }
         let local = local.built;
         let rounding = placed_rounding(&local.mesh, subject_frame, budget.chord)?;

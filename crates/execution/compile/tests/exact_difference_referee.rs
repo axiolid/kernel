@@ -1,10 +1,10 @@
 //! A difference or an intersection the mesh cut cannot settle is decided by
 //! the exact compiler (#423, ADR 0098), as a union is (#391).
 //!
-//! A door cutter as thick as its wall, placed with the wall under a building
-//! placement, meets the wall's faces only up to rounding. The mesh boolean,
+//! A door cutter as thick as its wall, turned with a wall that is written in
+//! place, meets the wall's faces only up to rounding. The mesh boolean,
 //! which has no tolerance, keeps the cut-out slug as a closed shell of its
-//! own. The exact compiler reads the faces as one surface within the
+//! own (a placed wall's door is cut in the wall's frame instead, #458). The exact compiler reads the faces as one surface within the
 //! tolerance and cuts the opening through; its result is tessellated.
 //!
 //! The referee is never worse than the mesh path: where it refuses, the
@@ -249,15 +249,39 @@ fn a_placed_flush_door_leaves_one_certified_body() {
     }
 }
 
-/// The placed opening is decided by the exact compiler, and says so.
+/// The placed wall is a frame, where the door's faces land on its own: the mesh
+/// cut opens it through and nothing is left to referee (#458). A wall written
+/// in place, its turn in its profile, has none, and its door is decided by the
+/// exact compiler, which says so.
 #[test]
-fn a_placed_flush_door_is_decided_by_the_referee() {
+fn a_flush_door_without_a_frame_is_decided_by_the_referee() {
+    let details = [REFEREED_DIFFERENCE, REFEREED_DIFFERENCE_EXACT];
     let (graph, root) = wall_with_door(building(), 1.35);
     let (_, _, report) = compile(&graph, root);
-    assert!(
-        refereed(&report, [REFEREED_DIFFERENCE, REFEREED_DIFFERENCE_EXACT]),
-        "{report:?}"
-    );
+    assert!(!refereed(&report, details), "{report:?}");
+
+    let world = Transform3::from_rotation_z(0.6);
+    let on = |x: Scalar, y: Scalar| {
+        let p = world.transform_point3(Vec3::new(x, y, 0.0));
+        Point2::new(p.x, p.y)
+    };
+    let c = [on(0.0, 0.0), on(3.65, 0.0), on(3.65, 0.25), on(0.0, 0.25)];
+    let mut g = Graph::new();
+    let profile = g.push(GeometryNode::Profile(Profile::Contour(ContourProfile {
+        outer: Contour::new((0..4).map(|i| line(c[i], c[(i + 1) % 4])).collect()),
+        holes: Vec::new(),
+    })));
+    let wall = g.extrude(profile, 3.67);
+    let across = Transform3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y, Vec3::new(0.0, 0.25, 0.0));
+    let door = slab(&mut g, corners(1.0, 0.2, 2.01, 2.46), 0.25, world * across);
+    let root = g.boolean(wall, door, BooleanOperator::Difference);
+    let (graph, root) = g.finish(root);
+    let (mesh, closure, report) = compile(&graph, root);
+    assert!(refereed(&report, details), "{report:?}");
+    assert_eq!(component_count(&mesh), 1);
+    assert_eq!(closure, MeshClosure::Solid);
+    let expected = 3.65 * 0.25 * 3.67 - 1.01 * 2.26 * 0.25;
+    assert!((volume(&mesh) - expected).abs() < 1e-5, "{}", volume(&mesh));
 }
 
 /// Two unit boxes, the second placed by the same turn composed another way

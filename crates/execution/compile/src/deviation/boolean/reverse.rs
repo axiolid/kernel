@@ -756,7 +756,8 @@ mod tests {
         let graph = g.finish(vec![cut]).unwrap();
         let deviation = of_boolean(&graph, cut, &options, &mesh_of(&graph, cut, &options));
         let far = reverse(&deviation).expect("the other direction");
-        assert!((9.9e-4..=1e-3).contains(&far), "{deviation:?}");
+        // The coordinates' rounding takes 1.6e-5 of the budget first.
+        assert!((9.5e-4..=1e-3).contains(&far), "{deviation:?}");
     }
 
     /// The wall of the far-placement regression: `5.524 x 0.2037 x 3.055`

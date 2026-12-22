@@ -435,30 +435,6 @@ fn assert_measured(
     (bound, worst)
 }
 
-/// The exact compiler decided the boolean (#423, ADR 0098): the report
-/// carries its tessellation's certified bound under the operator's
-/// referee detail, and nothing unbounded. Returns the bound.
-fn assert_refereed(name: &str, report: &DeviationReport, operator: &str) -> Scalar {
-    assert!(
-        report
-            .contributions
-            .iter()
-            .all(|c| matches!(c.bound, DeviationBound::Certified(_))),
-        "{name}: {report:?}"
-    );
-    let prefix = format!("tessellated from the exact compiler's {operator}, ");
-    assert_eq!(
-        report
-            .contributions
-            .iter()
-            .filter(|c| c.detail.starts_with(&prefix))
-            .count(),
-        1,
-        "{name}: {report:?}"
-    );
-    report.bound.unwrap_or_else(|| panic!("{name}: {report:?}"))
-}
-
 /// A wall `6 x 0.3 x 3` with a round window of radius `0.4` cut across it,
 /// both under a building placement.
 fn wall_with_round_window(g: &mut Graph) -> NodeId {
@@ -528,16 +504,10 @@ fn an_all_planar_boolean_is_bounded_near_rounding() {
     ] {
         let options = options(1e-3);
         let case = compile(|g| wall_with_two_doors(g, world), &options);
-        // Placed, the doors' faces meet the wall's only up to rounding, and
-        // the mesh boolean would keep a cut-out door slug as a shell of its
-        // own (#423): the exact compiler decides, and the mesh is its
-        // tessellation.
-        if name == "two doors, placed" {
-            let bound = assert_refereed(name, &case.3, "difference");
-            assert!(bound <= 1e-3, "{name}: {bound:e}");
-            assert_eq!(axiolid_mesh::component_count(&case.2), 1, "{name}");
-            continue;
-        }
+        // Placed, the doors' faces meet the wall's only up to rounding: cut in
+        // the wall's own frame (#458), where they are axis-aligned, they land
+        // on them, and no cut-out slug is left as a shell of its own (#423).
+        assert_eq!(axiolid_mesh::component_count(&case.2), 1, "{name}");
         let report = case.3.clone();
         let (bound, _) = assert_measured(name, case, &options, Scalar::INFINITY);
         assert!(bound <= NEAR_ROUNDING, "{name}: {bound:e}");
@@ -609,12 +579,10 @@ fn an_i_beam_with_a_hole_touching_its_flange_is_certified_against_its_exact_resu
     let budget = 1e-3;
     let options = options(budget);
     let case = compile(beam_with_a_hole_touching_its_flange, &options);
-    // A hole within the tolerance of the flange leaves one shell, but under
-    // the building placement the mesh cut keeps a skin within rounding where
-    // the hole meets the flange (#400, ADR 0102): the exact compiler decides
-    // it, read at the rounding, and the mesh is its tessellation.
-    let bound = assert_refereed("I-beam, hole touching the flange", &case.3, "difference");
-    assert!(bound <= 2.0 * budget, "{bound}");
+    // Cut in the beam's frame (#458), the hole lands on the flange, and no
+    // skin within rounding is left where they meet (#400, ADR 0102).
+    let (bound, _) = assert_measured("I-beam, hole touching the flange", case, &options, 2.0);
+    assert!(bound <= budget, "{bound}");
 }
 
 /// The IPE 300-like beam with its 15 mm root fillets, the hole run through
@@ -1014,8 +982,8 @@ fn hash(mesh: &TriMesh) -> u64 {
 fn booleans_with_no_oblique_curved_pair_are_meshed_as_before() {
     // A cylinder square to the faces it meets (a window, a shaft, a column
     // on a box), or tangent to one (#243), has no section angle to shrink
-    // its chord by: the meshes are bit for bit those made before #380, whose
-    // hashes these are. They were taken on x86-64 Linux; a platform whose
+    // its chord by: these hashes pin their meshes, which #380 left as they were
+    // and #458 cuts in the subject's frame. They were taken on x86-64 Linux; a platform whose
     // `sin` and `cos` round differently takes its own.
     type Build = fn(&mut Graph) -> NodeId;
     let cases: [(&str, Scalar, Build, u64); 8] = [
@@ -1023,13 +991,13 @@ fn booleans_with_no_oblique_curved_pair_are_meshed_as_before() {
             "window wall",
             1e-2,
             wall_with_round_window,
-            0x091bc3631fdd0938,
+            0xf391965b5bd3d077,
         ),
         (
             "window wall",
             1e-3,
             wall_with_round_window,
-            0xb8bb4087044a0b89,
+            0xba59afea2e82a2c0,
         ),
         (
             "slab shaft",
@@ -1059,13 +1027,13 @@ fn booleans_with_no_oblique_curved_pair_are_meshed_as_before() {
             "I-beam, tangent hole",
             1e-3,
             beam_with_a_hole_touching_its_flange,
-            0xcac09009cae9ab55,
+            0x0696211f7dd6d5d9,
         ),
         (
             "I-beam, tangent hole, fillets",
             1e-3,
             filleted_beam_with_a_hole_touching_its_flange,
-            0xec6ea55f5fc8dd8a,
+            0x67c1801b6ca4c224,
         ),
     ];
     for (name, budget, build, expected) in cases {
@@ -1409,16 +1377,15 @@ fn the_detail_says_when_the_bound_holds_for_the_given_operands() {
         );
     }
     // Turned from sines and cosines under a building placement, the caps
-    // meet the faces only up to rounding: read within tolerance. The mesh
-    // cut keeps a skin within rounding there (#400, ADR 0102), so the exact
-    // compiler decides it and the bound is its tessellation's.
+    // meet the faces only up to rounding: read within tolerance, and landed on
+    // the faces by the cut in the wall's frame (#458).
     assert_eq!(
         flush_window_detail(
             building(),
             Transform3::from_rotation_x(FRAC_PI_2),
             Tolerance::METRE
         ),
-        "tessellated from the exact compiler's difference, operands within tolerance"
+        "measured against the exact compiler's result, operands within tolerance"
     );
 }
 
