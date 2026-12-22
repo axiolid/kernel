@@ -10,6 +10,8 @@ killed.
 import probe_lib
 
 S = "crates/algorithms/construction/brep-boolean/src/seams.rs"
+X = "crates/algorithms/construction/brep-boolean/src/section.rs"
+GRAZE = ["-p", "axiolid-brep-boolean", "--test", "poles", "cone"]
 TESTS = [
     "-p", "axiolid-brep-boolean",
     "--test", "poles", "--test", "quadrics", "--test", "seamless",
@@ -28,6 +30,13 @@ MUTANTS = [
     ("u snap dropped everywhere", S,
      "            (x / TAU).round() * TAU",
      "            0.0 * (x / TAU).round() * TAU"),
+    # The other nappe of a cone (#472).
+    ("a point past the apex is looked up on the face", X,
+     "        if past_apex(surface, point) {\n", "        if false && past_apex(surface, point) {\n", GRAZE),
+    ("a point before the apex is past it", X,
+     "    cone.radius + height * slope < -64.0", "    cone.radius + height * slope > -64.0", GRAZE),
+    ("every branch of a cone's section is on the far nappe", X,
+     "            .is_ok_and(|point| past_apex(cone, point))\n", "            .is_ok()\n", GRAZE),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1200)

@@ -299,6 +299,9 @@ pub(crate) fn sections_and_contacts(
                 }
             };
             for (index, (branch, span)) in branches.iter().enumerate() {
+                if on_far_nappe(sa, sb, branch, *span) || on_far_nappe(sb, sa, branch, *span) {
+                    continue;
+                }
                 // A ray (a cone's ruling from its apex) is a line bounded
                 // at its finite ends.
                 let bounds = match (branch, span) {
@@ -1168,6 +1171,41 @@ fn pieces(curve: &Curve3, mut cuts: Vec<Scalar>) -> Result<Vec<(Curve3, Interval
     })
 }
 
+/// Whether a point lies on the other nappe of a cone, where the surface is not:
+/// a plane or a quadric meets both, and the branch past the apex is no part of
+/// any face on the cone (#472). A point within rounding of the apex is not.
+fn past_apex(surface: &Surface, point: Point3) -> bool {
+    let Surface::Cone(cone) = surface else {
+        return false;
+    };
+    let slope = cone.semi_angle.tan();
+    let height = (point - cone.frame.origin).dot(cone.frame.z);
+    let scale = cone
+        .frame
+        .origin
+        .abs()
+        .max(point.abs())
+        .max_element()
+        .max(cone.radius.abs());
+    cone.radius + height * slope < -64.0 * Scalar::EPSILON * scale
+}
+
+/// Whether a whole branch of the section of `cone` and `plane` lies on the
+/// cone's other nappe, so that no face sees any of it (#472). A plane clear of
+/// the apex leaves each branch on one side of it: one point tells which.
+fn on_far_nappe(cone: &Surface, plane: &Surface, branch: &Curve3, span: Option<Interval>) -> bool {
+    let (Surface::Cone(c), Surface::Plane(p), Some(span)) = (cone, plane, span) else {
+        return false;
+    };
+    let apex = c.frame.origin - c.frame.z * (c.radius / c.semi_angle.tan());
+    let normal = p.frame.x.cross(p.frame.y);
+    let scale = apex.abs().max(p.frame.origin.abs()).max_element();
+    let clear = (apex - p.frame.origin).dot(normal).abs();
+    clear > 64.0 * Scalar::EPSILON * scale * normal.length()
+        && evaluate3(branch, 0.5 * (span.start + span.end))
+            .is_ok_and(|point| past_apex(cone, point))
+}
+
 /// One operand, with each face's certified domain built once.
 struct Side<'a> {
     brep: &'a ExactBRep,
@@ -1259,7 +1297,11 @@ impl<'a> Side<'a> {
                 return Ok(Place::Boundary);
             }
         }
-        let (u, v) = locate(self.surface(face)?, point, report::floored(tolerance))
+        let surface = self.surface(face)?;
+        if past_apex(surface, point) {
+            return Ok(Place::Outside);
+        }
+        let (u, v) = locate(surface, point, report::floored(tolerance))
             .map_err(|_| BooleanError::Evaluation)?;
         match self.domains[face]
             .contains(Point2::new(u, v))
