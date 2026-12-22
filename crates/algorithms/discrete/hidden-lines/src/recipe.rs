@@ -102,7 +102,7 @@ impl Constraint {
         if self.perspective {
             return self.eye_value(verts, at);
         }
-        let c = |vertex: u32, axis: usize| T::from_dyadic(verts[vertex as usize].affine(axis));
+        let c = |vertex: u32, axis: usize| T::from_enclosed(verts[vertex as usize].affine(axis));
         let signed = |neg: bool, x: T| if neg { x.neg() } else { x };
         match self.kind {
             Kind::ImageSide { p, q, neg } => {
@@ -208,9 +208,9 @@ fn cross3<T: Arith>(a: &Vec3x<T>, b: &Vec3x<T>) -> Vec3x<T> {
 fn from_eye<T: Arith>(verts: &[Vert], at: u32) -> Vec3x<T> {
     let exact = &verts[at as usize].exact;
     [
-        T::from_dyadic(&exact[0]),
-        T::from_dyadic(&exact[1]),
-        T::from_dyadic(&exact[2]),
+        T::from_enclosed(&exact[0]),
+        T::from_enclosed(&exact[1]),
+        T::from_enclosed(&exact[2]),
     ]
 }
 
@@ -220,9 +220,9 @@ pub(crate) fn image_orient<T: Arith>(verts: &[Vert], a: u32, b: u32, c: u32) -> 
     let row = |v: u32| {
         let exact = &verts[v as usize].exact;
         [
-            T::from_dyadic(&exact[3]),
-            T::from_dyadic(&exact[0]),
-            T::from_dyadic(&exact[1]),
+            T::from_enclosed(&exact[3]),
+            T::from_enclosed(&exact[0]),
+            T::from_enclosed(&exact[1]),
         ]
     };
     dot3(&row(a), &cross3(&row(b), &row(c)))
@@ -232,9 +232,9 @@ pub(crate) fn image_orient<T: Arith>(verts: &[Vert], a: u32, b: u32, c: u32) -> 
 /// between two perspective vertices, up to the positive weights `h`.
 pub(crate) fn image_delta<T: Arith>(verts: &[Vert], from: u32, to: u32, axis: usize) -> T {
     let (f, t) = (&verts[from as usize].exact, &verts[to as usize].exact);
-    T::from_dyadic(&f[3])
-        .mul(&T::from_dyadic(&t[axis]))
-        .sub(&T::from_dyadic(&t[3]).mul(&T::from_dyadic(&f[axis])))
+    T::from_enclosed(&f[3])
+        .mul(&T::from_enclosed(&t[axis]))
+        .sub(&T::from_enclosed(&t[3]).mul(&T::from_enclosed(&f[axis])))
 }
 
 impl Constraint {
@@ -284,8 +284,8 @@ impl Constraint {
             Kind::AboveFar(far) => v(at)[2].sub(&T::from_f64(far)),
             Kind::Region { axis, upper, bound } => {
                 let exact = &verts[at as usize].exact;
-                let coordinate = T::from_dyadic(&exact[axis]);
-                let scaled = T::from_f64(bound).mul(&T::from_dyadic(&exact[3]));
+                let coordinate = T::from_enclosed(&exact[axis]);
+                let scaled = T::from_f64(bound).mul(&T::from_enclosed(&exact[3]));
                 if upper {
                     scaled.sub(&coordinate)
                 } else {
@@ -373,7 +373,8 @@ impl SignExpr for Orient2<'_> {
         if self.perspective {
             return image_orient::<T>(self.verts, self.a, self.b, self.c).sign();
         }
-        let c = |vertex: u32, axis: usize| T::from_dyadic(self.verts[vertex as usize].affine(axis));
+        let c =
+            |vertex: u32, axis: usize| T::from_enclosed(self.verts[vertex as usize].affine(axis));
         c(self.b, 0)
             .sub(&c(self.a, 0))
             .mul(&c(self.c, 1).sub(&c(self.a, 1)))
@@ -426,8 +427,8 @@ impl SignExpr for Delta<'_> {
         if self.perspective {
             return image_delta::<T>(self.verts, self.from, self.to, self.axis).sign();
         }
-        T::from_dyadic(self.verts[self.to as usize].affine(self.axis))
-            .sub(&T::from_dyadic(
+        T::from_enclosed(self.verts[self.to as usize].affine(self.axis))
+            .sub(&T::from_enclosed(
                 self.verts[self.from as usize].affine(self.axis),
             ))
             .sign()

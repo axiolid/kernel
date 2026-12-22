@@ -11,54 +11,80 @@
 use std::cmp::Ordering;
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult};
-use axiolid_exact::Dyadic;
+use axiolid_exact::{Arith, Dyadic, SignExpr};
 use axiolid_exact_arrangement::{PointId, Segment, CROSSING_SCRATCH_BYTES};
+use axiolid_guarantees::Sign;
 
 use super::points::Points;
 use super::segments::plane_points;
+use super::side::Plane;
 use super::{Error, Faces, Work};
 use crate::broad::Query;
 use crate::decide::decide;
-use crate::recipe::{Constraint, Kind, Lift, ValueSign};
+use crate::view::Vert;
 
-/// A chord of one triangle: its two image points.
 /// Bytes charged for one intersection segment: its two exact end points.
 const SEGMENT_SCRATCH_BYTES: usize = 2 * CROSSING_SCRATCH_BYTES;
 
+/// A chord of one triangle: its two image points.
 struct Chord {
     ends: [PointId; 2],
     is_edge: bool,
 }
 
-/// The chord of the triangle `own` against the plane of `other`, when it is
-/// two points that differ in the image.
-fn chord(
+/// The side of a plane one vertex lies on.
+struct Offset<'a> {
+    plane: &'a Plane,
+    at: &'a Vert,
+}
+
+impl SignExpr for Offset<'_> {
+    fn sign_in<T: Arith>(&self) -> Option<Sign> {
+        self.plane.offset::<T>(self.at).sign()
+    }
+}
+
+/// The sides of the plane of `other` the corners of `own` lie on, or `None`
+/// when `own` lies on one side of it and does not touch it: such a pair has
+/// no cross-section.
+fn sides(
     faces: &Faces<'_>,
-    points: &mut Points,
     own: usize,
     other: usize,
     work: &mut Work,
-) -> GeomResult<Option<Chord>> {
-    let corners = faces.tris[own].v;
-    let constraint = Constraint::new(
-        Kind::PlaneAbove {
-            t: faces.tris[other].v,
-            neg: false,
-            lift: Lift::Own,
-        },
-        false,
-    );
+) -> GeomResult<Option<[Ordering; 3]>> {
+    let plane = plane_of(faces, other)?;
+    let corners = faces.tris[other].v;
     let mut signs = [Ordering::Equal; 3];
-    for (k, sign) in signs.iter_mut().enumerate() {
-        let value = ValueSign {
-            verts: faces.verts,
-            constraint: &constraint,
-            at: corners[k],
-        };
-        *sign = decide(&value, &mut work.escalations)?;
+    for (sign, v) in signs.iter_mut().zip(faces.tris[own].v) {
+        // A shared vertex is on the plane by identity.
+        if !corners.contains(&v) {
+            let at = &faces.verts[v as usize];
+            *sign = decide(&Offset { plane, at }, &mut work.escalations)?;
+        }
     }
-    let value = |v: u32| constraint.value::<Dyadic>(faces.verts, v);
-    let found = plane_points(points, faces.verts, corners, signs, value)?;
+    let one_sided = signs[0] != Ordering::Equal && signs.iter().all(|&sign| sign == signs[0]);
+    Ok((!one_sided).then_some(signs))
+}
+
+fn plane_of<'a>(faces: &'a Faces<'_>, t: usize) -> GeomResult<&'a Plane> {
+    faces.planes[t]
+        .as_ref()
+        .ok_or_else(|| GeomError::Degenerate("an edge-on triangle has no cross-section".into()))
+}
+
+/// The chord of the triangle `own` against the plane of `other`, whose sides
+/// its corners lie on are `signs`, when it is two points that differ in the
+/// image.
+fn chord(
+    faces: &Faces<'_>,
+    points: &mut Points,
+    (own, other): (usize, usize),
+    signs: [Ordering; 3],
+) -> GeomResult<Option<Chord>> {
+    let plane = plane_of(faces, other)?;
+    let value = |v: u32| plane.offset::<Dyadic>(&faces.verts[v as usize]);
+    let found = plane_points(points, faces.verts, faces.tris[own].v, signs, value)?;
     let [(a, va), (b, vb)] = found[..] else {
         return Ok(None);
     };
@@ -92,7 +118,11 @@ pub(crate) fn intersection_segments(
             w_lo: bounds.lo[2],
             w_hi: bounds.hi[2],
         };
-        for b in faces.broad.candidates(faces.tris, &query) {
+        let found = faces.broad.candidates(faces.tris, &query);
+        work.budget
+            .charge(found.len())
+            .map_err(|e| faces.blame(a, e))?;
+        for b in found {
             if b <= a || !faces.covers(b) {
                 continue;
             }
@@ -104,7 +134,6 @@ pub(crate) fn intersection_segments(
             if shared >= 2 {
                 continue;
             }
-            work.budget.count().map_err(|e| faces.blame(a, e))?;
             if let Some(segment) =
                 pair(faces, points, a, b, work).map_err(|error| faces.blame(a, error))?
             {
@@ -132,10 +161,18 @@ fn pair(
     b: usize,
     work: &mut Work,
 ) -> GeomResult<Option<Segment>> {
-    let Some(first) = chord(faces, points, a, b, work)? else {
+    // Both sides before any point: most pairs whose boxes meet are apart, and
+    // an exact point costs far more than a filtered sign.
+    let Some(first) = sides(faces, a, b, work)? else {
         return Ok(None);
     };
-    let Some(second) = chord(faces, points, b, a, work)? else {
+    let Some(second) = sides(faces, b, a, work)? else {
+        return Ok(None);
+    };
+    let Some(first) = chord(faces, points, (a, b), first)? else {
+        return Ok(None);
+    };
+    let Some(second) = chord(faces, points, (b, a), second)? else {
         return Ok(None);
     };
     if first.is_edge || second.is_edge {

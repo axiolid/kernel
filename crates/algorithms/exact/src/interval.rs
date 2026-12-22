@@ -123,6 +123,10 @@ impl Arith for Interval {
         value.enclosure()
     }
 
+    fn from_enclosed(value: &crate::enclosed::Enclosed) -> Self {
+        value.enclosure()
+    }
+
     fn add(&self, other: &Self) -> Self {
         Self::outward(self.lo + other.lo, self.hi + other.hi)
     }

@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `Beside` and `Affine` decide the sign of an affine form at the points just
+  beside a piece, exactly and for both sides at once (#493, #494).
+- `PairBudget::charge` counts several pairs found at once (#489).
+
+### Changed
+
+- The box of a point (`ExactPoints::bounds`) depends only on its position, not
+  on the homogeneous coordinates it was pushed with, and every position that is
+  a binary64 number is stored as one. The pairs `arrange` counts no longer
+  change with the order a point was constructed in (#482).
+- `ExactPoints::locate` skips the edges whose boxes lie above or below the
+  point, so nesting many small holes in a large ring no longer costs an exact
+  orientation per edge (#494).
+
 ## [0.1.2] - 2026-11-14
 
 ### Added

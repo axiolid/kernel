@@ -191,9 +191,9 @@ MUTANTS = [
         '        if false && !opposite {', TESTS,
     ),
     (
-        'box of a crossing not divided by its weight', P,
-        '            enclosure[0].quotient(enclosure[2]),',
-        '            enclosure[0],', TESTS,
+        'box of a crossing stops at the nearest double', P,
+        '        [nearest.next_down(), nearest.next_up()]',
+        '        [nearest, nearest.next_up()]', ["-p", "axiolid-exact-arrangement"],
     ),
     (
         'fast path orients with a float determinant', P,
@@ -225,8 +225,8 @@ MUTANTS = [
     ),
     (
         'rounded crossing stored as a binary64 point', P,
-        '    (exact_candidate.mul(weight) == *numerator).then_some(candidate)',
-        '    Some(candidate)', TESTS,
+        '    Some(if is_exact(nearest) {',
+        '    Some(if true || is_exact(nearest) {', TESTS,
     ),
     (
         'edge fixed in a coordinate taken from its other end', PR,

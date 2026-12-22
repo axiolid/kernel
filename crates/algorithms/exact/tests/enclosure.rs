@@ -107,3 +107,48 @@ fn exact_small_values_enclose_themselves_tightly() {
     let zero = Dyadic::from_f64(0.0).enclosure();
     assert_eq!((zero.lo(), zero.hi()), (0.0, 0.0));
 }
+
+/// The enclosure as it is defined, by a floor shift of the big integer: the
+/// limb reading must give the same bits.
+#[test]
+fn the_limbs_give_the_enclosure_of_the_shifted_mantissa() {
+    use num_bigint::BigInt;
+    let mut rng = Rng(0x0494_0494_0494_0001);
+    let mut dropped = 0;
+    for round in 0..20_000 {
+        // Mantissas of 1 to 400 bits, also with long runs of ones and zeros.
+        let bits = 1 + rng.next() % 400;
+        let mut mantissa = BigInt::from(1);
+        for _ in 0..=bits / 64 {
+            let limb = match round % 3 {
+                0 => rng.next(),
+                1 => u64::MAX,
+                _ => 1 << (rng.next() % 64),
+            };
+            mantissa = (mantissa << 64) + BigInt::from(limb);
+        }
+        mantissa >>= mantissa.bits() - bits;
+        if rng.next().is_multiple_of(2) {
+            mantissa = -mantissa;
+        }
+        let exponent = (rng.next() % 200) as i64 - 100 - bits as i64;
+        let value = Dyadic::from_parts(mantissa, exponent);
+        let (m, e) = (value.mantissa(), value.exponent());
+        let drop = m.bits().saturating_sub(64);
+        dropped += usize::from(drop > 0);
+        let scale = 2f64.powi((e + drop as i64) as i32);
+        let floor = i128::try_from(&(m >> drop)).expect("at most 65 bits");
+        let expected = if m.bits() <= 53 {
+            (floor as f64 * scale, floor as f64 * scale)
+        } else {
+            let ceiling = floor + i128::from(drop > 0);
+            (
+                (floor as f64 * scale).next_down().next_down(),
+                (ceiling as f64 * scale).next_up().next_up(),
+            )
+        };
+        let found = value.enclosure();
+        assert_eq!((found.lo(), found.hi()), expected, "{m} * 2^{e}");
+    }
+    assert!(dropped > 10_000, "{dropped} mantissas past 64 bits");
+}

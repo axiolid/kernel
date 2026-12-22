@@ -103,13 +103,18 @@ pub(crate) fn plane_points(
     signs: [Ordering; 3],
     value: impl Fn(u32) -> Dyadic,
 ) -> GeomResult<Vec<(PointId, bool)>> {
+    // By vertex, not round the triangle: the points then get the same numbers
+    // whichever way the triangle is wound, and so does all that follows.
+    let mut order = [0, 1, 2];
+    order.sort_unstable_by_key(|&k| corners[k]);
+    let [first, second, third] = order;
     let mut found = Vec::with_capacity(2);
-    for k in 0..3 {
+    for k in order {
         if signs[k] == Ordering::Equal {
             found.push((points.vertex(verts, corners[k])?, true));
         }
     }
-    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+    for (i, j) in [(first, second), (first, third), (second, third)] {
         if signs[i] != Ordering::Equal && signs[j] != Ordering::Equal && signs[i] != signs[j] {
             let ends = [corners[i], corners[j]];
             let values = ends.map(&value);

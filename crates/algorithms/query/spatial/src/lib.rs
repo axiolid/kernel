@@ -35,6 +35,6 @@ pub use barycentric::{
     tetrahedron_barycentric, triangle_barycentric2, triangle_barycentric3, wachspress_coordinates2,
     BarycentricError,
 };
-pub use bvh::{Bvh, CandidatePair, NearestCandidate, PairCandidates, SpatialQueryStats};
+pub use bvh::{Bvh, CandidatePair, FromTop, NearestCandidate, PairCandidates, SpatialQueryStats};
 pub use index::{RayHit, SpatialIndex, SpatialItem};
 pub use points::{PointHit, PointIndex, PointQueryError};

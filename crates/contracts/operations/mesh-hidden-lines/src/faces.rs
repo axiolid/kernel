@@ -127,7 +127,10 @@ pub struct VisibleFaceLimits {
     pub max_source_vertices: usize,
     /// Maximum source triangles, summed over all meshes.
     pub max_source_triangles: usize,
-    /// Maximum candidate pairs examined, over all pair work.
+    /// Maximum candidate pairs, over all pair work. A provider counts every
+    /// triangle its search yields for an edge, a point or another triangle,
+    /// whether or not an exact test follows, so the limit bounds the work on
+    /// any layout.
     pub max_candidate_pairs: usize,
     /// Maximum output regions.
     pub max_regions: usize,
@@ -320,7 +323,8 @@ pub struct VisibleFaceEvidence {
     /// arrangement cuts the plane, so only whether it is zero is a property
     /// of the scene.
     pub tied_sides: usize,
-    /// Candidate pairs examined, over all pair work.
+    /// Candidate pairs, as [`VisibleFaceLimits::max_candidate_pairs`] counts
+    /// them.
     pub candidate_pairs: usize,
     /// Decisions the fast filter could not settle and the exact tier did.
     /// This count may differ between two otherwise identical requests; it is

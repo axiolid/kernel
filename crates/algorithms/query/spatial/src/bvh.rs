@@ -69,6 +69,83 @@ struct Node {
     kind: NodeKind,
 }
 
+/// The lazy result of [`Bvh::query_aabb_from_top`]: item positions.
+#[derive(Debug)]
+pub struct FromTop<'a, K> {
+    bvh: &'a Bvh<K>,
+    probe: Aabb,
+    pending: BinaryHeap<TopEntry>,
+}
+
+/// A node or an item still to be visited. A node goes before an item of the
+/// same top, since it may hold one with an earlier position.
+#[derive(Debug, PartialEq)]
+struct TopEntry {
+    top: Scalar,
+    is_node: bool,
+    index: usize,
+}
+
+impl Eq for TopEntry {}
+
+impl Ord for TopEntry {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.top
+            .total_cmp(&other.top)
+            .then(self.is_node.cmp(&other.is_node))
+            .then(other.index.cmp(&self.index))
+    }
+}
+
+impl PartialOrd for TopEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<K> FromTop<'_, K> {
+    fn push(&mut self, index: usize, is_node: bool) {
+        let bounds = if is_node {
+            &self.bvh.nodes[index].bounds
+        } else {
+            &self.bvh.items[index].bounds
+        };
+        if bounds.intersects(&self.probe) {
+            self.pending.push(TopEntry {
+                // `-0.0` and `0.0` are one height.
+                top: bounds.max.z + 0.0,
+                is_node,
+                index,
+            });
+        }
+    }
+}
+
+impl<K> Iterator for FromTop<'_, K> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        let bvh = self.bvh;
+        while let Some(entry) = self.pending.pop() {
+            if !entry.is_node {
+                return Some(entry.index);
+            }
+            match &bvh.nodes[entry.index].kind {
+                NodeKind::Leaf(items) => {
+                    for &item in items {
+                        self.push(item, false);
+                    }
+                }
+                NodeKind::Branch { left, right } => {
+                    self.push(*left, true);
+                    self.push(*right, true);
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Immutable median-split AABB hierarchy over opaque caller keys.
 ///
 /// Invalid input bounds are not silently indexed: empty and non-finite boxes
@@ -162,12 +239,6 @@ impl<K> Bvh<K> {
 }
 
 impl<K: Clone> Bvh<K> {
-    /// Return pairs whose AABBs overlap with at least `min_penetration` on all
-    /// axes. A zero threshold includes touching boxes.
-    ///
-    /// # Panics
-    /// Panics when `min_penetration` is negative or non-finite; an invalid query
-    /// must not masquerade as an evaluated empty result.
     /// Keys whose bounds overlap `probe`.
     ///
     /// The existing pair queries are self-joins within one tree. A clash
@@ -194,6 +265,30 @@ impl<K: Clone> Bvh<K> {
         }
     }
 
+    /// The items whose bounds overlap `probe`, touching included, by
+    /// descending `bounds.max.z` and then by input position: the item that
+    /// reaches highest first.
+    ///
+    /// The traversal is lazy (best first), so a caller that stops after a few
+    /// items does not pay for the others, however many overlap the probe.
+    pub fn query_aabb_from_top(&self, probe: Aabb) -> FromTop<'_, K> {
+        let mut from_top = FromTop {
+            bvh: self,
+            probe,
+            pending: BinaryHeap::new(),
+        };
+        if let Some(root) = self.root {
+            from_top.push(root, true);
+        }
+        from_top
+    }
+
+    /// Return pairs whose AABBs overlap with at least `min_penetration` on all
+    /// axes. A zero threshold includes touching boxes.
+    ///
+    /// # Panics
+    /// Panics when `min_penetration` is negative or non-finite; an invalid query
+    /// must not masquerade as an evaluated empty result.
     pub fn overlap_pairs(&self, min_penetration: Scalar) -> PairCandidates<K> {
         assert!(
             min_penetration.is_finite() && min_penetration >= 0.0,

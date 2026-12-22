@@ -309,13 +309,13 @@ impl<'a> Solver<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axiolid_exact::{Arith, Dyadic, Interval};
+    use axiolid_exact::{Arith, Dyadic, Enclosed, Interval};
 
     use super::*;
     use crate::recipe::{Kind, Lift, Orient2};
 
     fn vert(u: f64, v: f64, w: f64) -> Vert {
-        let [u_, v_, w_] = [u, v, w].map(|x| Dyadic::try_from_f64(x).expect("finite"));
+        let [u_, v_, w_] = [u, v, w].map(|x| Dyadic::try_from_f64(x).expect("finite").into());
         Vert {
             exact: [u_, v_, w_, crate::view::one()],
             enc: [u, v, w].map(Interval::point),
@@ -476,7 +476,7 @@ mod tests {
     fn wide(u: f64, v: f64, w: f64) -> Vert {
         let exact = [u, v, w].map(|x| {
             let x = Dyadic::try_from_f64(x).expect("finite");
-            x.mul(&x)
+            Enclosed::new(x.mul(&x))
         });
         Vert {
             enc: exact.clone().map(|x| x.enclosure()),

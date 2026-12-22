@@ -1,6 +1,6 @@
 use std::ops::ControlFlow;
 
-use axiolid_core::{Aabb, Ray3, Vec3};
+use axiolid_core::{Aabb, Point3, Ray3, Vec3};
 use axiolid_spatial::{Bvh, SpatialIndex, SpatialItem};
 
 fn bounds(min: [f64; 3], max: [f64; 3]) -> Aabb {
@@ -88,4 +88,52 @@ fn malformed_bounds_are_rejected_observably() {
 
     assert_eq!(tree.len(), 1);
     assert_eq!(tree.rejected_items(), 2);
+}
+
+/// Every item that overlaps the probe, once, highest first and then by input
+/// position; and what is taken first does not depend on taking the rest.
+#[test]
+fn items_come_from_the_top_as_a_sorted_scan_gives_them() {
+    let mut state = 0x5eed_u64;
+    let mut below = |n: u64| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 33) % n) as f64
+    };
+    let boxes: Vec<Aabb> = (0..300)
+        .map(|_| {
+            let min = Point3::new(below(20), below(20), below(6) - 3.0);
+            Aabb {
+                min,
+                max: min + Vec3::new(below(4), below(4), below(3)),
+            }
+        })
+        .collect();
+    let tree = Bvh::build(
+        boxes
+            .iter()
+            .enumerate()
+            .map(|(key, &bounds)| SpatialItem::new(key, bounds)),
+    );
+    let mut found = 0;
+    for _ in 0..200 {
+        let min = Point3::new(below(20), below(20), f64::NEG_INFINITY);
+        let probe = Aabb {
+            min,
+            max: Point3::new(min.x + below(5), min.y + below(5), below(6) - 2.0),
+        };
+        let mut expected: Vec<usize> = (0..boxes.len())
+            .filter(|&index| boxes[index].intersects(&probe))
+            .collect();
+        expected.sort_by(|&a, &b| boxes[b].max.z.total_cmp(&boxes[a].max.z));
+        let all: Vec<usize> = tree.query_aabb_from_top(probe).collect();
+        assert_eq!(all, expected);
+        let some: Vec<usize> = tree.query_aabb_from_top(probe).take(3).collect();
+        assert_eq!(some, expected[..expected.len().min(3)]);
+        found += all.len();
+    }
+    assert!(found > 1000, "{found} items found");
+    let empty = Bvh::<usize>::build([]);
+    assert_eq!(empty.query_aabb_from_top(boxes[0]).count(), 0);
 }

@@ -25,7 +25,7 @@
 //! both. A component without a boundary half-edge is a cluster that
 //! dissolved inside a region, and is placed by exact point location.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axiolid_contracts::{DisplacementBound, ExecutionOptions, GeomError, GeomResult, Sign};
 use axiolid_core::Point2;
@@ -335,16 +335,17 @@ pub(crate) fn build(
                 }));
             }
             // The triangles of every exact region a piece of it was cut from.
-            let mut listed: Vec<u32> = Vec::new();
+            let mut from: BTreeSet<usize> = BTreeSet::new();
             for &ring in std::iter::once(&found.outer).chain(&found.holes) {
                 for half_edge in &rings[ring].half_edges {
-                    for &region in regions_of_piece
-                        .get(&half_edge.piece)
-                        .map_or(&[][..], Vec::as_slice)
-                    {
-                        listed.extend(&source.triangles[region]);
-                    }
+                    from.extend(regions_of_piece.get(&half_edge.piece).into_iter().flatten());
                 }
+            }
+            // Region by region, not piece by piece: a region has as many
+            // triangles as it has boundary pieces, or more.
+            let mut listed: Vec<u32> = Vec::new();
+            for region in from {
+                listed.extend(&source.triangles[region]);
             }
             listed.sort_unstable();
             listed.dedup();
@@ -565,14 +566,14 @@ fn ring_boundaries(
     element_rings: &[usize],
     rings: usize,
 ) -> GeomResult<Vec<Vec<HalfEdge>>> {
+    // The elements of a ring are consecutive, the rings in order.
+    let mut rest = chain.iter().zip(element_rings).peekable();
     (0..rings)
         .map(|ring| {
-            let own: Vec<(usize, bool)> = chain
-                .iter()
-                .zip(element_rings)
-                .filter(|&(_, &of)| of == ring)
-                .map(|(&element, _)| element)
-                .collect();
+            let mut own: Vec<(usize, bool)> = Vec::new();
+            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {
+                own.push(element);
+            }
             Ok(snapped.class_boundary(&own)?.half_edges)
         })
         .collect()

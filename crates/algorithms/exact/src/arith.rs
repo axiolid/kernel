@@ -3,6 +3,7 @@
 use axiolid_guarantees::Sign;
 
 use crate::dyadic::Dyadic;
+use crate::enclosed::Enclosed;
 
 /// A number system an expression can be evaluated in.
 ///
@@ -25,6 +26,12 @@ pub trait Arith: Clone {
     /// coefficient) enter an expression that is then evaluated in both
     /// tiers, so the filter still runs first.
     fn from_dyadic(value: &Dyadic) -> Self;
+
+    /// [`Self::from_dyadic`] of a value whose enclosure is kept beside it:
+    /// the interval tier reads that instead of enclosing the value again.
+    fn from_enclosed(value: &Enclosed) -> Self {
+        Self::from_dyadic(value.value())
+    }
 
     /// `self + other`.
     #[must_use]

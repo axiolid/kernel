@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `max_candidate_pairs` and `candidate_pairs` are defined as every triangle a
+  provider's search yields, whether or not an exact test follows, so the limit
+  bounds the work on any layout (#489).
+
 ## [0.1.7] - 2026-11-14
 
 ### Added

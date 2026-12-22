@@ -9,6 +9,25 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- Visible faces are several times faster with the same regions. A construction
+  site of 58,652 triangles in an axonometric view (terrain, a tower crane and
+  containers; `visible_site` in the benchmarks) takes 5.4 s where it took
+  26.6 s (#494).
+- Candidates are taken from the front, and a hidden edge or a settled image
+  point stops at the first layers. The stack of 30,000 triangles that #489
+  measured at 32 s takes 0.8 s, and the time grows linearly (#489, #494).
+- Every candidate the search yields is counted against `max_candidate_pairs`,
+  so the limit bounds the time on every layout. The count of a scene changes:
+  it falls where edges or faces are hidden, and can rise where a near plane
+  caps many solids (#489).
+
+### Fixed
+
+- `candidate_pairs` of the visible faces is the same when every triangle's
+  winding is reversed, as the contract says (#482).
+
 ## [0.1.6] - 2026-11-14
 
 ### Added

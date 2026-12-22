@@ -155,7 +155,8 @@ fn resolve_with(
         w_lo: edge.bounds.lo[2],
         w_hi: scene.near.unwrap_or(f64::INFINITY),
     };
-    for t in scene.broad.candidates(scene.tris, &query) {
+    // From the front, so an edge under a stack stops at its first layers.
+    for t in scene.broad.front_first(scene.tris, &query) {
         let tri = &scene.tris[t];
         if *pairs >= max_pairs {
             return Err(GeomError::BudgetExceeded {

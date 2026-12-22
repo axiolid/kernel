@@ -28,7 +28,7 @@ use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_exact_arrangement::{ExactPoints, PointId};
 use axiolid_mesh_hidden_lines_contract::FaceSource;
 
-use super::side::{sign_at, SidePoint};
+use super::side::{sign_at, signs_at, Side, SidePoints};
 use super::{Faces, Work};
 use crate::broad::Query;
 use crate::view::Bounds;
@@ -146,130 +146,182 @@ enum Surface {
     Cap(usize),
 }
 
-/// The candidates around the start of a piece, shared by its two sides.
-struct Around {
-    triangles: Vec<usize>,
-    /// Triangles that may be beyond `near`, for cap parity.
-    beyond: Vec<usize>,
-}
-
-fn around(faces: &Faces<'_>, points: &ExactPoints, at: PointId) -> Around {
+/// The image box of a point, for queries at any depth between `w_lo` and
+/// `w_hi`.
+fn at_point(points: &ExactPoints, at: PointId, w_lo: f64, w_hi: f64) -> Query {
     let [x_lo, y_lo, x_hi, y_hi] = points.bounds(at);
-    let image = Bounds {
-        lo: [x_lo, y_lo, 0.0],
-        hi: [x_hi, y_hi, 0.0],
-    };
-    let triangles = faces.broad.candidates(
-        faces.tris,
-        &Query {
-            image,
-            w_lo: faces.far.unwrap_or(f64::NEG_INFINITY),
-            w_hi: faces.near.unwrap_or(f64::INFINITY),
+    Query {
+        image: Bounds {
+            lo: [x_lo, y_lo, 0.0],
+            hi: [x_hi, y_hi, 0.0],
         },
-    );
-    let beyond = match faces.near {
-        Some(near) if !faces.caps.is_empty() => faces.broad.candidates(
-            faces.tris,
-            &Query {
-                image,
-                w_lo: near,
-                w_hi: f64::INFINITY,
-            },
-        ),
-        _ => Vec::new(),
-    };
-    Around { triangles, beyond }
+        w_lo,
+        w_hi,
+    }
 }
 
 /// The labels beside the piece `from -> to`: its left and its right.
+/// `vertices` are the mesh vertices at its ends, where known.
 pub(crate) fn label_piece(
     faces: &Faces<'_>,
     points: &ExactPoints,
     ends: [PointId; 2],
+    vertices: [Option<u32>; 2],
     work: &mut Work,
 ) -> GeomResult<[Label; 2]> {
-    let near = around(faces, points, ends[0]);
-    let left = label_side(
-        faces,
-        &SidePoint::new(points, ends[0], ends[1], true),
-        &near,
-        work,
-    )?;
-    let right = label_side(
-        faces,
-        &SidePoint::new(points, ends[0], ends[1], false),
-        &near,
-        work,
-    )?;
-    Ok([left, right])
+    let beside = SidePoints::new(points, ends, vertices);
+    let [left, right] = surfaces(faces, points, ends[0], &beside, work)?;
+    let mut label = |side, surfaces: Option<Vec<Surface>>| match surfaces {
+        Some(surfaces) => label_side(faces, (&beside, side), &surfaces, work),
+        None => Ok(Label::default()),
+    };
+    Ok([label(Side::Left, left)?, label(Side::Right, right)?])
 }
 
-/// Whether the side point lies outside the crop box.
-fn cropped(faces: &Faces<'_>, side: &SidePoint, work: &mut Work) -> GeomResult<bool> {
+/// The sides on which `sign` is not `wrong`.
+fn not(signs: [Ordering; 2], wrong: Ordering) -> [bool; 2] {
+    signs.map(|sign| sign != wrong)
+}
+
+fn both(a: [bool; 2], b: [bool; 2]) -> [bool; 2] {
+    [a[0] && b[0], a[1] && b[1]]
+}
+
+/// Which of the two side points lie inside the crop box.
+fn uncropped(faces: &Faces<'_>, beside: &SidePoints, work: &mut Work) -> GeomResult<[bool; 2]> {
+    let mut inside = [true; 2];
     for form in &faces.crop {
-        if sign_at(side, form, &mut work.escalations)? == Ordering::Less {
-            return Ok(true);
+        let signs = signs_at(beside, form, &mut work.escalations)?;
+        inside = both(inside, not(signs, Ordering::Less));
+        if inside == [false; 2] {
+            break;
         }
     }
-    Ok(false)
+    Ok(inside)
 }
 
-/// Whether the triangle `t` covers the side point.
-fn covers(faces: &Faces<'_>, side: &SidePoint, t: usize, work: &mut Work) -> GeomResult<bool> {
+/// The side points of `asked` that the triangle `t` covers.
+fn covers(
+    faces: &Faces<'_>,
+    beside: &SidePoints,
+    t: usize,
+    asked: [bool; 2],
+    work: &mut Work,
+) -> GeomResult<[bool; 2]> {
     let clockwise = faces.tris[t].sigma == Ordering::Less;
     let Some(plane) = faces.planes[t].as_ref() else {
-        return Ok(false);
+        return Ok([false; 2]);
     };
+    let inside = if clockwise {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    };
+    let mut covered = asked;
     for form in &plane.sides {
-        let sign = sign_at(side, form, &mut work.escalations)?;
-        let sign = if clockwise { sign.reverse() } else { sign };
-        if sign != Ordering::Greater {
-            return Ok(false);
+        if covered == [false; 2] {
+            break;
         }
+        let signs = signs_at(beside, form, &mut work.escalations)?;
+        covered = both(covered, signs.map(|sign| sign == inside));
     }
-    Ok(true)
+    Ok(covered)
 }
 
-fn label_side(
+/// The kept surfaces covering each side point beside a piece that starts at
+/// `at`, `None` for a side point outside the crop box.
+///
+/// The triangles come from the front, and the walk stops where all that is
+/// left is certainly behind an occluding surface already found on each side:
+/// it is neither frontmost nor seen through anything. Every triangle taken is
+/// counted.
+fn surfaces(
     faces: &Faces<'_>,
-    side: &SidePoint,
-    around: &Around,
+    points: &ExactPoints,
+    at: PointId,
+    beside: &SidePoints,
     work: &mut Work,
-) -> GeomResult<Label> {
-    if cropped(faces, side, work)? {
-        return Ok(Label::default());
+) -> GeomResult<[Option<Vec<Surface>>; 2]> {
+    let asked = uncropped(faces, beside, work)?;
+    let mut found = asked.map(|asked| asked.then(Vec::new));
+    if asked == [false; 2] {
+        return Ok(found);
     }
-    let mut candidates: Vec<Surface> = Vec::new();
-    for &t in &around.triangles {
+    let mut push = |covered: [bool; 2], surface: Surface| {
+        for (found, covered) in found.iter_mut().zip(covered) {
+            if let Some(found) = found.as_mut().filter(|_| covered) {
+                found.push(surface);
+            }
+        }
+    };
+    // Per side, a depth an occluding surface is nowhere behind.
+    let mut floor = asked.map(|asked| {
+        if asked {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }
+    });
+    let query = at_point(
+        points,
+        at,
+        faces.far.unwrap_or(f64::NEG_INFINITY),
+        faces.near.unwrap_or(f64::INFINITY),
+    );
+    for t in faces.broad.front_first(faces.tris, &query) {
+        work.budget.count()?;
+        let bounds = &faces.tris[t].bounds;
+        if floor.iter().all(|&floor| bounds.hi[2] < floor) {
+            break;
+        }
         if !faces.covers(t) {
             continue;
         }
-        work.budget.count()?;
-        if !covers(faces, side, t, work)? {
-            continue;
-        }
+        let mut kept = covers(faces, beside, t, asked, work)?;
         let plane = faces.planes[t]
             .as_ref()
             .expect("a covering triangle has a plane");
-        let mut kept = true;
-        if let Some(near) = faces.near {
-            kept &= sign_at(side, &plane.below(near), &mut work.escalations)? != Ordering::Less;
+        if let Some(near) = faces.near.filter(|_| kept != [false; 2]) {
+            let signs = signs_at(beside, &plane.below(near), &mut work.escalations)?;
+            kept = both(kept, not(signs, Ordering::Less));
         }
-        if let Some(far) = faces.far {
-            kept &= sign_at(side, &plane.above(far), &mut work.escalations)? != Ordering::Less;
+        if let Some(far) = faces.far.filter(|_| kept != [false; 2]) {
+            let signs = signs_at(beside, &plane.above(far), &mut work.escalations)?;
+            kept = both(kept, not(signs, Ordering::Less));
         }
-        if kept {
-            candidates.push(Surface::Triangle(t));
+        push(kept, Surface::Triangle(t));
+        if !faces.tris[t].see_through {
+            for (floor, kept) in floor.iter_mut().zip(kept) {
+                if kept {
+                    *floor = floor.max(bounds.lo[2]);
+                }
+            }
         }
     }
+    let beyond = match faces.near {
+        Some(near) if !faces.caps.is_empty() => {
+            let query = at_point(points, at, near, f64::INFINITY);
+            faces.broad.candidates(faces.tris, &query)
+        }
+        _ => Vec::new(),
+    };
+    work.budget.charge(beyond.len())?;
     for index in 0..faces.caps.len() {
-        if cap_parity(faces, side, index, &around.beyond, work)? {
-            candidates.push(Surface::Cap(index));
-        }
+        let odd = cap_parity(faces, beside, index, &beyond, asked, work)?;
+        push(odd, Surface::Cap(index));
     }
+    Ok(found)
+}
 
+/// The label of one side point, covered by the surfaces `candidates`.
+fn label_side(
+    faces: &Faces<'_>,
+    side: (&SidePoints, Side),
+    candidates: &[Surface],
+    work: &mut Work,
+) -> GeomResult<Label> {
     let mut best: Vec<Surface> = Vec::new();
-    for &surface in &candidates {
+    for &surface in candidates {
         let Some(&first) = best.first() else {
             best.push(surface);
             continue;
@@ -305,7 +357,7 @@ fn label_side(
         label.fronts.push(fronts);
     }
     if best.iter().any(|&surface| see_through(faces, surface)) {
-        stack(faces, side, &candidates, &best, &mut label, work)?;
+        stack(faces, side, candidates, &best, &mut label, work)?;
     }
     Ok(label)
 }
@@ -325,7 +377,7 @@ fn key_of(faces: &Faces<'_>, surface: Surface) -> Key {
 /// stacks ask for it.
 fn counted_order(
     faces: &Faces<'_>,
-    side: &SidePoint,
+    side: (&SidePoints, Side),
     x: Surface,
     y: Surface,
     work: &mut Work,
@@ -338,7 +390,7 @@ fn counted_order(
 /// see-through triangle; `candidates` are all surfaces at the side point.
 fn stack(
     faces: &Faces<'_>,
-    side: &SidePoint,
+    side: (&SidePoints, Side),
     candidates: &[Surface],
     best: &[Surface],
     label: &mut Label,
@@ -426,33 +478,36 @@ fn stack(
     Ok(())
 }
 
-/// Whether the point of the near plane above the side point lies inside the
-/// solid `faces.caps[index]`: an odd number of its triangles lie strictly
+/// Whether the point of the near plane above each side point of `asked` lies
+/// inside the solid `faces.caps[index]`: an odd number of its triangles lie strictly
 /// beyond the plane there. A triangle in the plane is not a crossing, and a
 /// triangle seen edge-on covers nothing.
 fn cap_parity(
     faces: &Faces<'_>,
-    side: &SidePoint,
+    beside: &SidePoints,
     index: usize,
     beyond: &[usize],
+    asked: [bool; 2],
     work: &mut Work,
-) -> GeomResult<bool> {
+) -> GeomResult<[bool; 2]> {
     let Some(near) = faces.near else {
-        return Ok(false);
+        return Ok([false; 2]);
     };
     let range = &faces.caps[index].tris;
     let first = beyond.partition_point(|&t| t < range.start);
     let last = beyond.partition_point(|&t| t < range.end);
-    let mut odd = false;
+    let mut odd = [false; 2];
     for &t in &beyond[first..last] {
         let Some(plane) = faces.planes[t].as_ref() else {
             continue;
         };
-        work.budget.count()?;
-        if covers(faces, side, t, work)?
-            && sign_at(side, &plane.below(near), &mut work.escalations)? == Ordering::Less
-        {
-            odd = !odd;
+        let covered = covers(faces, beside, t, asked, work)?;
+        if covered == [false; 2] {
+            continue;
+        }
+        let signs = signs_at(beside, &plane.below(near), &mut work.escalations)?;
+        for k in 0..2 {
+            odd[k] ^= covered[k] && signs[k] == Ordering::Less;
         }
     }
     Ok(odd)
@@ -461,7 +516,7 @@ fn cap_parity(
 /// `Greater` when `x` is in front of `y` at the side point.
 fn depth_order(
     faces: &Faces<'_>,
-    side: &SidePoint,
+    side: (&SidePoints, Side),
     x: Surface,
     y: Surface,
     work: &mut Work,
@@ -495,11 +550,12 @@ fn depth_order(
 #[cfg(test)]
 mod tests {
     use axiolid_core::{Aabb2, Point2};
+    use axiolid_mesh::TriMesh;
     use axiolid_mesh_hidden_lines_contract::{FaceGroup, MeshRole};
 
     use super::*;
     use crate::caps::Cap;
-    use crate::faces::testing::{plan, sheet, solid, Setup};
+    use crate::faces::testing::{p, plan, sheet, solid, Setup};
 
     const GROUP: FaceSource = FaceSource::Group(FaceGroup(0));
 
@@ -510,7 +566,7 @@ mod tests {
         let mut points = setup.points();
         let mut push = |(x, y)| points.store.push_flat(Point2::new(x, y)).expect("point");
         let ends = [push(from), push(to)];
-        label_piece(&faces, &points.store, ends, &mut work).expect("labels")
+        label_piece(&faces, &points.store, ends, [None; 2], &mut work).expect("labels")
     }
 
     fn keys(label: &Label) -> Vec<Key> {
@@ -561,7 +617,8 @@ mod tests {
         let mut points = setup.points();
         let mut push = |(x, y)| points.store.push_flat(Point2::new(x, y)).expect("point");
         let ends = [push((1.0, 1.0)), push((2.0, 1.0))];
-        let error = label_piece(&faces, &points.store, ends, &mut work).expect_err("over budget");
+        let error = label_piece(&faces, &points.store, ends, [None; 2], &mut work)
+            .expect_err("over budget");
         assert!(matches!(error, GeomError::BudgetExceeded { .. }), "{error}");
     }
 
@@ -653,7 +710,8 @@ mod tests {
         let mut points = setup.points();
         let mut push = |x, y| points.store.push_flat(Point2::new(x, y)).expect("point");
         let ends = [push(1.0, 1.0), push(1.5, 1.0)];
-        let [left, _] = label_piece(&faces, &points.store, ends, &mut work).expect("labels");
+        let [left, _] =
+            label_piece(&faces, &points.store, ends, [None; 2], &mut work).expect("labels");
         // The top is the only candidate; there is no cap.
         assert_eq!(keys(&left), vec![(0, GROUP)]);
     }
@@ -690,10 +748,23 @@ mod tests {
     ) -> (Label, Vec<Vec<Entry>>, usize) {
         let parts: Vec<_> = sheets
             .iter()
-            .map(|&(x0, y0, x1, y1, z, _)| (MeshRole::Sheet, sheet(x0, y0, x1, y1, z)))
+            .map(|&(x0, y0, x1, y1, z, glass)| (sheet(x0, y0, x1, y1, z), glass))
+            .collect();
+        stacked_meshes(parts, from, to)
+    }
+
+    /// [`stacked`] for any sheets, each see-through or not.
+    fn stacked_meshes(
+        sheets: Vec<(TriMesh, bool)>,
+        from: (f64, f64),
+        to: (f64, f64),
+    ) -> (Label, Vec<Vec<Entry>>, usize) {
+        let parts: Vec<_> = sheets
+            .iter()
+            .map(|(mesh, _)| (MeshRole::Sheet, mesh.clone()))
             .collect();
         let mut setup = Setup::new(&parts, plan(), None);
-        for (index, &(.., glass)) in sheets.iter().enumerate() {
+        for (index, &(_, glass)) in sheets.iter().enumerate() {
             let range = setup.prepared.ranges[index].triangles.clone();
             for tri in &mut setup.prepared.tris[range] {
                 tri.see_through = glass;
@@ -704,7 +775,8 @@ mod tests {
         let mut points = setup.points();
         let mut push = |(x, y)| points.store.push_flat(Point2::new(x, y)).expect("point");
         let ends = [push(from), push(to)];
-        let [left, _] = label_piece(&faces, &points.store, ends, &mut work).expect("labels");
+        let [left, _] =
+            label_piece(&faces, &points.store, ends, [None; 2], &mut work).expect("labels");
         let stacks = (0..left.keys.len())
             .map(|at| work.stacks.get(left.stack(at)).to_vec())
             .collect();
@@ -777,6 +849,29 @@ mod tests {
     }
 
     #[test]
+    fn glass_behind_a_sloped_occluder_is_gathered_but_not_seen() {
+        // The ramp rises from z = -10 to z = 2 over x in [0, 4]: at x = 3.5 it
+        // is at 0.5, in front of the glass at -1, which its depth range holds.
+        let ramp = TriMesh::new(
+            vec![
+                p(0.0, 0.0, -10.0),
+                p(4.0, 0.0, 2.0),
+                p(4.0, 4.0, 2.0),
+                p(0.0, 4.0, -10.0),
+            ],
+            vec![0, 1, 2, 0, 2, 3],
+        );
+        let glass = |z| (sheet(0.0, 0.0, 4.0, 4.0, z), true);
+        let scene = vec![(ramp, false), glass(-1.0), glass(3.0)];
+        let (label, stacks, _) = stacked_meshes(scene.clone(), (3.5, 1.0), (3.5, 2.0));
+        assert_eq!(keys(&label), vec![(2, GROUP)]);
+        assert_eq!(stacks, [vec![(0, GROUP, 1)]]);
+        // At x = 1 the ramp is at -7 and both are seen.
+        let (_, stacks, _) = stacked_meshes(scene, (1.0, 2.0), (1.0, 3.0));
+        assert_eq!(stacks, [vec![(1, GROUP, 1), (0, GROUP, 2)]]);
+    }
+
+    #[test]
     fn a_tie_behind_the_front_is_counted_and_layers_sort_by_depth() {
         // Two see-through sheets tied at depth 1 and one at 2 behind the
         // front at 3, inserted out of depth order.
@@ -810,11 +905,28 @@ mod tests {
             (1.0, 1.0, 3.0, 3.0, 1.0, true),
             (1.0, 1.0, 3.0, 3.0, 0.5, true),
         ];
-        let opaque = glass.map(|(x0, y0, x1, y1, z, _)| (x0, y0, x1, y1, z, false));
-        let (_, _, with_stack) = stacked(&glass, (2.0, 2.0), (2.5, 2.0));
-        let (_, _, without) = stacked(&opaque, (2.0, 2.0), (2.5, 2.0));
+        let (_, _, used) = stacked(&glass, (2.0, 2.0), (2.5, 2.0));
+        // The point lies on the diagonal of all three sheets: six triangles.
         // The stop search compares nothing (one occluder); the glass at 0.5
         // is compared with the stop, on each side of the piece.
-        assert_eq!(with_stack, without + 2);
+        assert_eq!(used, 6 + 2);
+    }
+
+    #[test]
+    fn what_lies_behind_an_occluder_on_both_sides_is_not_gathered() {
+        let sheet = |z: f64, glass| (1.0, 1.0, 3.0, 3.0, z, glass);
+        let ends = ((2.0, 2.0), (2.5, 2.0));
+        let below: Vec<_> = (0..40).map(|k| sheet(-f64::from(k), false)).collect();
+        let mut scene = vec![sheet(1.0, false)];
+        scene.extend(&below);
+        // The two triangles of the top sheet cover one side each; the first of
+        // the next sheet ends the walk.
+        let (_, _, used) = stacked(&scene, ends.0, ends.1);
+        assert_eq!(used, 3);
+        // Seen through glass, the walk ends one layer later.
+        scene.insert(0, sheet(2.0, true));
+        let (label, _, used) = stacked(&scene, ends.0, ends.1);
+        assert_eq!(label.behind.len(), 1);
+        assert_eq!(used, 5);
     }
 }

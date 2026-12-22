@@ -161,21 +161,24 @@ fn sign_times(left: Sign, right: Sign) -> Sign {
     }
 }
 
-/// `numerator / weight` as a binary64 number, when that is exact. `hint` is a
-/// candidate, such as an end of an edge that does not move in this coordinate.
-fn exact_quotient(numerator: &Dyadic, weight: &Dyadic, hint: Option<f64>) -> Option<f64> {
-    let candidate = match hint {
-        Some(hint) => hint,
-        // Both convert exactly up to 53 bits, so the division is then
-        // correctly rounded and equals the quotient whenever that is
-        // representable.
-        None if numerator.bits() <= 53 && weight.bits() <= 53 => {
-            numerator.to_f64() / weight.to_f64()
-        }
-        None => return None,
+/// `numerator / weight` as binary64: its closed box, a function of the value
+/// alone, or `None` beyond the finite range. The box is the value itself when
+/// that is a binary64 number, else one step either side of the nearest one.
+/// `hint` is a candidate to try first, such as an end of an edge that does
+/// not move in this coordinate.
+fn quotient_box(numerator: &Dyadic, weight: &Dyadic, hint: Option<f64>) -> Option<[f64; 2]> {
+    let is_exact = |value: f64| {
+        Dyadic::try_from_f64(value).is_some_and(|value| value.mul(weight) == *numerator)
     };
-    let exact_candidate = Dyadic::try_from_f64(candidate)?;
-    (exact_candidate.mul(weight) == *numerator).then_some(candidate)
+    if let Some(hint) = hint.filter(|&hint| is_exact(hint)) {
+        return Some([hint; 2]);
+    }
+    let nearest = round_ratio(numerator, weight)?;
+    Some(if is_exact(nearest) {
+        [nearest; 2]
+    } else {
+        [nearest.next_down(), nearest.next_up()]
+    })
 }
 
 impl ExactPoints {
@@ -247,25 +250,30 @@ impl ExactPoints {
             Some(Sign::Negative) => point = point.map(|value| value.neg()),
             _ => return Err(inconsistent()),
         }
-        if let (Some(x), Some(y)) = (
-            exact_quotient(&point[0], &point[2], hints[0]),
-            exact_quotient(&point[1], &point[2], hints[1]),
-        ) {
-            return self.push_flat(Point2::new(x, y));
+        // From the value, not from the enclosure of these coordinates: one
+        // point has many homogeneous triples (a crossing found from either
+        // segment), and what its box meets must not depend on which came in.
+        let boxes = [0, 1].map(|axis| quotient_box(&point[axis], &point[2], hints[axis]));
+        if let [Some([x, x_hi]), Some([y, y_hi])] = boxes {
+            if x == x_hi && y == y_hi {
+                return self.push_flat(Point2::new(x, y));
+            }
         }
         let enclosure = [
             point[0].enclosure(),
             point[1].enclosure(),
             point[2].enclosure(),
         ];
-        let (x, y) = (
-            enclosure[0].quotient(enclosure[2]),
-            enclosure[1].quotient(enclosure[2]),
-        );
+        let [x, y] = [0, 1].map(|axis| {
+            boxes[axis].unwrap_or_else(|| {
+                let quotient = enclosure[axis].quotient(enclosure[2]);
+                [quotient.lo(), quotient.hi()]
+            })
+        });
         self.points.push(ExactPoint {
             exact: point,
             enclosure,
-            bounds: [x.lo(), y.lo(), x.hi(), y.hi()],
+            bounds: [x[0], y[0], x[1], y[1]],
             flat: None,
         });
         Ok(PointId(self.points.len() - 1))
@@ -384,7 +392,9 @@ impl ExactPoints {
         }
     }
 
-    /// `[x_lo, y_lo, x_hi, y_hi]`, a sound box of the point.
+    /// `[x_lo, y_lo, x_hi, y_hi]`, a sound box of the point. Points at one
+    /// position within the finite range have one box, however they were
+    /// pushed.
     pub fn bounds(&self, point: PointId) -> [f64; 4] {
         self.points[point.0].bounds
     }
@@ -436,9 +446,16 @@ impl ExactPoints {
     /// of the opposite ray, which is the winding number negated; only zero or
     /// nonzero is used.
     pub fn locate(&self, point: PointId, ring: &[PointId]) -> GeomResult<Location> {
+        let [_, y_lo, _, y_hi] = self.bounds(point);
         let mut winding = 0i32;
         for index in 0..ring.len() {
             let (a, b) = (ring[index], ring[(index + 1) % ring.len()]);
+            // An edge certainly above or below the point neither holds it nor
+            // crosses the ray: its boxes say so without a predicate.
+            let ([_, a_lo, _, a_hi], [_, b_lo, _, b_hi]) = (self.bounds(a), self.bounds(b));
+            if (a_lo > y_hi && b_lo > y_hi) || (a_hi < y_lo && b_hi < y_lo) {
+                continue;
+            }
             let side = self.orient(a, b, point)?;
             if side == Sign::Zero && self.within_segment(point, a, b)? {
                 return Ok(Location::Boundary);
@@ -530,6 +547,44 @@ mod tests {
             .expect("crossing");
         assert_eq!(points.flat(crossing), Some(Point2::new(0.5, 0.5)));
         assert!(points.same(crossing, at[4]).expect("same"));
+    }
+
+    /// The box of a point is a function of the point: one position pushed as
+    /// different multiples of its coordinates has one box, which holds it.
+    #[test]
+    fn a_box_does_not_depend_on_how_the_point_was_written() {
+        let mut points = ExactPoints::new();
+        let d = |value: f64| exact(value).expect("finite");
+        for (x, y, w) in [(1.0, -2.0, 3.0), (0.1, 7.0, 0.7), (1e-9, 5.6e6, 11.0)] {
+            let boxes: Vec<[f64; 4]> = [1.0, 3.0, -0.1, 1e15 + 7.0]
+                .into_iter()
+                .map(|factor| {
+                    let at = points
+                        .push([x, y, w].map(|value| d(value).mul(&d(factor))))
+                        .expect("a point");
+                    points.bounds(at)
+                })
+                .collect();
+            assert!(boxes.windows(2).all(|pair| pair[0] == pair[1]), "{boxes:?}");
+            let [x_lo, y_lo, x_hi, y_hi] = boxes[0];
+            for (value, lo, hi) in [(x, x_lo, x_hi), (y, y_lo, y_hi)] {
+                // lo <= value / w <= hi, and tight.
+                let below = d(value).sub(&d(lo).mul(&d(w)));
+                let above = d(hi).mul(&d(w)).sub(&d(value));
+                for side in [below, above] {
+                    assert_ne!(side.sign(), Some(Sign::Negative), "{value} / {w}");
+                }
+                assert!(hi <= lo.next_up().next_up());
+            }
+        }
+        // A quotient that is a double is stored as one whatever its triple.
+        let half = points
+            .push([d(0.1), d(0.3), d(0.2)].map(|value| value.mul(&d(3.0))))
+            .expect("a point");
+        assert_eq!(points.bounds(half)[0], points.bounds(half)[2]);
+        // Beyond the finite range the enclosure stands in, still sound.
+        let far = points.push([d(1e300), d(1.0), d(1e-300)]).expect("a point");
+        assert_eq!(points.bounds(far)[2], f64::INFINITY);
     }
 
     #[test]

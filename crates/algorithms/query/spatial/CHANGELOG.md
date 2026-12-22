@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `Bvh::query_aabb_from_top` yields the items that overlap a box one by one,
+  highest first, and works only for the items taken (#489, #494).
+
 ## [0.3.6] - 2026-11-07
 
 ### Added

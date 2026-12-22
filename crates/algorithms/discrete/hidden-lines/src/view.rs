@@ -9,7 +9,7 @@
 
 use axiolid_contracts::{BackendId, GeomError, Operation};
 use axiolid_core::{Frame3, Point3};
-use axiolid_exact::{Arith, Dyadic, Interval};
+use axiolid_exact::{Arith, Dyadic, Enclosed, Interval};
 use axiolid_mesh_hidden_lines_contract::{HiddenLineError, View, ViewProjection};
 
 /// The refusal of a view this crate does not draw, by name. The providers
@@ -41,7 +41,7 @@ pub(crate) fn require_orthographic(
 #[derive(Debug, Clone)]
 pub(crate) struct Vert {
     /// Exact `[U, V, W, h]`.
-    pub exact: [Dyadic; 4],
+    pub exact: [Enclosed; 4],
     /// Sound enclosures of the image coordinates and the depth: `[U, V, W]`
     /// of an orthographic vertex, `[U / h, V / h, W]` of a perspective one
     /// (the whole line for the image when `h` is not certainly positive).
@@ -49,8 +49,8 @@ pub(crate) struct Vert {
 }
 
 /// The homogeneous weight of an orthographic vertex.
-pub(crate) fn one() -> Dyadic {
-    Dyadic::from_parts(1.into(), 0)
+pub(crate) fn one() -> Enclosed {
+    Dyadic::from_parts(1.into(), 0).into()
 }
 
 /// `[U, V, W]` of `p` evaluated in arithmetic `T`.
@@ -71,7 +71,8 @@ pub(crate) fn project<T: Arith>(p: Point3, frame: &Frame3) -> [T; 3] {
 impl Vert {
     /// Whether the weight `h` is exactly one, as in every orthographic view.
     pub(crate) fn is_affine(&self) -> bool {
-        self.exact[3].exponent() == 0 && *self.exact[3].mantissa() == 1.into()
+        // A point enclosure holds one value, so this is exact.
+        self.exact[3].enclosure() == Interval::point(1.0)
     }
 
     /// The coordinate `axis` (0 to 2) as an affine value `U`, `V` or `W`.
@@ -79,15 +80,16 @@ impl Vert {
     /// TODO(#387): the visible-face path reads the image coordinates as if
     /// `h` were one (P4). The assertion makes a perspective vertex fail in a
     /// debug build there, and the hidden-line path never calls this for one.
-    pub(crate) fn affine(&self, axis: usize) -> &Dyadic {
+    pub(crate) fn affine(&self, axis: usize) -> &Enclosed {
         debug_assert!(self.is_affine(), "a site that assumes h == 1 met h != 1");
         &self.exact[axis]
     }
 
     /// The view-space vertex for a finite model point.
     pub(crate) fn new(p: Point3, frame: &Frame3) -> Self {
-        let [u, v, w] = project::<Dyadic>(p, frame);
-        let enc = [u.enclosure(), v.enclosure(), w.enclosure()];
+        let exact = project::<Dyadic>(p, frame).map(Enclosed::new);
+        let enc = exact.each_ref().map(Enclosed::enclosure);
+        let [u, v, w] = exact;
         Self {
             exact: [u, v, w, one()],
             enc,
@@ -99,20 +101,17 @@ impl Vert {
     /// eye.
     pub(crate) fn perspective(p: Point3, frame: &Frame3) -> Self {
         let [u, v, w] = project::<Dyadic>(p, frame);
-        let h = w.neg();
-        let (w_enc, h_enc) = (w.enclosure(), h.enclosure());
-        let image = |x: &Dyadic| {
+        let exact = [u, v, w.clone(), w.neg()].map(Enclosed::new);
+        let h_enc = exact[3].enclosure();
+        let image = |x: &Enclosed| {
             if h_enc.lo() > 0.0 {
                 x.enclosure().quotient(h_enc)
             } else {
                 Interval::WHOLE
             }
         };
-        let enc = [image(&u), image(&v), w_enc];
-        Self {
-            exact: [u, v, w, h],
-            enc,
-        }
+        let enc = [image(&exact[0]), image(&exact[1]), exact[2].enclosure()];
+        Self { exact, enc }
     }
 
     /// The vertex of `p` in `view`.

@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `Enclosed`, a `Dyadic` with its enclosure kept beside it, and
+  `Arith::from_enclosed`, which lets the interval tier read that enclosure
+  instead of computing it at every decision (#494).
+
+### Changed
+
+- `Dyadic::enclosure` reads the mantissa's limbs instead of shifting a big
+  integer, so it allocates nothing. Its result is bit for bit the same (#494).
+
 ## [0.1.4] - 2026-11-07
 
 ### Added

@@ -144,3 +144,40 @@ unchanged bit for bit, which every existing section test pins.
 - `crates/contracts/common/base`: the capability id and `Operation`.
 - `crates/execution/dispatch`: `visible_faces.rs`.
 - `crates/algorithms/discrete/hidden-lines`: the shared preparation.
+
+## Amendment 2026-12-22: candidates come from the front, and all are counted (#482, #489, #494)
+
+The pair budget was meant to bound a request's time, but it counted only the
+pairs an exact test looked at. The broad phase gathered and sorted every
+triangle over an edge first, uncounted, so a stack of `n` sheets cost `n^2`
+while its count grew with `n`; a consumer had to cap source triangles instead
+(16,000, for the stacks' sake), too few for a site model. Labels gathered
+every triangle over a point, however deep.
+
+- **Decision.** The hierarchy is walked best first from the viewer
+  (`Bvh::query_aabb_from_top`, `Broad::front_first`). A hidden edge stops when
+  what it has covers it. A label stops when all that is left has its nearest
+  corner behind the farthest corner of an occluding triangle already found, on
+  both sides of the piece: such a triangle is neither frontmost nor in a
+  see-through stack, which ends at the first occluder. The order is total
+  (nearest depth, then input position), so the linear scan reproduces the
+  walk pair for pair, and the count with it.
+- **Every candidate yielded is counted**, tested or not. Queries that need all
+  of their candidates (cross-sections, caps) charge what they gathered.
+- **The same count for either winding.** A point's box was read from the
+  homogeneous coordinates it happened to be built with, and cross-section
+  points were numbered round the triangle. The box is now a function of the
+  position (the nearest double and one step either side, or the double
+  itself), and the points are made in vertex order.
+- **Cost elsewhere.** Exact coordinates keep their enclosure (`Enclosed`);
+  both sides of a piece are decided from one evaluation, and a sign that is
+  zero because the piece ends at the triangle's own vertex is not computed; a
+  pair of triangles is dropped by the filtered signs of both before any exact
+  point is built; point location skips edges above or below the point.
+- **Rejected.** A separate budget for gathering: a second number for a caller
+  to guess, bounding work that need not be done. Charging the whole gather
+  without the lazy walk: it refuses the stacks but makes none of them cheaper.
+- **Measured** (`tools/benchmark/benches/visible_site.rs`, CPU time, one
+  machine under load): a site of 58,652 triangles 26.6 s before and 5.4 s
+  after; 30,000 triangles in one stack 0.8 s, where #489 measured 32 s. The
+  regions are identical.

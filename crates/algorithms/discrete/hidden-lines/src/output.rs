@@ -18,8 +18,8 @@ use crate::view::Vert;
 pub(crate) fn endpoint(verts: &[Vert], start: u32, end: u32, param: Param) -> GeomResult<Point2> {
     // Homogeneous: the point of vertex `v` is `exact[axis] / exact[3]`, and the
     // point of the edge where `L` vanishes is `(a q - b p) / (a h_q - b h_p)`.
-    let coord = |vertex: u32, axis: usize| &verts[vertex as usize].exact[axis];
-    let weight = |vertex: u32| &verts[vertex as usize].exact[3];
+    let coord = |vertex: u32, axis: usize| verts[vertex as usize].exact[axis].value();
+    let weight = |vertex: u32| verts[vertex as usize].exact[3].value();
     let mut out = [0.0; 2];
     for (axis, slot) in out.iter_mut().enumerate() {
         let rounded = match param {

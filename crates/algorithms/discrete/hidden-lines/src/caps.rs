@@ -77,6 +77,13 @@ pub(crate) fn hidden_by_caps(
         },
     };
     let found = scene.broad.candidates(scene.tris, &query);
+    // Every triangle found is counted, whichever of them the caps read.
+    *pairs = pairs.saturating_add(found.len());
+    if *pairs > max_pairs {
+        return Err(GeomError::BudgetExceeded {
+            resource: "hidden-line candidate pairs",
+        });
+    }
     for cap in scene.caps {
         let mut ends: Vec<Param> = Vec::new();
         let first = found.partition_point(|&t| t < cap.tris.start);
@@ -86,12 +93,6 @@ pub(crate) fn hidden_by_caps(
             if tri.sigma == Ordering::Equal {
                 continue;
             }
-            if *pairs >= max_pairs {
-                return Err(GeomError::BudgetExceeded {
-                    resource: "hidden-line candidate pairs",
-                });
-            }
-            *pairs += 1;
             let clockwise = tri.sigma == Ordering::Less;
             let [v0, v1, v2] = tri.v;
             let mut span = kept;

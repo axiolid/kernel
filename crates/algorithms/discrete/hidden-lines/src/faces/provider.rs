@@ -269,7 +269,8 @@ fn run(
             options.check_cancelled()?;
         }
         let ends = piece.ends.map(|v| arrangement.vertices[v.0].point);
-        let label = label_piece(&faces, &points.store, ends, &mut work)?;
+        let vertices = ends.map(|point| points.vertex_at(point));
+        let label = label_piece(&faces, &points.store, ends, vertices, &mut work)?;
         evidence.tied_sides += label.iter().filter(|l| l.keys.len() > 1 || l.tied).count();
         if !label[0].same_classes(&label[1]) && piece.segments[0] < outline_segments {
             evidence.boundary_segments += 1;

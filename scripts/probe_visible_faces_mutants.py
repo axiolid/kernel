@@ -5,6 +5,11 @@ frontmost, how ties, caps, edge-on triangles, clips and the crop behave, how
 regions are traced, snap-rounded, attributed and ordered, what is refused) and must
 turn a test of the provider red: the conformance suite, the independent
 ray-casting oracle or a unit test.
+
+Not probed: the early exits that only save work. A pair of triangles apart
+that is still asked for its chords has none, a sign known by identity is the
+one the arithmetic gives, so no output shows either; `visible_site` in the
+benchmarks times them.
 """
 import probe_lib
 
@@ -16,7 +21,9 @@ INT = FAC + "intersect.rs"
 REG = FAC + "regions.rs"
 SID = FAC + "side.rs"
 PTS = "crates/algorithms/planar/exact-arrangement/src/points.rs"
+BES = "crates/algorithms/planar/exact-arrangement/src/beside.rs"
 ARR = "crates/algorithms/planar/exact-arrangement/src/arrangement.rs"
+BVH = "crates/algorithms/query/spatial/src/bvh.rs"
 PRE = "crates/algorithms/discrete/hidden-lines/src/prepare.rs"
 PRO = FAC + "provider.rs"
 GRP = "crates/algorithms/discrete/hidden-lines/src/groups.rs"
@@ -29,8 +36,8 @@ MUTANTS = [
      '            Ordering::Equal => best.push(surface),',
      '            Ordering::Equal => {}', TESTS),
     ('coverage sign ignores sigma', LAB,
-     '        let sign = if clockwise { sign.reverse() } else { sign };',
-     '        let sign = if clockwise && false { sign.reverse() } else { sign };', TESTS),
+     '    let inside = if clockwise {',
+     '    let inside = if clockwise && false {', TESTS),
     ('edge-on triangles count as covering', MOD,
      '        self.planes[t].is_some() && !self.removed[t]',
      '        !self.removed[t]', TESTS),
@@ -38,23 +45,23 @@ MUTANTS = [
      '            edge_on_occludes: false,',
      '            edge_on_occludes: true,', TESTS),
     ('near ignored in kept', LAB,
-     '            kept &= sign_at(side, &plane.below(near), &mut work.escalations)? != Ordering::Less;',
-     '            kept &= sign_at(side, &plane.below(near), &mut work.escalations)? != Ordering::Less || true;', TESTS),
+     '            let signs = signs_at(beside, &plane.below(near), &mut work.escalations)?;\n            kept',
+     '            let signs = [Ordering::Equal; 2];\n            kept', TESTS),
     ('far ignored in kept', LAB,
-     '            kept &= sign_at(side, &plane.above(far), &mut work.escalations)? != Ordering::Less;',
-     '            kept &= sign_at(side, &plane.above(far), &mut work.escalations)? != Ordering::Less || true;', TESTS),
+     '            let signs = signs_at(beside, &plane.above(far), &mut work.escalations)?;',
+     '            let signs = [Ordering::Equal; 2];', TESTS),
     ('crop ignored', LAB,
-     '        if sign_at(side, form, &mut work.escalations)? == Ordering::Less {',
-     '        if false && sign_at(side, form, &mut work.escalations)? == Ordering::Less {', TESTS),
+     '        inside = both(inside, not(signs, Ordering::Less));',
+     '        let _ = signs;', TESTS),
     ('cap parity always even', LAB,
-     '            odd = !odd;',
-     '            odd = false;', TESTS),
+     '            odd[k] ^= covered[k] && signs[k] == Ordering::Less;',
+     '            let _ = (&mut odd[k], covered[k], signs[k]);', TESTS),
     ('a triangle exactly at near counts as a cap crossing', LAB,
-     '            && sign_at(side, &plane.below(near), &mut work.escalations)? == Ordering::Less',
-     '            && sign_at(side, &plane.below(near), &mut work.escalations)? != Ordering::Greater', TESTS),
-    ('lexicographic side point drops its third term', SID,
-     '    for order in 0..3 {',
-     '    for order in 0..2 {', TESTS),
+     '            odd[k] ^= covered[k] && signs[k] == Ordering::Less;',
+     '            odd[k] ^= covered[k] && signs[k] != Ordering::Greater;', TESTS),
+    ('lexicographic side point drops its third term', BES,
+     '        for order in known_zero..3 {',
+     '        for order in known_zero..2 {', TESTS),
     # The arrangement's input.
     ('intersection segments skipped', "crates/algorithms/discrete/hidden-lines/src/faces/provider.rs",
      '        &mut segments,\n    )?;\n    let arrangement = arrange(',
@@ -63,11 +70,33 @@ MUTANTS = [
      '        if !(faces.covers(t) || in_cap[t]) {',
      '        if !faces.covers(t) {', TESTS),
     ('pair limit unchecked for intersections', INT,
-     '            work.budget.count().map_err(|e| faces.blame(a, e))?;',
-     '            let _ = &work.budget;', TESTS),
+     '            .charge(found.len())',
+     '            .charge(0)', TESTS),
     ('pair limit unchecked for labels', LAB,
-     '        work.budget.count()?;\n        if !covers(faces, side, t, work)? {',
-     '        if !covers(faces, side, t, work)? {', TESTS),
+     '        work.budget.count()?;\n        let bounds = &faces.tris[t].bounds;',
+     '        let bounds = &faces.tris[t].bounds;', TESTS),
+    # Gathering from the front (#489, #494) and winding (#482).
+    ('the walk stops at the front of an occluder, not behind it', LAB,
+     '                    *floor = floor.max(bounds.lo[2]);',
+     '                    *floor = floor.max(bounds.hi[2]);', TESTS),
+    ('the walk stops when one side is settled', LAB,
+     '        if floor.iter().all(|&floor| bounds.hi[2] < floor) {',
+     '        if floor.iter().any(|&floor| bounds.hi[2] < floor) {', TESTS),
+    ('glass ends the walk', LAB,
+     '        if !faces.tris[t].see_through {',
+     '        if true || !faces.tris[t].see_through {', TESTS),
+    ('the front-first walk is in input order', BVH,
+     '                top: bounds.max.z + 0.0,',
+     '                top: 0.0,', TESTS),
+    ('cross-section points are numbered round the triangle', SEG,
+     '    order.sort_unstable_by_key(|&k| corners[k]);',
+     '    let _ = corners;', TESTS),
+    ('a vertex zeroes a form by one plane alone', SID,
+     '        self.x.corners.contains(&v) && self.y.corners.contains(&v)',
+     '        self.x.corners.contains(&v) || self.y.corners.contains(&v)', TESTS),
+    ('the right side takes the slope across from the left', BES,
+     '                let right = if order == 2 { sign.reverse() } else { sign };',
+     '                let right = sign;', TESTS),
     # Regions.
     ('collinear-vertex rule applies at three or more pieces', REG,
      '        if let [a, b] = others[..] {',
@@ -96,11 +125,11 @@ MUTANTS = [
     # Snap rounding of the regions (ADR 0100); the snap itself is probed by
     # `probe_snap_rounding_mutants.py`.
     ('a ring is netted with the rest of its class', REG,
-     '            let own: Vec<(usize, bool)> = chain\n                .iter()\n                .zip(element_rings)\n                .filter(|&(_, &of)| of == ring)',
-     '            let own: Vec<(usize, bool)> = chain\n                .iter()\n                .zip(element_rings)\n                .filter(|&(_, &of)| of == of || of == ring)', TESTS),
+     '            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {',
+     '            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring || of > ring) {', TESTS),
     ('snapped regions list no triangles', REG,
-     '                        listed.extend(&source.triangles[region]);',
-     '                        let _ = region;', TESTS),
+     '                listed.extend(&source.triangles[region]);',
+     '                let _ = region;', TESTS),
     ('collapsed regions are not counted', REG,
      '                built.collapsed_regions += 1;',
      '                let _ = &built;', TESTS),

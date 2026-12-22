@@ -32,6 +32,7 @@ pub mod certify;
 pub mod conic;
 pub mod construct;
 pub mod dyadic;
+pub mod enclosed;
 pub mod fixed;
 pub mod interval;
 pub mod poly;
@@ -49,6 +50,7 @@ pub use construct::{
     Circle, HitCount, Line, LineHit,
 };
 pub use dyadic::Dyadic;
+pub use enclosed::Enclosed;
 pub use fixed::FixedInterval;
 pub use interval::Interval;
 pub use poly::{IntPoly, RealRoot};

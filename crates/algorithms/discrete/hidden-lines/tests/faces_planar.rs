@@ -16,7 +16,7 @@ use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::{
     FaceGroup, FaceSource, HiddenLineMesh, MeshId, MeshRole, View, VisibleFaceOutcome,
 };
-use common::{box_mesh, plan_frame, scene, try_faces, views};
+use common::{box_mesh, plan_frame, scene, solids, try_faces, views};
 
 fn d(value: f64) -> Dyadic {
     Dyadic::from_f64(value)
@@ -102,18 +102,6 @@ fn assert_same(a: &VisibleFaceOutcome, b: &VisibleFaceOutcome, context: &str) {
     assert_eq!(a.evidence, evidence, "{context}");
 }
 
-/// The regions and the evidence that does not count work. Reversing the
-/// triangles of a large scene changes `candidate_pairs` by a few pairs with
-/// any group mode (the broad phase is not winding-blind); the regions and
-/// every count of the drawing stay equal.
-fn assert_same_drawing(a: &VisibleFaceOutcome, b: &VisibleFaceOutcome, context: &str) {
-    let mut evidence = b.evidence;
-    evidence.exact_escalations = a.evidence.exact_escalations;
-    evidence.candidate_pairs = a.evidence.candidate_pairs;
-    assert_eq!(a.regions, b.regions, "{context}");
-    assert_eq!(a.evidence, evidence, "{context}");
-}
-
 fn reversed(mesh: &TriMesh) -> TriMesh {
     let mut flipped = mesh.clone();
     for corner in flipped.indices.as_chunks_mut::<3>().0 {
@@ -191,28 +179,38 @@ fn planar_equals_the_per_triangle_reference_on_seeded_scenes() {
     );
 }
 
+/// The evidence too (#482): the pairs counted, the pieces and the crossings do
+/// not depend on which way the triangles are wound.
 #[test]
-fn reversed_winding_gives_the_same_output() {
+fn reversed_winding_gives_the_same_output_and_evidence() {
     let provider = ScalarVisibleFaces::new();
-    for seed in 0..10 {
+    let mut answered = 0;
+    for seed in 0..24 {
         let boxes = scene(seed);
         let flipped: Vec<_> = boxes.iter().map(reversed).collect();
-        let (original, other) = (planar_meshes(&boxes), planar_meshes(&flipped));
-        for (name, frame) in views()
-            .into_iter()
-            .filter(|(n, _)| ["plan", "oblique"].contains(n))
+        let pairs = [
+            (planar_meshes(&boxes), planar_meshes(&flipped)),
+            (solids(&boxes), solids(&flipped)),
+        ];
+        for ((original, other), (name, frame)) in pairs
+            .iter()
+            .flat_map(|pair| views().into_iter().map(move |view| (pair, view)))
         {
             let view = View::new(frame);
             let context = format!("seed {seed}, {name}");
             match (
-                try_faces(&provider, &original, view, None),
-                try_faces(&provider, &other, view, None),
+                try_faces(&provider, original, view, None),
+                try_faces(&provider, other, view, None),
             ) {
-                (Ok(a), Ok(b)) => assert_same_drawing(&a, &b, &context),
+                (Ok(a), Ok(b)) => {
+                    assert_same(&a, &b, &context);
+                    answered += 1;
+                }
                 (a, b) => assert_eq!(a.err(), b.err(), "{context}"),
             }
         }
     }
+    assert!(answered > 100, "{answered} scenes answered");
 }
 
 #[test]

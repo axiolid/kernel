@@ -18,6 +18,14 @@
 //! or behind the eye sends the whole scene to the scan.
 //! `ScanHiddenLines` runs the scan throughout, for the benchmark baseline.
 //!
+//! There are two ways to ask. [`Broad::candidates`] returns every candidate
+//! at once, ascending. [`Broad::front_first`] yields them one by one from the
+//! one that reaches nearest to the viewer, and works only for those taken: an
+//! edge or an image point under a deep stack of triangles is settled by the
+//! first few, whatever lies behind. A caller counts every candidate it is
+//! given against its pair budget, so the budget bounds the gathering too
+//! (#489).
+//!
 //! The hierarchy splits along the longest extent. In a perspective view the
 //! image is in units of one over the depth, tiny beside `W`, so the tree would
 //! split by depth alone and prune nothing in the image. Its third coordinate
@@ -95,17 +103,17 @@ impl Broad {
 
     /// The hierarchy of a view that is perspective or not.
     pub(crate) fn build_view(tris: &[Tri], phase: BroadPhase, perspective: bool) -> Self {
-        if phase == BroadPhase::Scan {
-            return Self {
-                bvh: None,
-                depth_scale: 1.0,
-            };
-        }
         let depth_scale = if perspective {
             perspective_depth_scale(tris)
         } else {
             1.0
         };
+        if phase == BroadPhase::Scan {
+            return Self {
+                bvh: None,
+                depth_scale,
+            };
+        }
         let bvh = Bvh::build(tris.iter().enumerate().map(|(i, tri)| {
             let (lo, hi) = (tri.bounds.lo, tri.bounds.hi);
             SpatialItem::new(
@@ -122,9 +130,9 @@ impl Broad {
         }
     }
 
-    /// The tree's leaves the probe of `query` reaches, before the exact test.
-    fn reached(&self, bvh: &Bvh<usize>, query: &Query) -> Vec<usize> {
-        let probe = Aabb {
+    /// The box of `query` in the hierarchy's coordinates.
+    fn probe(&self, query: &Query) -> Aabb {
+        Aabb {
             min: Point3::new(
                 query.image.lo[0],
                 query.image.lo[1],
@@ -135,10 +143,37 @@ impl Broad {
                 query.image.hi[1],
                 query.w_hi * self.depth_scale,
             ),
-        };
+        }
+    }
+
+    /// The tree's leaves the probe of `query` reaches, before the exact test.
+    fn reached(&self, bvh: &Bvh<usize>, query: &Query) -> Vec<usize> {
         let mut hits = Vec::new();
-        bvh.query_aabb(&probe, &mut hits);
+        bvh.query_aabb(&self.probe(query), &mut hits);
         hits
+    }
+
+    /// The triangles `query` admits, by descending nearest depth and then
+    /// ascending. Lazy: taking a few costs a few.
+    pub(crate) fn front_first<'a>(
+        &'a self,
+        tris: &'a [Tri],
+        query: &'a Query,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let (tree, all) = match &self.bvh {
+            Some(bvh) => (Some(bvh.query_aabb_from_top(self.probe(query))), None),
+            None => {
+                // The order of the hierarchy: the depth as it scales it.
+                let top = |t: usize| tris[t].bounds.hi[2] * self.depth_scale + 0.0;
+                let mut all = scan(tris, query);
+                all.sort_by(|&a, &b| top(b).total_cmp(&top(a)));
+                (None, Some(all))
+            }
+        };
+        tree.into_iter()
+            .flatten()
+            .filter(|&t| query.admits(&tris[t].bounds))
+            .chain(all.into_iter().flatten())
     }
 
     /// The triangles `query` admits, ascending.

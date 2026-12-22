@@ -291,3 +291,124 @@ fn translate(mesh: &mut TriMesh, offset: Vec3) {
         *position += offset;
     }
 }
+
+/// A closed, outward-wound box between two corners, placed by `at`.
+fn placed_box(min: Vec3, max: Vec3, at: impl Fn(Point3) -> Point3) -> TriMesh {
+    let corner = |k: usize| {
+        at(Point3::new(
+            if matches!(k % 4, 1 | 2) { max.x } else { min.x },
+            if k % 4 >= 2 { max.y } else { min.y },
+            if k >= 4 { max.z } else { min.z },
+        ))
+    };
+    TriMesh::new(
+        (0..8).map(corner).collect(),
+        vec![
+            0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7,
+            6, 3, 0, 4, 3, 4, 7,
+        ],
+    )
+}
+
+/// A construction site for shaded views (#494): a triangulated terrain, a
+/// tower crane of lattice bars and rows of containers, every solid a mesh of
+/// its own.
+///
+/// The terrain is a sheet over `cells * cells` jittered survey cells of 1 m
+/// (two triangles each); the crane has 280 bars of twelve triangles; the
+/// containers stand on the terrain, one for every 150 of its triangles.
+/// `cells = 100` is 20 000 terrain triangles and about 25 000 in all,
+/// `cells = 160` about 59 000.
+#[must_use]
+pub fn site_scene(cells: usize) -> Vec<TriMesh> {
+    let mut rng = Rng::new(0x0494);
+    let height = |x: Scalar, y: Scalar| {
+        4.0 * (x / 23.0).sin() * (y / 31.0).cos() + 1.5 * ((x + 2.0 * y) / 11.0).sin()
+    };
+    let n = cells + 1;
+    let mut positions = Vec::with_capacity(n * n);
+    for j in 0..n {
+        for i in 0..n {
+            let edge = i == 0 || j == 0 || i == cells || j == cells;
+            let jitter = if edge { 0.0 } else { 0.3 };
+            let x = i as Scalar + jitter * (rng.next_unit() - 0.5);
+            let y = j as Scalar + jitter * (rng.next_unit() - 0.5);
+            positions.push(Point3::new(x, y, height(x, y) + 0.1 * rng.next_unit()));
+        }
+    }
+    let mut indices = Vec::with_capacity(6 * cells * cells);
+    for j in 0..cells {
+        for i in 0..cells {
+            let at = |i: usize, j: usize| (j * n + i) as u32;
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            if rng.next_u64().is_multiple_of(2) {
+                indices.extend([a, b, c, a, c, d]);
+            } else {
+                indices.extend([a, b, d, b, c, d]);
+            }
+        }
+    }
+    let mut scene = vec![TriMesh::new(positions, indices)];
+
+    // A bar from `a` to `b`, `w` wide, turned with its direction.
+    let mut bar = |a: Point3, b: Point3, w: Scalar| {
+        let along = (b - a).normalize();
+        let side = if along.z.abs() > 0.9 {
+            Vec3::X
+        } else {
+            Vec3::Z.cross(along).normalize()
+        };
+        let up = along.cross(side);
+        let length = (b - a).length();
+        scene.push(placed_box(
+            Vec3::new(-0.5 * w, -0.5 * w, 0.0),
+            Vec3::new(0.5 * w, 0.5 * w, length),
+            |p| a + side * p.x + up * p.y + along * p.z,
+        ));
+    };
+    let foot = 0.5 * cells as Scalar;
+    let ground = height(foot, foot);
+    let mast = |k: usize, z: Scalar| {
+        let (dx, dy) = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][k % 4];
+        Point3::new(foot + dx, foot + dy, ground + z)
+    };
+    // The mast: 20 bays of four posts, four diagonals.
+    for bay in 0..20 {
+        let z = 2.0 * bay as Scalar;
+        for k in 0..4 {
+            bar(mast(k, z), mast(k, z + 2.0), 0.2);
+            bar(mast(k, z), mast(k + 1, z + 2.0), 0.1);
+        }
+    }
+    // The jib: 30 bays of two chords and two diagonals, turned off the axes.
+    let (c, s) = (0.8, 0.6);
+    let jib = |u: Scalar, v: Scalar, z: Scalar| {
+        Point3::new(
+            foot + c * u - s * v,
+            foot + s * u + c * v,
+            ground + 40.0 + z,
+        )
+    };
+    for bay in 0..30 {
+        let u = 1.5 * bay as Scalar - 10.0;
+        bar(jib(u, -0.7, 0.0), jib(u + 1.5, -0.7, 0.0), 0.15);
+        bar(jib(u, 0.7, 0.0), jib(u + 1.5, 0.7, 0.0), 0.15);
+        bar(jib(u, -0.7, 0.0), jib(u + 1.5, 0.0, 1.2), 0.08);
+        bar(jib(u, 0.7, 0.0), jib(u + 1.5, 0.0, 1.2), 0.08);
+    }
+    for _ in 0..(2 * cells * cells / 150) {
+        let x = rng.next_unit() * (cells as Scalar - 8.0) + 1.0;
+        let y = rng.next_unit() * (cells as Scalar - 8.0) + 1.0;
+        let turn = rng.next_unit() * core::f64::consts::TAU;
+        let (sin, cos) = turn.sin_cos();
+        let z = height(x, y) - 0.5;
+        scene.push(placed_box(Vec3::ZERO, Vec3::new(6.0, 2.4, 3.1), |p| {
+            Point3::new(
+                x + cos * p.x - sin * p.y,
+                y + sin * p.x + cos * p.y,
+                z + p.z,
+            )
+        }));
+    }
+    scene
+}

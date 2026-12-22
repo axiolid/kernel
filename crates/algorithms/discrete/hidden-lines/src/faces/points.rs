@@ -1,6 +1,8 @@
 //! Exact image points for the arrangement: mesh vertices, edge splits and
 //! plane crossings, all as homogeneous dyadic triples.
 
+use std::collections::BTreeMap;
+
 use axiolid_contracts::GeomResult;
 use axiolid_exact::{Arith, Dyadic};
 use axiolid_exact_arrangement::{ExactPoints, PointId};
@@ -12,6 +14,8 @@ use crate::view::Vert;
 pub(crate) struct Points {
     pub store: ExactPoints,
     vertices: Vec<Option<PointId>>,
+    /// The vertex each point of `vertices` was made for.
+    made_for: BTreeMap<PointId, u32>,
 }
 
 impl Points {
@@ -19,6 +23,7 @@ impl Points {
         Self {
             store: ExactPoints::new(),
             vertices: vec![None; vertex_count],
+            made_for: BTreeMap::new(),
         }
     }
 
@@ -28,11 +33,20 @@ impl Points {
             return Ok(point);
         }
         let exact = &verts[vertex as usize].exact;
-        let point = self
-            .store
-            .push([exact[0].clone(), exact[1].clone(), exact[3].clone()])?;
+        let point = self.store.push([
+            exact[0].value().clone(),
+            exact[1].value().clone(),
+            exact[3].value().clone(),
+        ])?;
         self.vertices[vertex as usize] = Some(point);
+        self.made_for.insert(point, vertex);
         Ok(point)
+    }
+
+    /// The mesh vertex `point` was made for; `None` for a constructed point,
+    /// even one that coincides with a vertex.
+    pub(crate) fn vertex_at(&self, point: PointId) -> Option<u32> {
+        self.made_for.get(&point).copied()
     }
 
     /// The image point of the edge `start -> end` at `param`.
@@ -64,11 +78,11 @@ impl Points {
     ) -> GeomResult<PointId> {
         let [p, q] = ends.map(|end| &verts[end as usize].exact);
         let [a, b] = values;
-        let coordinate = |axis: usize| a.mul(&q[axis]).sub(&b.mul(&p[axis]));
+        let coordinate = |axis: usize| a.mul(q[axis].value()).sub(&b.mul(p[axis].value()));
         // TODO(#387): a hint is a coordinate that does not move along the
         // edge; with `h != 1` it is `U / h`.
         debug_assert!(ends.iter().all(|&end| verts[end as usize].is_affine()));
-        let hints = [0, 1].map(|axis| fixed(&p[axis], &q[axis]));
+        let hints = [0, 1].map(|axis| fixed(p[axis].value(), q[axis].value()));
         // The third component is the weight, `h`, of the homogeneous point.
         self.store
             .push_hinted([coordinate(0), coordinate(1), coordinate(3)], hints)

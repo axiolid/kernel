@@ -66,7 +66,12 @@ impl PairBudget {
 
     /// Count one candidate pair.
     pub fn count(&mut self) -> GeomResult<()> {
-        self.used += 1;
+        self.charge(1)
+    }
+
+    /// Count `pairs` candidate pairs found at once.
+    pub fn charge(&mut self, pairs: usize) -> GeomResult<()> {
+        self.used = self.used.saturating_add(pairs);
         if self.used > self.max {
             return Err(GeomError::BudgetExceeded {
                 resource: self.resource,

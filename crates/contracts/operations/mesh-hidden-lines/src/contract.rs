@@ -295,7 +295,9 @@ pub struct HiddenLineLimits {
     pub max_source_vertices: usize,
     /// Maximum source triangles, summed over all meshes.
     pub max_source_triangles: usize,
-    /// Maximum (edge, triangle) pairs examined for occlusion.
+    /// Maximum (edge, triangle) candidate pairs. A provider counts every
+    /// triangle its search yields for an edge, whether or not an exact test
+    /// follows, so the limit bounds the work on any layout.
     pub max_candidate_pairs: usize,
     /// Maximum output segments.
     pub max_output_segments: usize,
@@ -484,7 +486,8 @@ pub struct HiddenLineEvidence {
     pub point_edges: usize,
     /// Selected edges removed entirely by depth clipping or the region.
     pub clipped_edges: usize,
-    /// (edge, triangle) pairs examined for occlusion.
+    /// (edge, triangle) candidate pairs, as
+    /// [`HiddenLineLimits::max_candidate_pairs`] counts them.
     pub candidate_pairs: usize,
     /// Decisions the fast filter could not settle and the exact tier did.
     /// This count may differ between two otherwise identical requests (for

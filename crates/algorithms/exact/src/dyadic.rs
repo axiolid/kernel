@@ -85,7 +85,8 @@ impl Dyadic {
     /// sound, and never decisive.
     #[must_use]
     pub fn enclosure(&self) -> Interval {
-        if self.mantissa.sign() == BigSign::NoSign {
+        let sign = self.mantissa.sign();
+        if sign == BigSign::NoSign {
             return Interval::point(0.0);
         }
         let bits = self.mantissa.bits();
@@ -95,27 +96,43 @@ impl Dyadic {
         if !(-1000..=900).contains(&exponent) {
             return Interval::WHOLE;
         }
-        let scale = 2f64.powi(exponent as i32);
-        if drop == 0 && bits <= 53 {
+        // 2^exponent, spelled out: a normal double in this range. The filter
+        // reads its operands here at every decision, so the conversion works
+        // on the limbs and allocates nothing.
+        let scale = f64::from_bits(((exponent + 1023) as u64) << 52);
+        let top = self.top_bits(bits);
+        let negative = sign == BigSign::Minus;
+        if bits <= 53 {
             // Nothing dropped and the mantissa fits a double: the value is
             // exactly representable (the scale is a power of two within
             // the normal range), so the enclosure is a point. The filter's
             // strength depends on this: input coordinates arrive here.
-            let exact = i64::try_from(&self.mantissa).expect("at most 53 bits") as f64 * scale;
+            let exact = if negative { -(top as f64) } else { top as f64 } * scale;
             return Interval::from_bounds(exact, exact);
         }
-        // BigInt >> floors (towards -infinity), so value is in
-        // [top, top + 1] * 2^exponent; with nothing dropped it is exactly
-        // top, and only the conversion to f64 rounds.
-        let top = &self.mantissa >> drop;
-        let top = i128::try_from(&top).expect("at most 65 bits");
-        let low = (top as f64) * scale;
-        let high = if drop == 0 {
-            low
+        // The magnitude is in [top, top + 1] * 2^exponent; with nothing
+        // dropped it is exactly top, and only the conversion to f64 rounds.
+        // The mantissa is odd, so a dropped part is never zero.
+        let near = (top as f64) * scale;
+        let far = if drop == 0 {
+            near
         } else {
-            ((top + 1) as f64) * scale
+            (u128::from(top) + 1) as f64 * scale
         };
+        let (low, high) = if negative { (-far, -near) } else { (near, far) };
         Interval::from_bounds(low.next_down().next_down(), high.next_up().next_up())
+    }
+
+    /// The top 64 bits of the magnitude, which has `bits` of them, or all of
+    /// it when it has no more.
+    fn top_bits(&self, bits: u64) -> u64 {
+        let mut limbs = self.mantissa.iter_u64_digits().rev();
+        let high = limbs.next().unwrap_or(0);
+        let shift = high.leading_zeros();
+        if bits <= 64 || shift == 0 {
+            return high;
+        }
+        high << shift | limbs.next().unwrap_or(0) >> (64 - shift)
     }
 
     /// `(m, e)` with the value within a relative `2^-52` of `m * 2^e`,

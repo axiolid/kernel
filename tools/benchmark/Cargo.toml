@@ -152,3 +152,7 @@ harness = false
 [[bench]]
 name = "station_quadrature"
 harness = false
+
+[[bench]]
+name = "visible_site"
+harness = false
