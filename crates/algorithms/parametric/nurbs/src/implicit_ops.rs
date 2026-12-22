@@ -13,12 +13,12 @@
 use axiolid_core::{Interval, Point2, Scalar, Vec2};
 use axiolid_curve::implicit::Cell;
 use axiolid_curve::{
-    Axis, Basis, Carrier, Curve3, Field2, ImplicitCurve2, ImplicitSection3, SeriesField2, Trig2,
+    Basis, Carrier, Curve3, Field2, ImplicitCurve2, ImplicitSection3, SeriesField2, Trig2,
 };
 use axiolid_surface::Surface;
 use core::f64::consts::{PI, TAU};
 
-use crate::curve_tower::CurveTower;
+use crate::curve_tower::{BridgeTower, CurveTower};
 use crate::exact_curve_intersection::{
     ExactCurveHit, ExactCurveIntersection, ExactCurveParameter, ExactCurveRefusal, Isolated,
 };
@@ -373,14 +373,15 @@ pub fn section_curve_surface_intersection(
 ///
 /// The stretches of consecutive cells are isolated by a Rolle chain on the
 /// intrinsic derivatives along the curve ([`crate::root_chain`],
-/// [`crate::curve_tower`]); a bridge cell is scanned for sign changes (its
-/// roots are not certified). A `closed` curve's start and end are one
-/// point, so a root there is reported once.
+/// [`crate::curve_tower`]), and each bridge cell by itself on the derivatives
+/// along its cubic. A `closed` curve's start and end are one point, so a root
+/// there is reported once.
 ///
 /// # Errors
 ///
 /// The refusal of the isolation: a contact above order eight, one hidden by
-/// rounding, or an exhausted work budget.
+/// rounding, a root where a bridge joins its neighbour, or an exhausted work
+/// budget.
 pub(crate) fn roots_along(
     own: &ImplicitCurve2,
     other: &Field2,
@@ -402,21 +403,10 @@ pub(crate) fn roots_along_within(
     let mut zones: Vec<Zone> = Vec::new();
     let mut index = 0;
     while index < cells {
-        if own.cells[index].bridge.is_some() {
-            for (t, m) in scan_bridge(own, other, index) {
-                zones.push(Zone {
-                    lo: t,
-                    hi: t,
-                    at: t,
-                    m,
-                    end: None,
-                });
-            }
-            index += 1;
-            continue;
-        }
         let start = index;
-        while index < cells && own.cells[index].bridge.is_none() {
+        let bridge = BridgeTower::new(&tower, index);
+        index += 1;
+        while bridge.is_none() && index < cells && own.cells[index].bridge.is_none() {
             index += 1;
         }
         let ends = [
@@ -427,13 +417,11 @@ pub(crate) fn roots_along_within(
                 End::Inner
             },
         ];
-        zones.extend(isolate(
-            &tower,
-            start as Scalar,
-            index as Scalar,
-            ends,
-            &mut budget,
-        )?);
+        let (from, to) = (start as Scalar, index as Scalar);
+        zones.extend(match &bridge {
+            Some(bridge) => isolate(bridge, from, to, ends, &mut budget)?,
+            None => isolate(&tower, from, to, ends, &mut budget)?,
+        });
     }
     zones.sort_by(|a, b| a.at.total_cmp(&b.at));
     // A loop's seam is one point, met at both ends of the parameter.
@@ -447,68 +435,6 @@ pub(crate) fn roots_along_within(
     let roots: Vec<(Scalar, usize)> = zones.iter().map(|z| (z.at, z.m)).collect();
     debug_assert!(roots.windows(2).all(|w| w[0].0 < w[1].0));
     Ok(roots)
-}
-
-/// The sign changes of `other` along a bridge cell, by 64 samples. A
-/// bridge into a crossing is too short and too close to the singular point
-/// for bounds, so its roots are scanned and not certified.
-// TODO(#441): certify the roots along bridge cells.
-fn scan_bridge(own: &ImplicitCurve2, other: &Field2, index: usize) -> Vec<(Scalar, usize)> {
-    let cell = &own.cells[index];
-    let h = |s: Scalar| -> Option<Scalar> {
-        let free = cell.from + (cell.to - cell.from) * s;
-        let solved = own.solve_cell(cell, free)?;
-        let p = match cell.axis {
-            Axis::U => Point2::new(free, solved),
-            Axis::V => Point2::new(solved, free),
-        };
-        Some(other.value(p))
-    };
-    let mut out = Vec::new();
-    let n = 64;
-    let at = |k: usize| k as Scalar / n as Scalar;
-    let mut last = h(at(0));
-    for k in 1..=n {
-        let now = h(at(k));
-        if let (Some(a), Some(b)) = (last, now) {
-            if a == 0.0 && k == 1 {
-                out.push((at(0), 1));
-            } else if (a < 0.0) != (b < 0.0) && b != 0.0 {
-                out.push((bisect_bridge(&h, at(k - 1), at(k), a), 1));
-            } else if b == 0.0 {
-                out.push((at(k), 1));
-            }
-        }
-        last = now;
-    }
-    let mut roots: Vec<(Scalar, usize)> = out
-        .into_iter()
-        .map(|(s, m)| (index as Scalar + s, m))
-        .collect();
-    roots.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-9);
-    roots
-}
-
-fn bisect_bridge(
-    h: &dyn Fn(Scalar) -> Option<Scalar>,
-    mut s0: Scalar,
-    mut s1: Scalar,
-    a: Scalar,
-) -> Scalar {
-    let negative = a < 0.0;
-    for _ in 0..100 {
-        let m = 0.5 * (s0 + s1);
-        if m <= s0 || m >= s1 {
-            break;
-        }
-        match h(m) {
-            Some(0.0) => return m,
-            Some(v) if (v < 0.0) == negative => s0 = m,
-            Some(_) => s1 = m,
-            None => break,
-        }
-    }
-    0.5 * (s0 + s1)
 }
 
 /// `x` moved by whole turns into `span` when that is possible.
@@ -638,6 +564,7 @@ mod tests {
     use super::*;
     use crate::implicit_trace::trace_within;
     use axiolid_curve::implicit::Basis;
+    use axiolid_curve::{Axis, ImplicitCell};
 
     fn power(terms: &[(usize, usize, Scalar)]) -> Field2 {
         let mut c = vec![vec![0.0; 10]; 10];
@@ -686,6 +613,110 @@ mod tests {
             let p = curve.point(roots[0].0).unwrap();
             assert!(p.x.abs() < 1e-6 && p.y.abs() < 1e-6, "u^{k}: {p:?}");
         }
+    }
+
+    /// One bridge cell from (0, 0) to (1, 0) with both slopes 1, the cubic
+    /// `2 u^3 - 3 u^2 + u`, and the field that is the product of `(u - x)` over
+    /// `roots` along it.
+    fn bridged(axis: Axis, roots: &[Scalar]) -> (ImplicitCurve2, Field2) {
+        let swap = |i: usize, j: usize| if axis == Axis::U { (i, j) } else { (j, i) };
+        let cell = ImplicitCell {
+            axis,
+            from: 0.0,
+            to: 1.0,
+            low: 0.0,
+            high: 0.0,
+            bridge: Some((1.0, 1.0)),
+        };
+        let mut product = vec![1.0];
+        for x in roots {
+            let mut next = vec![0.0; product.len() + 1];
+            for (k, c) in product.iter().enumerate() {
+                next[k + 1] += c;
+                next[k] -= c * x;
+            }
+            product = next;
+        }
+        let mut terms = vec![(0, 1, 1.0), (3, 0, -2.0), (2, 0, 3.0), (1, 0, -1.0)];
+        terms.extend(product.iter().enumerate().map(|(k, c)| (k, 0, *c)));
+        let terms: Vec<_> = terms
+            .into_iter()
+            .map(|(i, j, x)| {
+                let (i, j) = swap(i, j);
+                (i, j, x)
+            })
+            .collect();
+        let field = power(&[(0, 1, 1.0)]);
+        (
+            ImplicitCurve2 {
+                field,
+                cells: vec![cell],
+            },
+            power(&terms),
+        )
+    }
+
+    /// Along a bridge cell a touch, a flat crossing and a pair of roots closer
+    /// than any sampling are found with their multiplicities, either way the
+    /// cell runs and whichever parameter it leaves free (#441).
+    #[test]
+    fn the_roots_along_a_bridge_cell_are_certified() {
+        let (x, y) = (29.0 / 64.0 + 1.0 / 256.0, 29.0 / 64.0 + 3.0 / 512.0);
+        let cases: [&[(Scalar, usize)]; 6] = [
+            &[(x, 1)],
+            &[(x, 2)],
+            &[(x, 3)],
+            &[(x, 1), (y, 1)],
+            &[(0.125, 2), (x, 1), (y, 1), (0.875, 3)],
+            &[],
+        ];
+        for axis in [Axis::U, Axis::V] {
+            for case in cases {
+                let roots: Vec<Scalar> = case
+                    .iter()
+                    .flat_map(|&(x, m)| std::iter::repeat_n(x, m))
+                    .collect();
+                let (mut curve, other) = bridged(axis, &roots);
+                for reversed in [false, true] {
+                    if reversed {
+                        curve.cells[0] = curve.cells[0].reversed();
+                    }
+                    let mut found = roots_along(&curve, &other, false).expect("decided");
+                    if reversed {
+                        for root in &mut found {
+                            root.0 = 1.0 - root.0;
+                        }
+                        found.reverse();
+                    }
+                    assert_eq!(found.len(), case.len(), "{case:?}: {found:?}");
+                    for (got, want) in found.iter().zip(case) {
+                        assert_eq!(got.1, want.1, "{case:?}: {found:?}");
+                        assert!((got.0 - want.0).abs() < 1e-4, "{case:?}: {found:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A root at the end of the curve is reported there; one where the bridge
+    /// joins another cell is refused, not dropped or counted twice.
+    #[test]
+    fn a_root_at_the_end_of_a_bridge_is_reported_or_refused() {
+        let (curve, other) = bridged(Axis::U, &[0.0, 0.5]);
+        let found = roots_along(&curve, &other, false).expect("decided");
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0], (0.0, 1));
+        let mut joined = curve.clone();
+        joined.cells = vec![curve.cells[0].part(0.0, 0.5), curve.cells[0].part(0.5, 1.0)];
+        assert!(roots_along(&joined, &other, false).is_err());
+        let (_, other) = bridged(Axis::U, &[0.25, 0.75]);
+        let found = roots_along(&joined, &other, false).expect("decided");
+        let at: Vec<Scalar> = found.iter().map(|r| r.0).collect();
+        assert_eq!(at.len(), 2, "{found:?}");
+        assert!(
+            (at[0] - 0.5).abs() < 1e-9 && (at[1] - 1.5).abs() < 1e-9,
+            "{found:?}"
+        );
     }
 
     #[test]

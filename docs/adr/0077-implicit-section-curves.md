@@ -428,8 +428,13 @@ The multiplicity of a root at the curve's own end is the order seen at the
 end, at rounding distance from a contact the curve may stop short of; it is
 documented as such on the hit types, not as a crossing/touch class.
 
-The bridge cells of a crossing keep their 64-sample sign scan, which is not
-certified (#441). The caller's merge of close cuts (#381) stays, as the
+A bridge cell is isolated by itself (#441). Along it the curve is the cell's
+cubic and no zero of its field, so nothing is solved: both coordinates are
+polynomials of the cell's parameter, and `H_j` is the second field's Taylor
+coefficient of order `j` along them, which the same chain takes. Its orders above zero
+are not those of the neighbouring cells, so no chain crosses the joint, and a
+root sitting on it is refused rather than dropped or counted twice; one at the
+curve's own end, the crossing itself, is reported. The caller's merge of close cuts (#381) stays, as the
 tolerance reading for cuts that are not one root; the roots themselves are
 no longer merged within 1e-9, since zones are disjoint by construction.
 
