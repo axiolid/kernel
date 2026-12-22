@@ -81,7 +81,8 @@ use super::edge::Bounds;
 use super::edge::{crossings, Edge};
 use super::point::{same_point, sign, Pred, XPoint};
 use super::{
-    assemble, crossing, edges_of, monotone, sample, tangent_of, Carrier, Mono, Piece, WordMap,
+    assemble, cmp_y, crossing, edges_of, monotone, sample, tangent_of, Carrier, Mono, Piece,
+    WordMap,
 };
 
 /// One piece of the subdivision, before rounding.
@@ -194,12 +195,18 @@ type Meeting = (XPoint, Option<usize>, Option<usize>);
 /// One ring's boundary, split into monotone parts for winding numbers.
 struct Winder {
     bounds: Bounds,
+    /// In ring order, each part's end the next one's start.
     parts: Vec<Mono>,
-    /// Over the parts' edge boxes, for rings too long to scan.
-    tree: Option<BoxTree>,
+    /// Boxes of runs of consecutive parts: [`RUN`] parts each at the first
+    /// level, two runs of the level below at each other, up to one of them all.
+    /// Empty for a ring short enough to scan, or with a box that cannot be
+    /// tested.
+    runs: Vec<Vec<Bounds>>,
 }
 
-/// Parts up to which a scan beats a tree query.
+/// Parts in one run of the first level.
+const RUN: usize = 8;
+/// Parts up to which a scan beats the runs.
 const SCAN: usize = 32;
 
 impl Winder {
@@ -213,39 +220,86 @@ impl Winder {
             }
         }
         let bounds = Bounds::hull(own.map(|e| e.bounds)).expect("a ring has edges");
-        let tree = (parts.len() > SCAN).then(|| BoxTree::new(boxes));
+        let mut runs: Vec<Vec<Bounds>> = Vec::new();
+        if parts.len() > SCAN && !boxes.iter().any(Bounds::has_nan) {
+            let hulls = |below: &[Bounds], each: usize| -> Vec<Bounds> {
+                below
+                    .chunks(each)
+                    .filter_map(|run| Bounds::hull(run.iter().copied()))
+                    .collect()
+            };
+            let mut level = hulls(&boxes, RUN);
+            while level.len() > 1 {
+                let above = hulls(&level, 2);
+                runs.push(level);
+                level = above;
+            }
+            runs.push(level);
+        }
         Self {
             bounds,
             parts,
-            tree,
+            runs,
         }
     }
 
-    /// The winding number around `s`, which is not on the boundary.
-    /// `scratch` holds query buffers reused across calls.
-    fn winding(&self, s: &XPoint, scratch: &mut (Vec<usize>, Vec<usize>)) -> i64 {
-        match &self.tree {
-            None => self.parts.iter().map(|part| crossing(part, s)).sum(),
-            Some(tree) => {
-                // Only parts that may pass right of `s` count.
-                let (sx, sy) = s.enclosures();
-                let (hits, stack) = scratch;
-                tree.query_into(|b| b.may_hold((sx.0, f64::INFINITY), sy), hits, stack);
-                hits.iter()
-                    .map(|&index| crossing(&self.parts[index], s))
-                    .sum()
-            }
+    /// The winding number around `s`, which is not on the boundary: the
+    /// parts' crossings of the horizontal through `s` right of it, up less
+    /// down.
+    fn winding(&self, s: &XPoint) -> i64 {
+        match self.runs.len() {
+            0 => self.scan(0, self.parts.len(), s),
+            levels => self.run(levels - 1, 0, s),
         }
+    }
+
+    fn scan(&self, from: usize, to: usize, s: &XPoint) -> i64 {
+        #[cfg(test)]
+        CROSSED.with(|c| c.set(c.get() + to - from));
+        self.parts[from..to]
+            .iter()
+            .map(|part| crossing(part, s))
+            .sum()
+    }
+
+    /// What one run's parts add to the winding number around `s`.
+    ///
+    /// A run wholly left of `s`, above it or below it adds nothing. In a run
+    /// wholly right of it every crossing counts, and a part goes up through
+    /// the horizontal where its end lies above `s` and its start does not
+    /// ([`crossing`]'s rule), so consecutive parts cancel and only the run's
+    /// two ends are left (#512): a comb whose teeth all reach the height of `s`
+    /// costs their number's logarithm.
+    fn run(&self, level: usize, index: usize, s: &XPoint) -> i64 {
+        let (sx, sy) = s.enclosures();
+        let bounds = &self.runs[level][index];
+        if !bounds.may_hold((sx.0, f64::INFINITY), sy) {
+            return 0;
+        }
+        let parts = RUN << level;
+        let (from, to) = (index * parts, ((index + 1) * parts).min(self.parts.len()));
+        if bounds.is_right_of(sx) {
+            let above = |p: &XPoint| i64::from(cmp_y(p, s) == Sign::Positive);
+            return above(&self.parts[to - 1].b) - above(&self.parts[from].a);
+        }
+        if level == 0 {
+            return self.scan(from, to, s);
+        }
+        let below = &self.runs[level - 1];
+        let mut sum = self.run(level - 1, 2 * index, s);
+        if 2 * index + 1 < below.len() {
+            sum += self.run(level - 1, 2 * index + 1, s);
+        }
+        sum
     }
 }
 
 /// Winding numbers of closed rings around exact points: the rings'
-/// monotone parts, a box tree over the rings and, per long ring, over its
-/// parts (the ring build's counting, shared).
+/// monotone parts, a box tree over the rings and, per long ring, boxes of
+/// runs of its parts (the ring build's counting, shared).
 pub(crate) struct Windings {
     rings: Vec<Winder>,
     tree: BoxTree,
-    scratch: (Vec<usize>, Vec<usize>),
     near: Vec<usize>,
     stack: Vec<usize>,
 }
@@ -260,7 +314,6 @@ impl Windings {
         Self {
             rings,
             tree,
-            scratch: (Vec::new(), Vec::new()),
             near: Vec::new(),
             stack: Vec::new(),
         }
@@ -282,7 +335,7 @@ impl Windings {
             self.near
                 .iter()
                 .copied()
-                .filter(|&ring| !skip(ring) && self.rings[ring].winding(s, &mut self.scratch) != 0),
+                .filter(|&ring| !skip(ring) && self.rings[ring].winding(s) != 0),
         );
     }
 }
@@ -291,6 +344,8 @@ impl Windings {
 thread_local! {
     /// Edges tested as carriers, summed over pieces, for the test below.
     static CANDIDATES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Parts whose crossing was read, summed over winding numbers (#512).
+    static CROSSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Pieces cut by [`build_charged`] and [`build_partial`], summed, for
     /// the cost tests (#344).
     pub(crate) static PIECES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -443,7 +498,7 @@ fn subdivide(
     );
     // Each ring's monotone parts, for winding numbers. Only rings whose
     // box holds a sample can contain it; a ring with many parts also gets
-    // a tree, so the parts right of the sample are found without a scan.
+    // boxes of its runs, so they are not all scanned.
     let windings: Vec<Winder> = if wind {
         edges
             .iter()
@@ -553,7 +608,6 @@ fn subdivide(
     // Query buffers, reused for every edge and piece.
     let (mut hits, mut stack) = (Vec::new(), Vec::new());
     let mut ring_hits = Vec::new();
-    let mut scratch = (Vec::new(), Vec::new());
     for (index, &(ring, own)) in flat.iter().enumerate() {
         let edge = &edges[ring][own].1;
         edge_tree.query_into(|b| b.overlaps(&edge.bounds), &mut hits, &mut stack);
@@ -879,9 +933,7 @@ fn subdivide(
                             .filter(|other| met.binary_search(other).is_err())
                             .collect();
                         for &other in &met {
-                            if !carried_by(other)
-                                && windings[other].winding(&piece.sample, &mut scratch) != 0
-                            {
+                            if !carried_by(other) && windings[other].winding(&piece.sample) != 0 {
                                 inside.push(other);
                             }
                         }
@@ -899,7 +951,7 @@ fn subdivide(
                     .iter()
                     .copied()
                     .filter(|&other| !carried_by(other))
-                    .filter(|&other| windings[other].winding(&piece.sample, &mut scratch) != 0)
+                    .filter(|&other| windings[other].winding(&piece.sample) != 0)
                     .collect()
             };
             let inside = match carried {
@@ -1018,6 +1070,105 @@ mod tests {
         let tested = CANDIDATES.with(std::cell::Cell::get);
         assert!(!raw.edges.is_empty());
         assert!(tested < 20 * k, "{tested} candidate tests for {k} rooms");
+    }
+
+    /// A comb of `teeth` tips standing on the lower wall of a square (`up`)
+    /// or hanging below it, the wall cut at every tip, so each of its pieces
+    /// counts its windings afresh at a height every tooth reaches.
+    fn comb(teeth: usize, up: bool) -> Vec<ArcRing> {
+        let width = teeth as f64;
+        let mut points = Vec::new();
+        for k in 0..teeth {
+            points.push(Point2::new(k as f64 + 0.25, 0.0));
+            points.push(Point2::new(k as f64 + 0.75, 1.0));
+        }
+        points.extend([Point2::new(width, 2.0), Point2::new(0.0, 2.0)]);
+        if !up {
+            points.iter_mut().for_each(|p| p.y = -p.y);
+            points.reverse();
+        }
+        let mut square = vec![Point2::new(-1.0, 0.0)];
+        square.extend((0..teeth).map(|k| Point2::new(k as f64 + 0.25, 0.0)));
+        square.extend([
+            Point2::new(width + 1.0, 0.0),
+            Point2::new(width + 1.0, 10.0),
+            Point2::new(-1.0, 10.0),
+        ]);
+        vec![ArcRing::from_points(&square), ArcRing::from_points(&points)]
+    }
+
+    #[test]
+    fn a_comb_whose_teeth_reach_the_sample_is_counted_by_its_runs() {
+        let read = |teeth: usize, up: bool| {
+            let rings = comb(teeth, up);
+            CROSSED.with(|c| c.set(0));
+            let raw = build(&rings).expect("an arrangement");
+            assert!(raw.edges.len() > 2 * teeth);
+            CROSSED.with(std::cell::Cell::get) as f64 / raw.edges.len() as f64
+        };
+        for up in [true, false] {
+            let (few, many) = (read(50, up), read(400, up));
+            assert!(
+                many < 2.0 * few + 40.0,
+                "up {up}: {few} parts a piece, then {many}"
+            );
+        }
+    }
+
+    /// The runs count what a scan of every part counts, on long rings of
+    /// segments and arcs and samples at every height, vertex heights
+    /// included.
+    #[test]
+    fn runs_count_as_a_scan_does() {
+        let mut next = {
+            let mut seed = 512_u64;
+            move || {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (seed >> 33) as f64 / (1_u64 << 31) as f64
+            }
+        };
+        let mut held = [0; 2];
+        for bulge in [0.0, 0.2] {
+            for n in [40_usize, 41, 200, 333] {
+                // A star-shaped ring with radii on a coarse grid, so many
+                // vertices share a height.
+                let vertices = (0..n)
+                    .map(|k| {
+                        let t = core::f64::consts::TAU * k as f64 / n as f64;
+                        let radius = 4.0 + 4.0 * next();
+                        let snap = |v: f64| {
+                            if bulge == 0.0 {
+                                (v * 8.0).round() / 8.0
+                            } else {
+                                v
+                            }
+                        };
+                        let point = Point2::new(snap(radius * t.cos()), snap(radius * t.sin()));
+                        crate::ArcVertex::bulged(point, if k % 3 == 0 { bulge } else { 0.0 })
+                    })
+                    .collect();
+                let ring = ArcRing::new(vertices);
+                let edges = edges_of(&ring);
+                let winder = Winder::new(edges.iter());
+                assert!(!winder.runs.is_empty());
+                for k in 0..400 {
+                    let mut p = Point2::new(20.0 * next() - 10.0, 20.0 * next() - 10.0);
+                    if k % 2 == 0 {
+                        p.y = ring.vertices[k % n].point.y;
+                    }
+                    let s = XPoint::from_f64(p);
+                    if edges.iter().any(|e| e.contains(&s)) {
+                        continue;
+                    }
+                    let runs = winder.winding(&s);
+                    assert_eq!(runs, winder.scan(0, winder.parts.len(), &s), "{p:?}");
+                    held[usize::from(runs != 0)] += 1;
+                }
+            }
+        }
+        assert!(held.iter().all(|&n| n > 300), "{held:?}");
     }
 
     /// A deterministic soup of grid-snapped rectangles, many sharing

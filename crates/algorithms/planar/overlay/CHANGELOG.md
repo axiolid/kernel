@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A ring's winding number around a point is read from boxes of its runs of
+  consecutive edges, not from every edge at the point's height (#512). A run
+  wholly to one side of the point is settled by its two ends. Subtracting a
+  comb whose tooth tips stand on one straight edge took time quadratic in the
+  teeth: 28.7 s for two combs of 4,000 teeth, now 0.48 s, and 11 s for two of
+  50,000 (`ring_validation`, `combs`). Results are unchanged bit for bit.
+
 ## [0.4.2] - 2026-11-14
 
 ### Fixed

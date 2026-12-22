@@ -19,6 +19,9 @@
 //!   top edge), and of one rectangle with `k` holes standing on its bottom
 //!   edge (#448). Both share one long edge with `k` others.
 //!   `RING_VALIDATION_SHARED` sets the `k` (default 1000,4000).
+//! - `combs`: `Region::difference` of a square and two strips along opposite
+//!   walls, each with about `k` tooth tips standing exactly on the wall
+//!   (#512). The last column is a hash of the result's coordinates.
 //!
 //! Before #341 a ring's validation compared every pair of its edges: at
 //! 50,000 corners about 4 s per validation, at 100,000 about 16 s.
@@ -131,6 +134,38 @@ fn bays(k: usize) -> Vec<Polygon> {
         })
         .collect();
     vec![outer]
+}
+
+/// A square of 3 by 3 and two strips 0.1 wide along its lower and upper wall,
+/// each with `k` teeth 0.5 mm deep whose tips stand on that wall.
+fn combs(k: usize) -> (Vec<Polygon>, Vec<Polygon>) {
+    let step = 3.0 / (k as f64 + 1.0);
+    let mut lower = Vec::with_capacity(2 * k + 2);
+    for i in 0..k {
+        let x = step * (i as f64 + 1.0);
+        lower.push(Point2::new(x - 0.5 * step, 5.0e-4));
+        lower.push(Point2::new(x, 0.0));
+    }
+    lower.push(Point2::new(3.0 - 0.25 * step, 0.1));
+    lower.push(Point2::new(0.25 * step, 0.1));
+    let mut upper: Vec<Point2> = lower.iter().map(|p| Point2::new(p.x, 3.0 - p.y)).collect();
+    upper.reverse();
+    (
+        vec![square(0.0, 0.0, 3.0)],
+        vec![polygon(lower), polygon(upper)],
+    )
+}
+
+/// FNV-1a over the bits of every coordinate.
+fn fingerprint(polygons: &[Polygon]) -> u64 {
+    polygons
+        .iter()
+        .flat_map(|p| std::iter::once(&p.outer).chain(&p.holes))
+        .flat_map(|ring| &ring.points)
+        .flat_map(|p| [p.x.to_bits(), p.y.to_bits()])
+        .fold(0xcbf2_9ce4_8422_2325, |hash, bits| {
+            (hash ^ bits).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 fn median(runs: usize, mut run: impl FnMut()) -> f64 {
@@ -269,5 +304,18 @@ fn main() {
                 name, k, seconds, seconds, "valid"
             );
         }
+        let (room, strips) = combs(k);
+        let room = Region::new(room, t).expect("a square");
+        let strips = Region::new(strips, t).expect("two combs");
+        let mut hash = 0;
+        let seconds = median(runs, || {
+            let left = room.difference(&strips, t).expect("the difference");
+            hash = fingerprint(left.polygons());
+            black_box(left);
+        });
+        println!(
+            "{:<8} {:>8} {:>10.3} {:>10.3} {:>12x}",
+            "combs", k, seconds, seconds, hash
+        );
     }
 }

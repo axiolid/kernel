@@ -158,6 +158,11 @@ impl Bounds {
         self.x1 - self.x0 >= self.y1 - self.y0
     }
 
+    /// Whether the box lies right of every coordinate in the enclosure `x`.
+    pub(crate) fn is_right_of(&self, x: (f64, f64)) -> bool {
+        self.x0 > x.1
+    }
+
     /// Whether the box may contain a point whose coordinates lie in the
     /// given enclosures.
     pub(crate) fn may_hold(&self, x: (f64, f64), y: (f64, f64)) -> bool {
