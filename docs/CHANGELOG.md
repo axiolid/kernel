@@ -6,6 +6,11 @@ All notable changes to Axiolid are documented in this file.
 
 ### Fixed
 
+- The probe of the minimal-versions release check brings its own registry
+  (#449). It lowered floors of real crates to versions on crates.io, so it could
+  only report itself inapplicable while every crate was pending release. It now
+  runs offline in seconds, kills seven mutants instead of five, and covers a
+  stale floor behind a feature and an external crate that must not be lowered.
 - A gate slot no longer reuses a build made from another worktree's sources
   (#456). Cargo judges a workspace member's sources by path relative to the
   workspace and by modification time, so a slot last built from another
