@@ -61,6 +61,7 @@
 //! caller asking for exactness gets a typed refusal naming the gap instead of
 //! a silently tessellated substitute.
 
+use std::cell::Cell;
 use std::f64::consts::TAU;
 
 use axiolid_brep::{ExactBRep, ExactBRepBuilder};
@@ -109,6 +110,9 @@ fn unsupported(input: &'static str) -> GeomError {
 /// whose circle reaches the axis without being centred on it (spindle or horn
 /// torus), an axis out of the profile plane. A zero or non-finite angle is
 /// invalid input.
+///
+/// An axis or a contact off by rounding only is refused too;
+/// [`revolve_profile_within_rounding`] reads it and says by how much.
 pub fn revolve_profile_exact(
     profile: &Profile,
     axis_origin: Point3,
@@ -117,6 +121,169 @@ pub fn revolve_profile_exact(
     tolerance: Tolerance,
 ) -> GeomResult<ExactBRep> {
     let frame = axis_frame(axis_origin, axis_direction)?;
+    revolve_about(profile, &frame, angle, tolerance)
+}
+
+/// [`revolve_profile_exact`], reading what rounding hides (#465).
+///
+/// An exporter that turns a placement into the profile's plane, or a point onto
+/// the axis, leaves residues of a few units in the last place: an axis a hair
+/// out of the plane, a vertex a hair off the axis, an edge a hair off
+/// perpendicular to it. Where [`revolve_profile_exact`] refuses, the revolution
+/// is re-expressed with such residues taken as zero, and the second value is
+/// how far that moved any point of the solid at most. Zero says the solid is
+/// the exact revolution of the input as given. A residue is rounding up to 64
+/// machine epsilons of the largest coordinate of the profile and the axis (of
+/// one, for the axis's tilt); above that, however far inside the tolerance, it
+/// is authored and stays refused, as is any residue at [`Tolerance::ZERO`].
+///
+/// # Errors
+///
+/// What [`revolve_profile_exact`] refuses the input for.
+pub fn revolve_profile_within_rounding(
+    profile: &Profile,
+    axis_origin: Point3,
+    axis_direction: Vec3,
+    angle: Scalar,
+    tolerance: Tolerance,
+) -> GeomResult<(ExactBRep, Scalar)> {
+    let given = revolve_profile_exact(profile, axis_origin, axis_direction, angle, tolerance);
+    let Err(refusal @ GeomError::UnsupportedInput { .. }) = given else {
+        return given.map(|solid| (solid, 0.0));
+    };
+    let read = || {
+        let tilt = axis_direction.z.abs() / axis_direction.length();
+        if tilt > ROUNDING {
+            return None;
+        }
+        let flat = |v: Vec3| Vec3::new(v.x, v.y, 0.0);
+        let mut frame = axis_frame(flat(axis_origin), flat(axis_direction)).ok()?;
+        frame.reading = Some(Reading {
+            lift: axis_origin.z.abs(),
+            tilt,
+            axis: Cell::new(0.0),
+            across: Cell::new(0.0),
+            along: Cell::new(0.0),
+        });
+        let solid = revolve_about(profile, &frame, angle, tolerance).ok()?;
+        let moved = frame.reading?.moved();
+        // At a tolerance of zero nothing is read.
+        (moved <= tolerance.linear()).then_some((solid, moved))
+    };
+    read().ok_or(refusal)
+}
+
+/// How far a coordinate may be off, in units of the largest coordinate it was
+/// computed from, to be rounding: the gate a sphere's centre passes
+/// (`CENTRE_ROUNDING`).
+const ROUNDING: Scalar = 64.0 * Scalar::EPSILON;
+
+/// What a revolution read within rounding: the axis as given, and the farthest
+/// each kind of reading moved any point of the solid.
+#[derive(Debug, Clone)]
+struct Reading {
+    /// The axis origin's distance from the profile's plane.
+    lift: Scalar,
+    /// The sine of the axis's angle to it.
+    tilt: Scalar,
+    /// By taking the axis into the plane.
+    axis: Cell<Scalar>,
+    /// By putting a vertex on the axis.
+    across: Cell<Scalar>,
+    /// By levelling an edge ending there.
+    along: Cell<Scalar>,
+}
+
+fn raise(worst: &Cell<Scalar>, moved: Scalar) {
+    worst.set(worst.get().max(moved));
+}
+
+impl Reading {
+    /// The farthest any point of the solid was moved by all of them.
+    fn moved(&self) -> Scalar {
+        self.axis.get() + self.across.get() + self.along.get()
+    }
+
+    /// Take the axis into the plane, or refuse one lifted off it by more than
+    /// the rounding of coordinates up to `magnitude`.
+    ///
+    /// Turning about an axis moved by `d` moves a point by at most `2 d`, and
+    /// about one tilted by `t` a point `r` from the axis's origin by at most
+    /// `2 t r`.
+    fn flatten_axis(
+        &self,
+        rings: &[&ArcRing],
+        origin: Point2,
+        magnitude: Scalar,
+    ) -> GeomResult<()> {
+        if self.lift > ROUNDING * magnitude {
+            return Err(unsupported(
+                "exact revolution about an axis out of the profile plane",
+            ));
+        }
+        let reach = rings
+            .iter()
+            .flat_map(|ring| {
+                let count = ring.vertices.len();
+                (0..count).map(move |k| {
+                    let (here, there) = (ring.vertices[k], ring.vertices[(k + 1) % count]);
+                    // An arc leaves its chord by its sagitta.
+                    let rise = 0.5 * here.bulge.abs() * (there.point - here.point).length();
+                    (here.point - origin).length() + rise
+                })
+            })
+            .fold(0.0, Scalar::max);
+        raise(&self.axis, 2.0 * (self.lift + self.tilt * reach));
+        Ok(())
+    }
+
+    /// Put a section's vertices within `gate` of the axis `x = axis_x` on it,
+    /// and make an edge that ends there and rises by no more perpendicular to
+    /// it. An edge's points move no farther than its end, an arc's of more than
+    /// half a circle by the diameter over the chord.
+    fn settle(&self, ring: &mut ArcRing, axis_x: Scalar, gate: Scalar) {
+        let count = ring.vertices.len();
+        let spread = |bulge: Scalar| {
+            let b = bulge.abs();
+            if b > 1.0 {
+                (1.0 + b * b) / (2.0 * b)
+            } else {
+                1.0
+            }
+        };
+        for k in 0..count {
+            let off = (ring.vertices[k].point.x - axis_x).abs();
+            if off > 0.0 && off <= gate {
+                let before = ring.vertices[(k + count - 1) % count].bulge;
+                let spread = spread(before).max(spread(ring.vertices[k].bulge));
+                raise(&self.across, off * spread);
+                ring.vertices[k].point.x = axis_x;
+            }
+        }
+        for k in 0..count {
+            let next = (k + 1) % count;
+            let (here, there) = (ring.vertices[k].point, ring.vertices[next].point);
+            let rise = (there.y - here.y).abs();
+            let contact = (here.x == axis_x) != (there.x == axis_x);
+            if contact && ring.vertices[k].bulge == 0.0 && rise > 0.0 && rise <= gate {
+                raise(&self.along, rise);
+                if here.x == axis_x {
+                    ring.vertices[k].point.y = there.y;
+                } else {
+                    ring.vertices[next].point.y = here.y;
+                }
+            }
+        }
+    }
+}
+
+/// Revolve about an axis in the profile plane.
+fn revolve_about(
+    profile: &Profile,
+    frame: &AxisFrame,
+    angle: Scalar,
+    tolerance: Tolerance,
+) -> GeomResult<ExactBRep> {
     if !angle.is_finite() || angle == 0.0 {
         return Err(GeomError::InvalidInput(format!(
             "revolution angle must be finite and non-zero, got {angle}"
@@ -129,18 +296,18 @@ pub fn revolve_profile_exact(
     // A partial turn has two extra planar walls and arc-bounded caps: a
     // different topology, not a different parameter (#172).
     if (angle.abs() - TAU).abs() > tolerance.linear() {
-        return revolve_partial(profile, &frame, angle, tolerance);
+        return revolve_partial(profile, frame, angle, tolerance);
     }
 
     match profile {
         // The dedicated rectangle builder knows only the axis along y.
-        Profile::Rectangle(rectangle) if frame.placement.is_none() => {
-            revolve_rectangle(rectangle, &frame, tolerance)
+        Profile::Rectangle(rectangle) if frame.placement.is_none() && frame.reading.is_none() => {
+            revolve_rectangle(rectangle, frame, tolerance)
         }
         // A circle lowers to four quarter arcs, each sweeping a torus
         // quarter; a hollow circle's bore becomes a toroidal void (#111).
-        Profile::Circle(_) => revolve_via_contour(profile, &frame, None, tolerance),
-        Profile::Rectangle(_) => revolve_via_contour(profile, &frame, None, tolerance),
+        Profile::Circle(_) => revolve_via_contour(profile, frame, None, tolerance),
+        Profile::Rectangle(_) => revolve_via_contour(profile, frame, None, tolerance),
         Profile::Ellipse(_) => Err(unsupported("ellipse exact revolution")),
         // Every one of these lowers to a contour, and a contour revolves.
         // The refusals they carried described a missing module, not missing
@@ -150,7 +317,7 @@ pub fn revolve_profile_exact(
         | Profile::Contour(_)
         | Profile::Derived { .. }
         | Profile::Composite(_)
-        | Profile::CenterLine(_) => revolve_via_contour(profile, &frame, None, tolerance),
+        | Profile::CenterLine(_) => revolve_via_contour(profile, frame, None, tolerance),
         _ => Err(unsupported("unknown profile exact revolution")),
     }
 }
@@ -168,6 +335,9 @@ struct AxisFrame {
     /// Where the frame sits in the profile plane: `None` for an axis exactly
     /// along y, built in place.
     placement: Option<Transform3>,
+    /// What to read within rounding, and what was (#465): `None` for the exact
+    /// revolution of the input as given.
+    reading: Option<Reading>,
 }
 
 /// The axis `axis_origin` + `axis_direction`, which must lie exactly in the
@@ -208,6 +378,7 @@ fn axis_frame(axis_origin: Point3, axis_direction: Vec3) -> GeomResult<AxisFrame
         given: axis_direction,
         unit,
         placement,
+        reading: None,
     })
 }
 
@@ -222,7 +393,7 @@ fn axis_frame(axis_origin: Point3, axis_direction: Vec3) -> GeomResult<AxisFrame
 /// and is refused. An edge exactly perpendicular to the axis with one end on
 /// it keeps equal heights, which makes a disc; an edge that is not, whose
 /// heights come out equal, is refused.
-fn into_axis_frame(ring: &ArcRing, frame: &AxisFrame) -> GeomResult<ArcRing> {
+fn into_axis_frame(ring: &ArcRing, frame: &AxisFrame, gate: Scalar) -> GeomResult<ArcRing> {
     let normal = Vec2::new(frame.unit.y, -frame.unit.x);
     let count = ring.vertices.len();
     let mut points = Vec::with_capacity(count);
@@ -245,7 +416,8 @@ fn into_axis_frame(ring: &ArcRing, frame: &AxisFrame) -> GeomResult<ArcRing> {
             Sign::Negative => across > 0.0,
             _ => false,
         };
-        if !consistent {
+        // Within the gate the vertex is settled on the axis by the caller.
+        if !consistent && (gate == 0.0 || across.abs() > gate) {
             return Err(unsupported(
                 "exact revolution of a section with a vertex closer to the axis than the rounding of the axis frame",
             ));
@@ -270,7 +442,7 @@ fn into_axis_frame(ring: &ArcRing, frame: &AxisFrame) -> GeomResult<ArcRing> {
         let to = ring.vertices[next].point;
         if along_axis(frame.given, from, to) == Sign::Zero {
             points[on].y = points[off].y;
-        } else if points[on].y == points[off].y {
+        } else if points[on].y == points[off].y && gate == 0.0 {
             return Err(unsupported(
                 "exact revolution of an edge ending on the axis within the tolerance of perpendicular to it but not exactly",
             ));
@@ -731,25 +903,38 @@ fn revolve_via_contour(
             angle.map(|angle| if frame.given.y < 0.0 { -angle } else { angle }),
         )
     };
-    let section = |ring: &ArcRing| -> GeomResult<ArcRing> {
-        if placed {
-            into_axis_frame(ring, frame)
+    // `scale` is the magnitude the given coordinates are rounded at.
+    let section = |ring: &ArcRing, scale: Scalar| -> GeomResult<ArcRing> {
+        let gate = frame.reading.as_ref().map_or(0.0, |_| ROUNDING * scale);
+        let mut mapped = if placed {
+            into_axis_frame(ring, frame, gate)?
         } else {
-            Ok(ring.clone())
+            ring.clone()
+        };
+        if let Some(reading) = &frame.reading {
+            reading.settle(&mut mapped, axis_origin.x, gate);
         }
+        Ok(mapped)
     };
     // The mapped coordinates are differences of the given ones and the
     // axis's: the rounding gates of the revolution read their magnitude.
-    let magnitude = |rings: &[&ArcRing]| -> Scalar {
-        if !placed {
-            return 0.0;
-        }
+    let largest = |rings: &[&ArcRing]| -> Scalar {
         rings
             .iter()
             .flat_map(|ring| ring.vertices.iter())
             .fold(frame.origin.x.abs().max(frame.origin.y.abs()), |m, v| {
                 m.max(v.point.x.abs()).max(v.point.y.abs())
             })
+    };
+    let magnitude = |rings: &[&ArcRing]| -> Scalar {
+        if !placed {
+            return 0.0;
+        }
+        largest(rings)
+    };
+    let flatten_axis = |rings: &[&ArcRing]| match &frame.reading {
+        Some(reading) => reading.flatten_axis(rings, frame.origin, largest(rings)),
+        None => Ok(()),
     };
 
     // A composite is unioned exactly first; members that do not touch
@@ -758,16 +943,18 @@ fn revolve_via_contour(
         let regions = crate::profile_lower::composite_regions(members, tolerance)?;
         let mut pieces = Vec::with_capacity(regions.len());
         for region in &regions {
-            let holes = region
-                .holes
-                .iter()
-                .map(&section)
-                .collect::<GeomResult<Vec<_>>>()?;
             let rings: Vec<&ArcRing> = core::iter::once(&region.outer)
                 .chain(region.holes.iter())
                 .collect();
+            flatten_axis(&rings)?;
+            let scale = largest(&rings);
+            let holes = region
+                .holes
+                .iter()
+                .map(|hole| section(hole, scale))
+                .collect::<GeomResult<Vec<_>>>()?;
             pieces.push(revolve_region(
-                &section(&region.outer)?,
+                &section(&region.outer, scale)?,
                 &holes,
                 axis_origin,
                 magnitude(&rings),
@@ -786,13 +973,17 @@ fn revolve_via_contour(
         .map(|hole| crate::contour_lower::contour_to_arc_ring(hole, tolerance))
         .collect::<GeomResult<Vec<_>>>()?;
     let rings: Vec<&ArcRing> = core::iter::once(&outer).chain(holes.iter()).collect();
-    let scale = magnitude(&rings);
-    let holes = holes.iter().map(&section).collect::<GeomResult<Vec<_>>>()?;
+    flatten_axis(&rings)?;
+    let (scale, carried) = (largest(&rings), magnitude(&rings));
+    let holes = holes
+        .iter()
+        .map(|hole| section(hole, scale))
+        .collect::<GeomResult<Vec<_>>>()?;
     let solid = revolve_region(
-        &section(&outer)?,
+        &section(&outer, scale)?,
         &holes,
         axis_origin,
-        scale,
+        carried,
         angle,
         tolerance,
     )?;
@@ -810,10 +1001,11 @@ fn revolve_region(
     tolerance: Tolerance,
 ) -> GeomResult<ExactBRep> {
     if let Some(angle) = angle {
-        return crate::revolve_partial::revolve_section_partial(
+        return crate::revolve_partial::revolve_section_partial_scaled(
             outer,
             holes,
             axis_origin,
+            magnitude,
             angle,
             tolerance,
         );

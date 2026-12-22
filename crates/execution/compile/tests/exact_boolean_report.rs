@@ -19,7 +19,7 @@ use std::f64::consts::FRAC_PI_2;
 use axiolid_brep::ExactBRep;
 use axiolid_brep_audit::geometric_audit;
 use axiolid_contracts::{ExecutionOptions, GeomError};
-use axiolid_core::{Mat3, Plane3, Point3, Tolerance, Transform3, Vec3};
+use axiolid_core::{BooleanOperator, Mat3, Plane3, Point3, Tolerance, Transform3, Vec3};
 use axiolid_measure::{boundary_distance, exact_properties};
 use axiolid_mesh_compile::{
     BooleanReport, ReferenceExactCompiler, ToleranceDecisionKind, ROUNDING_FACTOR,
@@ -341,6 +341,63 @@ fn a_body_without_a_general_boolean_reports_exact() {
         .compile_exact_with_report(&graph, wall, &ExecutionOptions::new(Tolerance::METRE))
         .expect("exact");
     assert!(report.is_exact());
+}
+
+/// A revolution about an axis a rounding out of its profile's plane is the exact
+/// one of an axis in it, and says so, through a boolean above it too (#465).
+#[test]
+fn a_revolution_reports_the_axis_it_read_into_its_plane() {
+    let compiled = |lean: f64| {
+        let mut graph = Graph::new();
+        let profile = graph.push(GeometryNode::Profile(Profile::Rectangle(
+            RectangleProfile {
+                x: 1.0,
+                y: 2.0,
+                thickness: None,
+                outer_radius: None,
+                inner_radius: None,
+            },
+        )));
+        let ring = graph.push(GeometryNode::SolidOperation(SolidOperation::Revolution {
+            profile,
+            axis_origin: Point3::new(-3.0, 0.0, 0.0),
+            axis_direction: Vec3::new(0.0, 1.0, lean),
+            angle: 1.5,
+        }));
+        let cutter = graph.extrusion(20.0, 0.5, 20.0);
+        let cutter = graph.instance(
+            cutter,
+            Transform3::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+        );
+        let cut = graph.push(GeometryNode::SolidOperation(SolidOperation::Boolean {
+            left: ring,
+            right: cutter,
+            operator: BooleanOperator::Difference,
+        }));
+        let graph = graph.builder.finish(vec![cut]).expect("a valid graph");
+        let options = ExecutionOptions::new(Tolerance::METRE);
+        [ring, cut].map(|node| {
+            ReferenceExactCompiler::new()
+                .compile_exact_with_report(&graph, node, &options)
+                .map(|(solid, report)| (volume(&solid), report))
+        })
+    };
+    let kind = ToleranceDecisionKind::RevolutionAxis;
+    let lean = f64::EPSILON;
+    for (exact, read) in compiled(0.0).into_iter().zip(compiled(lean)) {
+        let ((exact, given), (read, report)) = (exact.expect("exact"), read.expect("read"));
+        assert!(!given.contains(kind));
+        assert!((exact - read).abs() < 1e-12, "{exact} vs {read}");
+        assert!(report.contains(kind), "{report:?}");
+        // The farthest corner is sqrt(3.5^2 + 1) from the axis's origin.
+        let reach = 13.25_f64.sqrt();
+        assert!(
+            report.linear() >= 2.0 * lean * reach && report.linear() < 1e-13,
+            "{report:?}"
+        );
+    }
+    // Above rounding it leans, and is refused.
+    assert!(compiled(1e-10)[0].is_err());
 }
 
 #[test]

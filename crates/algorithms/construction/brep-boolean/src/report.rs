@@ -73,6 +73,9 @@ pub enum ToleranceDecisionKind {
     PlanePerpendicularToAxis,
     /// A plane read as touching a cylinder along a ruling.
     PlaneTouchesCylinder,
+    /// A revolution's axis read as lying in its profile's plane, or a vertex of
+    /// the profile as lying on it (#465).
+    RevolutionAxis,
 }
 
 /// The worst reading of one kind a boolean made within tolerance.
@@ -115,6 +118,17 @@ pub struct BooleanReport {
 }
 
 impl BooleanReport {
+    /// The report of one reading taken outside a boolean, by what built an
+    /// operand: nothing read when both magnitudes are zero.
+    #[must_use]
+    pub fn of_reading(kind: ToleranceDecisionKind, linear: Scalar, angular: Scalar) -> Self {
+        let mut report = Self::default();
+        if linear > 0.0 || angular > 0.0 {
+            report.add(kind, linear, angular);
+        }
+        report
+    }
+
     /// One entry per kind of reading that fired, in [`ToleranceDecisionKind`]
     /// order, each with its worst magnitude.
     #[must_use]

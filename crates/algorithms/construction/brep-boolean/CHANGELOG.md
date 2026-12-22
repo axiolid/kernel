@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `ToleranceDecisionKind::RevolutionAxis` and `BooleanReport::of_reading`, for a
+  reading taken by what built an operand (#465).
+
 ## [0.1.15] - 2026-11-13
 
 ### Added

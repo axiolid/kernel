@@ -14,6 +14,9 @@ caret rule for `0.x` versions.
 - A rectangular trim of a surface of revolution, of linear extrusion or of a
   ruled surface compiles as an open sheet with a certified bound, where only an
   atomic surface was trimmed (#455).
+- The exact compiler revolves a profile whose axis, or whose contact with it, is
+  off by rounding only, and reports the move as a `RevolutionAxis` reading. It
+  refused such input (#465).
 
 ### Changed
 

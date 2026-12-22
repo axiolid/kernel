@@ -57,19 +57,19 @@ fn unsupported(input: &'static str) -> GeomError {
 
 /// One revolved section vertex: its distance from the axis and its height.
 #[derive(Debug, Clone, Copy)]
-struct Station {
+pub(crate) struct Station {
     /// Signed distance from the axis, in the profile plane.
-    radius: Scalar,
+    pub(crate) radius: Scalar,
     /// Position along the axis.
-    height: Scalar,
+    pub(crate) height: Scalar,
     /// Bulge of the segment LEAVING this station.
-    bulge: Scalar,
+    pub(crate) bulge: Scalar,
     /// Exactly on the axis (#379): the exact `side_of_axis` sign is zero.
-    on_axis: bool,
+    pub(crate) on_axis: bool,
     /// The largest magnitude the coordinates above were computed from: the
     /// radius is a difference of the vertex's `x` and the axis's, so it
     /// carries their rounding, not its own.
-    magnitude: Scalar,
+    pub(crate) magnitude: Scalar,
 }
 
 /// What a section edge sweeps when one of its ends may lie on the axis.
@@ -239,7 +239,7 @@ pub(crate) fn revolve_ring_scaled(
 /// sweep of a half turn: a bulge below 1 is a lemon (refused, both ends on
 /// the axis), but a bulge of 1 is a sphere's meridian, whose two quarter arcs
 /// each have one end on the axis (#379).
-fn split_axis_semicircles(ring: &ArcRing, axis_origin: Point3) -> ArcRing {
+pub(crate) fn split_axis_semicircles(ring: &ArcRing, axis_origin: Point3) -> ArcRing {
     let axis_point = Point2::new(axis_origin.x, axis_origin.y);
     let count = ring.vertices.len();
     let mut vertices = Vec::with_capacity(count + 1);
@@ -472,6 +472,34 @@ fn build(stations: &[Station], axis_origin: Point3, epsilon: Scalar) -> GeomResu
     }
     finish(builder, stations, faces)
 }
+
+/// The semi-angle of the cone an oblique segment sweeps, measured so that the
+/// radius grows as `r + v * tan(angle)`, which is exactly the segment's slope.
+///
+/// The angle must carry the slope: for a near-flat edge `tan` of it is off the
+/// slope by far more than the coordinates' rounding, and the cone leaves its
+/// edge (a pcurve 7e-5 off the curve for a rise of 1e-12). It may be off by the
+/// tolerance, or by eight machine epsilons of the largest coordinate, whichever
+/// is larger: the round trip through `atan` and `tan` costs a few ulps of the
+/// coordinates.
+pub(crate) fn cone_angle(here: Station, there: Station, epsilon: Scalar) -> GeomResult<Scalar> {
+    let rise = there.height - here.height;
+    let semi_angle = ((there.radius - here.radius) / rise).atan();
+    let scale = here
+        .radius
+        .abs()
+        .max(there.radius.abs())
+        .max(here.height.abs())
+        .max(there.height.abs());
+    let carried = rise * semi_angle.tan() - (there.radius - here.radius);
+    if carried.is_nan() || carried.abs() > epsilon.max(8.0 * Scalar::EPSILON * scale) {
+        return Err(unsupported(
+            "exact revolution of an edge so near perpendicular to the axis that a cone cannot carry its slope",
+        ));
+    }
+    Ok(semi_angle)
+}
+
 /// A cylinder or cone wall between two coaxial circles.
 ///
 /// Both parameterise as `(angle, height)`, so one seam loop serves both: only
@@ -497,7 +525,6 @@ fn straight_wall(
     let next = (index + 1) % count;
     let here = stations[index];
     let there = stations[next];
-    let rise = there.height - here.height;
 
     let seam_curve = builder.add_curve3(Curve3::Line(Line3 {
         origin: points[index],
@@ -514,27 +541,7 @@ fn straight_wall(
     // axis, else the start, as before.
     let basis = if there.on_axis { there } else { here };
     let surface = if cone {
-        // `semi_angle` is measured so radius grows as `r + v * tan(angle)`,
-        // which is exactly the slope of this segment.
-        let semi_angle = ((there.radius - here.radius) / rise).atan();
-        // The angle must carry the slope: for a near-flat edge `tan` of it
-        // is off the slope by far more than the coordinates' rounding, and
-        // the cone leaves its edge (a pcurve 7e-5 off the curve for a rise of
-        // 1e-12). It may be off by the tolerance, or by eight machine
-        // epsilons of the largest coordinate, whichever is larger: the round
-        // trip through `atan` and `tan` costs a few ulps of the coordinates.
-        let scale = here
-            .radius
-            .abs()
-            .max(there.radius.abs())
-            .max(here.height.abs())
-            .max(there.height.abs());
-        let carried = rise * semi_angle.tan() - (there.radius - here.radius);
-        if carried.is_nan() || carried.abs() > epsilon.max(8.0 * Scalar::EPSILON * scale) {
-            return Err(unsupported(
-                "exact revolution of an edge so near perpendicular to the axis that a cone cannot carry its slope",
-            ));
-        }
+        let semi_angle = cone_angle(here, there, epsilon)?;
         builder.add_surface(Surface::Cone(Cone {
             frame: frame_at(axis_x, basis.height),
             radius: basis.radius,
@@ -572,29 +579,26 @@ fn straight_wall(
 /// is placed exactly on the axis. It is not reported.
 const CENTRE_ROUNDING: Scalar = 64.0 * Scalar::EPSILON;
 
-/// A sphere wall: an arc with one end on the axis, centred on it, swept a
-/// full turn.
+/// The circle about the axis that an arc ending on it runs along: its centre's
+/// height, its radius, and the latitudes of the arc's two ends.
+pub(crate) struct Meridian {
+    pub(crate) centre: Scalar,
+    pub(crate) radius: Scalar,
+    pub(crate) start: Scalar,
+    pub(crate) end: Scalar,
+}
+
+/// The meridian of the arc from `here` to `there`, one of them on the axis.
 ///
-/// The sphere is framed on the axis at the height equidistant from both arc
+/// The circle is centred on the axis at the height equidistant from both arc
 /// ends, `c = h_pole + (r^2 + d^2) / (2 d)` for the other end at radius `r`
 /// and height difference `d` from the pole, so its pole is on the axis
-/// exactly. Its `v` is the latitude, `+-pi/2` at the poles, and the seam is
-/// the meridian circle between the arc's two latitudes. The loop omits the
-/// pole's circle, as a cone's does at its apex.
+/// exactly, at the latitude `+-pi/2`.
 ///
 /// An arc whose circle is not centred on the axis is a spindle or horn torus
 /// (a lemon, an apple, an ogive nose): refused by name, since it bounds no
 /// two-manifold solid here.
-fn sphere_wall(
-    builder: &mut ExactBRepBuilder,
-    axis_x: Scalar,
-    circles: &[Option<EdgeId>],
-    vertices: &[Option<VertexId>],
-    stations: &[Station],
-    index: usize,
-) -> GeomResult<FaceId> {
-    let next = (index + 1) % stations.len();
-    let (here, there) = (stations[index], stations[next]);
+pub(crate) fn meridian(here: Station, there: Station) -> GeomResult<Meridian> {
     let arc = crate::extrude_arc::arc_geometry(
         Point2::new(here.radius, here.height),
         Point2::new(there.radius, there.height),
@@ -648,6 +652,35 @@ fn sphere_wall(
             "exact revolution of a section crossing the axis",
         ));
     }
+    Ok(Meridian {
+        centre,
+        radius,
+        start,
+        end,
+    })
+}
+
+/// A sphere wall: an arc with one end on the axis, centred on it, swept a
+/// full turn.
+///
+/// The sphere is framed at the centre of the arc's [`Meridian`]. Its `v` is
+/// the latitude, and the seam is the meridian circle between the arc's two
+/// latitudes. The loop omits the pole's circle, as a cone's does at its apex.
+fn sphere_wall(
+    builder: &mut ExactBRepBuilder,
+    axis_x: Scalar,
+    circles: &[Option<EdgeId>],
+    vertices: &[Option<VertexId>],
+    stations: &[Station],
+    index: usize,
+) -> GeomResult<FaceId> {
+    let next = (index + 1) % stations.len();
+    let Meridian {
+        centre,
+        radius,
+        start,
+        end,
+    } = meridian(stations[index], stations[next])?;
 
     let surface = builder.add_surface(Surface::Sphere(Sphere {
         frame: frame_at(axis_x, centre),

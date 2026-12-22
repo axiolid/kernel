@@ -49,9 +49,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axiolid_brep::{ExactBRep, TransformError};
-use axiolid_brep_boolean::BooleanReport;
+use axiolid_brep_boolean::{BooleanReport, ToleranceDecisionKind};
 use axiolid_construct::extrude::extrude_profile_exact;
-use axiolid_construct::revolve_exact::revolve_profile_exact;
+use axiolid_construct::revolve_exact::revolve_profile_within_rounding;
 use axiolid_construct::swept_disk_exact::{
     swept_disk_along_arc_exact, swept_disk_along_line_exact,
 };
@@ -449,15 +449,19 @@ impl<'a> ExactCompilation<'a> {
                 let GeometryNode::Profile(profile) = profile_node else {
                     return Err(unsupported("revolution profile reference"));
                 };
-                revolve_profile_exact(
+                let (solid, moved) = revolve_profile_within_rounding(
                     profile,
                     *axis_origin,
                     *axis_direction,
                     *angle,
                     self.options.tolerance(),
                 )
-                .map(Body::new)
-                .map_err(remap_construction_error)
+                .map_err(remap_construction_error)?;
+                // An axis off the plane, or a contact off the axis, by rounding
+                // only: the exact revolution of an input moved by that (#465).
+                let kind = ToleranceDecisionKind::RevolutionAxis;
+                self.set_report(root, BooleanReport::of_reading(kind, moved, 0.0));
+                Ok(Body::new(solid))
             }
             GeometryNode::Instance(instance) => {
                 let instance = *instance;
