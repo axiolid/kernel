@@ -47,6 +47,46 @@ def write_crate_archive(path: Path, lock_text: str | None) -> None:
 
 
 class PublishWorkspaceTests(unittest.TestCase):
+    @staticmethod
+    def _plan() -> list[dict]:
+        """a <- b <- c, and d on its own."""
+        def package(name: str, *needs: str) -> dict:
+            return {
+                "name": name,
+                "version": "0.1.0",
+                "manifest_path": f"/w/{name}/Cargo.toml",
+                "dependencies": [{"path": f"/w/{need}"} for need in needs],
+            }
+
+        return [package("a"), package("b", "a"), package("c", "b"), package("d")]
+
+    def test_a_new_crate_holds_back_only_what_depends_on_it(self) -> None:
+        sent = []
+
+        def one(package: dict) -> None:
+            if package["name"] == "a":
+                raise publish.CrateNotOnRegistry("a")
+            sent.append(package["name"])
+
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            with self.assertRaises(SystemExit) as failed:
+                publish.publish_all(self._plan(), one)
+        self.assertEqual(sent, ["d"])
+        self.assertIn("by hand", str(failed.exception))
+        self.assertIn("a (held back with them: b, c)", str(failed.exception))
+
+    def test_every_crate_goes_out_in_order_when_none_is_new(self) -> None:
+        sent = []
+        publish.publish_all(self._plan(), lambda package: sent.append(package["name"]))
+        self.assertEqual(sent, ["a", "b", "c", "d"])
+
+    def test_the_registrys_refusal_of_a_first_version_is_recognised(self) -> None:
+        answer = (
+            "status 403 Forbidden): Trusted Publishing tokens do not support creating "
+            "new crates. Publish the crate manually, first"
+        )
+        self.assertIn(publish.FIRST_VERSION_REFUSED, answer.lower())
+
     def test_workflow_actions_are_pinned_to_immutable_commits(self) -> None:
         workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
         self.assertTrue(workflows)

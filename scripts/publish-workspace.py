@@ -58,6 +58,59 @@ def metadata() -> dict:
     return json.loads(result.stdout)
 
 
+class CrateNotOnRegistry(Exception):
+    """A crate crates.io has never seen: a trusted-publishing token may add
+    versions of a crate, not the crate itself."""
+
+
+# What crates.io answers when such a token uploads a crate's first version.
+FIRST_VERSION_REFUSED = "do not support creating new crates"
+
+
+def internal_dependencies(packages: dict[str, dict]) -> dict[str, set[str]]:
+    """Each package's direct dependencies among `packages`, by path."""
+    by_path = {
+        str(Path(package["manifest_path"]).parent.resolve()): package["name"]
+        for package in packages.values()
+    }
+    return {
+        name: {
+            by_path[str(Path(dependency["path"]).resolve())]
+            for dependency in package["dependencies"]
+            if dependency.get("path")
+            and str(Path(dependency["path"]).resolve()) in by_path
+        }
+        for name, package in packages.items()
+    }
+
+
+def publish_all(plan: list[dict], publish_one) -> None:
+    """Publish `plan` in order. A crate that has to be created by hand first
+    holds back only itself and what depends on it; the rest still goes out, and
+    the run fails at the end naming what is left."""
+    dependencies = internal_dependencies({package["name"]: package for package in plan})
+    created_by_hand: list[str] = []
+    held: dict[str, str] = {}
+    for package in plan:
+        name = package["name"]
+        waits_for = sorted(dependencies[name] & (set(created_by_hand) | set(held)))
+        if waits_for:
+            held[name] = waits_for[0]
+            print(f"HELD {name} {package['version']}: waits for {waits_for[0]}", flush=True)
+            continue
+        try:
+            publish_one(package)
+        except CrateNotOnRegistry:
+            created_by_hand.append(name)
+            print(f"HELD {name} {package['version']}: not on crates.io yet", flush=True)
+    if created_by_hand:
+        raise SystemExit(
+            "publish these once by hand, then run the release again: "
+            + ", ".join(created_by_hand)
+            + (f" (held back with them: {', '.join(held)})" if held else "")
+        )
+
+
 def publish_plan(data: dict) -> list[dict]:
     members = set(data["workspace_members"])
     packages = {
@@ -65,18 +118,7 @@ def publish_plan(data: dict) -> list[dict]:
         for package in data["packages"]
         if package["id"] in members and package.get("publish") != []
     }
-    by_path = {
-        str(Path(package["manifest_path"]).parent.resolve()): package["name"]
-        for package in packages.values()
-    }
-    dependencies: dict[str, set[str]] = {}
-    for name, package in packages.items():
-        dependencies[name] = {
-            by_path[str(Path(dependency["path"]).resolve())]
-            for dependency in package["dependencies"]
-            if dependency.get("path")
-            and str(Path(dependency["path"]).resolve()) in by_path
-        }
+    dependencies = internal_dependencies(packages)
 
     order: list[str] = []
     remaining = {name: set(required) for name, required in dependencies.items()}
@@ -367,6 +409,9 @@ def publish(
             print(f"SKIP {name} {version}: published checksum matches", flush=True)
             return
 
+        if FIRST_VERSION_REFUSED in output:
+            raise CrateNotOnRegistry(name)
+
         retry = retry_delay(result.stdout, args)
         if retry is None:
             raise SystemExit(f"cargo publish failed permanently for {name} {version}")
@@ -409,8 +454,10 @@ def main() -> None:
         environment = os.environ.copy()
         environment["CARGO_TARGET_DIR"] = str(target)
         internal_names = {package["name"] for package in plan}
-        for package in plan:
-            publish(package, target, environment, args, internal_names)
+        publish_all(
+            plan,
+            lambda package: publish(package, target, environment, args, internal_names),
+        )
     print(f"PUBLISH_WORKSPACE=PASS crates={len(plan)}")
 
 
