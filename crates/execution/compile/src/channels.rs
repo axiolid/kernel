@@ -60,6 +60,11 @@ pub(crate) struct Built {
     /// rounding (#400), left for the exact referee to decide at the root of
     /// its chain of clips (ADR 0102). `None` for every other node.
     pub pending_skin: Option<crate::compiler::PendingSkin>,
+    /// A difference or intersection in whose chain of clips two operands lie
+    /// flush along a curved face (`Factors::flush`), left for the exact referee
+    /// to decide at the root of the chain, as a skin is (#348). `false` for
+    /// every other node.
+    pub pending_flush: bool,
 }
 
 /// A boolean's result in the frame its operands share, before the frame's
@@ -92,6 +97,7 @@ impl Built {
             deviation: crate::deviation::Deviation::default(),
             local: None,
             pending_skin: None,
+            pending_flush: false,
         }
     }
 

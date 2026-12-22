@@ -259,7 +259,7 @@ fn a_tube_certified_by_branch_and_bound_is_one_sided() {
 }
 
 #[test]
-fn a_boolean_is_two_sided_only_where_its_exact_result_is_planar() {
+fn a_boolean_is_two_sided_where_its_exact_result_has_closed_form_feet() {
     let wall_less = |tool: Profile| {
         compile(move |g| {
             let wall = extrusion(g, rectangle(4.0, 0.3), 3.0);
@@ -278,10 +278,11 @@ fn a_boolean_is_two_sided_only_where_its_exact_result_is_planar() {
     let (_, planar) = wall_less(rectangle(1.0, 1.2));
     assert!(planar.bound.is_some(), "{planar:?}");
     assert_eq!(planar.two_sided, planar.bound, "{planar:?}");
-    // The curved result's other direction is not measured (#348).
+    // A round window is a cylinder (#348).
     let (_, curved) = wall_less(circle(0.4));
-    assert!(curved.bound.is_some(), "{curved:?}");
-    assert_eq!(curved.two_sided, None, "{curved:?}");
+    assert!(curved.two_sided.is_some(), "{curved:?}");
+    assert_eq!(curved.two_sided, curved.bound, "{curved:?}");
+    assert!(curved.meets_requested(), "{curved:?}");
 }
 
 #[test]

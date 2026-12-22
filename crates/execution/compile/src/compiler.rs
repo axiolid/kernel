@@ -1136,7 +1136,77 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
     /// worse than the mesh path: where it refuses, a valid mesh result is
     /// returned as before, and a contact refusal keeps its message and names
     /// the referee's reason.
+    ///
+    /// Operands that lie flush along a curved face ([`Factors::flush`], #348)
+    /// are the referee's too, whatever the mesh cut would make of them: their
+    /// facets sample the shared surface at different angles, and the wedges
+    /// between are a skin of a chord's sag. A chain of clips waits for its
+    /// root, as for a skin within rounding, and the mesh result stands where
+    /// the referee refuses.
     fn build_boolean(
+        &self,
+        graph: &GeometryGraph,
+        (id, (left, right)): (NodeId, (NodeId, NodeId)),
+        (operator, factors): (axiolid_core::BooleanOperator, Factors),
+        options: &ExecutionOptions,
+        budget: Budget,
+        (cache, regions, root): (&Cache, &Regions<'_>, NodeId),
+    ) -> GeomResult<(Built, Decided)> {
+        let operand = |id: NodeId, factor: Scalar| {
+            (!regions.has(id))
+                .then(|| self.cached(cache, id, budget.shrunk(factor)).ok())
+                .flatten()
+        };
+        let operands = (operand(left, factors.left), operand(right, factors.right));
+        let flush = factors.flush
+            || [operands.0, operands.1]
+                .into_iter()
+                .flatten()
+                .any(|built| built.pending_flush);
+        let refereed = || {
+            let (subject, tool) = match operands {
+                (Some(subject), tool) => (subject, tool),
+                (None, Some(subject)) => (subject, None),
+                (None, None) => return None,
+            };
+            let reach = crate::snap::reach(
+                &subject.mesh,
+                tool.map_or(&subject.mesh, |tool| &tool.mesh),
+                options.tolerance(),
+                budget.placed,
+            );
+            let operands = (subject, tool);
+            crate::referee::boolean(graph, id, operator, options, operands, None, Some(reach)).ok()
+        };
+        let continues = flush && clip_chain_continues(graph, regions, id, root);
+        if flush && !continues {
+            if let Some(built) = refereed() {
+                return Ok((built, Decided::Referee));
+            }
+        }
+        let cut = self.cut_boolean(
+            graph,
+            (id, (left, right)),
+            (operator, factors),
+            options,
+            budget,
+            (cache, regions, root),
+        );
+        match cut {
+            Ok((mut built, decided)) => {
+                built.pending_flush = continues && matches!(decided, Decided::Mesh);
+                Ok((built, decided))
+            }
+            Err(error) if continues => refereed()
+                .map(|built| (built, Decided::Referee))
+                .ok_or(error),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// [`Self::build_boolean`] by the mesh cut, the referee deciding what the
+    /// cut cannot settle.
+    fn cut_boolean(
         &self,
         graph: &GeometryGraph,
         (id, (left, right)): (NodeId, (NodeId, NodeId)),

@@ -9,6 +9,23 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- A boolean whose exact result has cylinders, cones, spheres or tori among its
+  faces is bounded from the mesh to the exact result as well
+  (`MESH_TO_EXACT`), and `DeviationReport::two_sided` is certified there (#348).
+  `bound` covers this direction, so a mesh with material left in a curved cut,
+  a round window not cut, now fails `meets_requested()`. A result with an
+  elliptical or B-spline face keeps the one-sided bound (#514).
+
+### Fixed
+
+- A boolean whose operands lie flush along a curved face is decided by the exact
+  compiler. The mesh cut left a skin thinner than the chord budget over a
+  niche whose front lies on a round wall's face, and gaps round a plug that
+  fills its round hole, because the two operands facet the shared surface at
+  different angles (#348).
+
 ## [0.3.52] - 2026-12-22
 
 ### Fixed

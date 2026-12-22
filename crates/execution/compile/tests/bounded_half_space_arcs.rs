@@ -39,7 +39,7 @@ use axiolid_measure::{exact_properties, FaceDomain};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::deviation::{
-    BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, TOLERANCE_READINGS,
+    BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, MESH_TO_EXACT, TOLERANCE_READINGS,
 };
 use axiolid_mesh_compile::{
     DeviationBound, DeviationPath, ReferenceExactCompiler, ReferenceMeshCompiler,
@@ -440,6 +440,7 @@ fn the_mesh_deviation_is_certified_and_holds_under_dense_sampling() {
                             COINCIDENT_OPERANDS,
                             TOLERANCE_READINGS,
                             BOOLEAN_ROUNDING_FLOOR,
+                            MESH_TO_EXACT,
                         ]
                         .contains(&c.detail)
                     })

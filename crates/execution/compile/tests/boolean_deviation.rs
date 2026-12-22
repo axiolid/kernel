@@ -393,15 +393,22 @@ fn assert_measured(
     let exact = ReferenceExactCompiler::new()
         .compile_exact(&graph, root, options)
         .expect("the exact result");
-    // Only an all-planar result is measured both ways (#329).
-    let planar = exact.topology().faces().iter().all(|face| {
+    // Only a result whose faces are planes, cylinders, cones, spheres and tori
+    // is measured both ways (#329, #348).
+    let footed = exact.topology().faces().iter().all(|face| {
+        use axiolid_surface::Surface as S;
         face.surface
             .and_then(|id| exact.surfaces().get(id.index()))
-            .is_some_and(|surface| matches!(surface, axiolid_surface::Surface::Plane(_)))
+            .is_some_and(|surface| {
+                matches!(
+                    surface,
+                    S::Plane(_) | S::Cylinder(_) | S::Cone(_) | S::Sphere(_) | S::Torus(_)
+                )
+            })
     });
-    assert_eq!(reverse.is_some(), planar, "{name}: {report:?}");
+    assert_eq!(reverse.is_some(), footed, "{name}: {report:?}");
     // Hence two-sided exactly there (#492).
-    let two_sided = if planar { report.bound } else { None };
+    let two_sided = if footed { report.bound } else { None };
     assert_eq!(report.two_sided, two_sided, "{name}: {report:?}");
     let samples = exact_samples(&exact, 400);
     let grid = TriangleGrid::new(&mesh, 2.0 * bound);

@@ -16,10 +16,11 @@
 //!
 //! # Scope: all-planar results
 //!
-//! Only an exact result whose faces are all planes is bounded
+//! Only an exact result whose faces are all planes is bounded here
 //! ([`super::of_boolean`]): a plane's witness is exact up to rounding and
-//! the affine search runs to the measured distance. A curved result keeps
-//! the one-sided bound (#348).
+//! the affine search runs to the measured distance. A witness on a curved
+//! face has a sag of its own, so a result with one is bounded by the
+//! mesh's feet on the exact surfaces instead ([`super::foot`], #348).
 //!
 //! # The witness
 //!
@@ -710,11 +711,52 @@ mod tests {
     }
 
     #[test]
-    fn a_curved_result_adds_no_mesh_to_exact_contribution() {
+    fn a_curved_result_shows_its_uncut_window_and_bounds_its_cut_one() {
         let (graph, cut, wall, options) = windowed_wall(true);
+        // Uncut, the window's middle is a radius from the result.
         let deviation = of_boolean(&graph, cut, &options, &mesh_of(&graph, wall, &options));
-        assert_eq!(reverse(&deviation), None, "{deviation:?}");
-        assert!(deviation.bound().is_some(), "{deviation:?}");
+        let uncut = reverse(&deviation).expect("the other direction");
+        assert!((0.4..=0.44).contains(&uncut), "{deviation:?}");
+        // Cut, the mesh is off by its chords' sagitta, 0.99485e-3: the bound
+        // covers it within the budget.
+        let deviation = of_boolean(&graph, cut, &options, &mesh_of(&graph, cut, &options));
+        let sagitta = 0.4 * (1.0 - (core::f64::consts::PI / 45.0).cos());
+        let matching = reverse(&deviation).expect("the other direction");
+        assert!(
+            (sagitta * (1.0 - 1e-4)..=1e-3).contains(&matching),
+            "{sagitta:e} {deviation:?}"
+        );
+        assert_eq!(deviation.report(1e-3).two_sided, deviation.bound());
+    }
+
+    /// A round window in a wall far from the origin is bounded as near it, by
+    /// what its coordinates round to.
+    #[test]
+    fn a_far_placed_curved_result_is_bounded_within_the_budget() {
+        let place = Transform3::from_translation(Vec3::new(3910692.85, -2737484.99, 5.50))
+            * Transform3::from_rotation_z(-1.0);
+        let options = options();
+        let mut g = GeometryGraphBuilder::new();
+        let profile = rectangle(&mut g, 6.0, 0.3);
+        let wall = extrusion(&mut g, profile, 3.0);
+        let profile = g
+            .push(GeometryNode::Profile(Profile::Circle(CircleProfile {
+                radius: 0.4,
+                thickness: None,
+            })))
+            .unwrap();
+        let window = extrusion(&mut g, profile, 1.0);
+        let at = Transform3::from_translation(Vec3::new(0.8, 0.5, 1.5))
+            * Transform3::from_rotation_x(core::f64::consts::FRAC_PI_2);
+        let [wall, window] = [(wall, place), (window, place * at)].map(|(source, transform)| {
+            g.push(GeometryNode::Instance(Instance { source, transform }))
+                .unwrap()
+        });
+        let cut = boolean(&mut g, wall, window, BooleanOperator::Difference);
+        let graph = g.finish(vec![cut]).unwrap();
+        let deviation = of_boolean(&graph, cut, &options, &mesh_of(&graph, cut, &options));
+        let far = reverse(&deviation).expect("the other direction");
+        assert!((9.9e-4..=1e-3).contains(&far), "{deviation:?}");
     }
 
     /// The wall of the far-placement regression: `5.524 x 0.2037 x 3.055`

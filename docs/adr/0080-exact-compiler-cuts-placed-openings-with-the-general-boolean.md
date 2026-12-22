@@ -1156,7 +1156,7 @@ curved boolean's missing direction is silent.
 - **One-sided, so `None`:** the branch and bound over an exact
   parameterisation (a tube along an ellipse, a B-spline, an elevated or
   banked curve; a corner mitred beside an arc) and a boolean with a curved
-  exact result (#348).
+  exact result (#348, since given by the next amendment).
 - **Rejected.** A flag on the report alone: contributions are merged by path
   and detail, so a curved boolean beside a planar one would have to be found
   by walking the graph, as a consumer did. Sampling the missing
@@ -1166,3 +1166,46 @@ curved boolean's missing direction is silent.
   `tests/boolean_deviation.rs` and `tests/edge_inversion.rs` pin the
   booleans and the edges; the mutants are in
   `scripts/probe_deviation_report_mutants.py`.
+
+## Amendment 2026-12-22: the mesh against a curved exact result (#348)
+
+Since #329 a planar result was measured from the mesh too, against a witness
+mesh laid on the exact faces. On a curved face a witness has a sag of its own,
+and the mesh's own sag already fills the budget (0.99485e-3 of 1e-3 for a round
+window of radius 0.4), so a search over witnesses had no room to end in.
+
+- **Decision.** A piece of a mesh triangle is bounded by its orthogonal foot on
+  the exact surface, in closed form for planes, cylinders, cones, spheres and
+  tori. In the half-plane through the axis these are a line or a circle, and
+  every point of a triangle maps into the hull of six points there, so the
+  largest distance is read off without sampling: exactly for a cylinder, to
+  second order in the piece's size for the others. A foot past a trim adds its
+  overhang squared, not summed, since the offset at the foot is normal to the
+  surface. The part of the domain beside the feet is a box cut by the half-planes
+  of the trims in it, and one even-odd test says whether it is inside.
+- **What falls back.** A piece that spans a reentrant trim, an apex or a pole is
+  bounded by one exact point of the face, to first order, and halved.
+- **Rejected.** Meshing curved operands with a margin when a report is asked for
+  (the mesh would depend on it), and reporting bounds above the budget when a
+  witness search is capped (a correct mesh would fail `meets_requested`).
+- **Results.** Every curved fixture of `tests/boolean_deviation.rs` but one now
+  reports both directions within its budget: walls with round windows, beams
+  with round holes, balls, cones, bent tubes, domed columns. The search takes
+  between 20 ms and 0.8 s there. An uncut round window reports its radius. `bound` now covers
+  this direction too, so a mesh with material left in a curved cut fails
+  `meets_requested`, as a planar one did.
+- **What it found.** A niche cut flush with a round wall's inner face kept a
+  skin over half of its opening: the two faces are faceted at their own
+  angles, and the wedges between their chords, thinner than the budget, stay
+  joined to the body, so neither the one-sided bound nor the count of shells
+  saw them. Operands with curved faces on one surface over a shared part, on
+  the sides the operator cuts between, are now the exact referee's
+  (`section_angle::flush`): a niche on its wall's face, a plug in its hole. A
+  chain of clips waits for its root. The surfaces must agree to the rounding
+  of their coordinates, so an authored thin skin stays (ADR 0096, D7), and
+  the mesh cut stands where the referee refuses.
+- **Not given.** A result with an elliptical cylinder (a round opening extruded
+  obliquely) or a B-spline face keeps the one-sided bound (#514).
+- **Tests and probe.** `deviation/boolean/foot.rs` holds each family's bounds to
+  a brute-force distance near trims, seams, poles and an apex;
+  `scripts/probe_foot_mutants.py` holds the mutants.

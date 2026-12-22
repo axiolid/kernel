@@ -42,6 +42,9 @@
 //!   meshed at by that much *at the most*: a leaf under several booleans
 //!   (a wall less a row of openings) gets the least of their factors, not
 //!   their product (`Budget::shrunk` in the compiler).
+//! - **Flush curved faces.** The same faces say where the operands lie flush
+//!   along a curved surface ([`flush`], #348), which no chord makes right: the
+//!   compiler hands such a boolean to the exact referee.
 //! - **Every compile.** The factors depend on the graph alone, never on
 //!   whether a deviation report is requested, so the mesh does not.
 //!
@@ -61,7 +64,7 @@ use std::f64::consts::TAU;
 
 use axiolid_brep::ExactBRep;
 use axiolid_contracts::ExecutionOptions;
-use axiolid_core::{Frame3, Point2, Point3, Scalar, Transform3, Vec3};
+use axiolid_core::{BooleanOperator, Frame3, Point2, Point3, Scalar, Transform3, Vec2, Vec3};
 use axiolid_curve::Curve2;
 use axiolid_exact_compile_contract::ExactCompiler;
 use axiolid_model::{GeometryGraph, GeometryNode, NodeId, SolidOperation};
@@ -69,6 +72,7 @@ use axiolid_primitive::Primitive;
 use axiolid_profile::Profile;
 use axiolid_reference::bound::SurfaceBoundOracle;
 use axiolid_surface::Surface;
+use axiolid_topology::Orientation;
 
 use crate::ReferenceExactCompiler;
 
@@ -98,12 +102,16 @@ const PARALLEL: Scalar = 1e-12;
 pub(crate) struct Factors {
     pub(crate) left: Scalar,
     pub(crate) right: Scalar,
+    /// The operands lie flush along a curved face where the boolean leaves
+    /// nothing between them ([`flush`]).
+    pub(crate) flush: bool,
 }
 
 impl Factors {
     pub(crate) const ONE: Self = Self {
         left: 1.0,
         right: 1.0,
+        flush: false,
     };
 }
 
@@ -121,8 +129,11 @@ pub(crate) fn operand_factors(
     options: &ExecutionOptions,
     leaves: &mut LeafCache,
 ) -> Factors {
-    let Some(GeometryNode::SolidOperation(SolidOperation::Boolean { left, right, .. })) =
-        graph.get(id)
+    let Some(GeometryNode::SolidOperation(SolidOperation::Boolean {
+        left,
+        right,
+        operator,
+    })) = graph.get(id)
     else {
         return Factors::ONE;
     };
@@ -135,7 +146,148 @@ pub(crate) fn operand_factors(
     Factors {
         left: factor(&left, &right, reach),
         right: factor(&right, &left, reach),
+        flush: flush(&left, &right, *operator),
     }
+}
+
+/// Whether two curved faces of the operands lie on one surface, to the
+/// rounding of its coordinates, over a part they share, on the sides that make
+/// the boolean cut along it: the same side for a difference (a niche whose
+/// back or front lies on a round wall's), opposite sides for a union (a plug
+/// that fills its hole) and an intersection.
+///
+/// The mesh cut has no word for that. Each operand's facets sample the surface
+/// at their own angles, so between their chords thin wedges remain: a skin of
+/// a chord's sag over half of the opening, joined to the body and so no shell
+/// of its own. The exact compiler reads the two faces as one.
+fn flush(left: &[Face], right: &[Face], operator: BooleanOperator) -> bool {
+    let same_side = match operator {
+        BooleanOperator::Difference => true,
+        BooleanOperator::Union | BooleanOperator::Intersection => false,
+        _ => return false,
+    };
+    left.iter().any(|a| {
+        right.iter().any(|b| {
+            (a.outward == b.outward) == same_side
+                && a.meets(b, 0.0)
+                && match (&a.shape, &b.shape) {
+                    (
+                        Shape::Curved { surface, lo, hi },
+                        Shape::Curved {
+                            surface: other,
+                            lo: other_lo,
+                            hi: other_hi,
+                        },
+                    ) => {
+                        one_surface(surface, other)
+                            && (share(surface, (*lo, *hi), other, (*other_lo, *other_hi))
+                                || share(other, (*other_lo, *other_hi), surface, (*lo, *hi)))
+                    }
+                    _ => false,
+                }
+        })
+    })
+}
+
+/// Whether two surfaces of one family are the same set of points, to the
+/// rounding of their coordinates.
+fn one_surface(a: &Surface, b: &Surface) -> bool {
+    let frames = |a: &Frame3, b: &Frame3, size: Scalar| {
+        let scale = a
+            .origin
+            .abs()
+            .max_element()
+            .max(b.origin.abs().max_element())
+            + size;
+        (64.0 * Scalar::EPSILON * scale, b.origin - a.origin)
+    };
+    let near = |x: Scalar, y: Scalar, reach: Scalar| (x - y).abs() <= reach;
+    // Axes closer than this in angle move a face of this size by rounding.
+    let parallel = |a: &Frame3, b: &Frame3| a.z.cross(b.z).length() <= 64.0 * Scalar::EPSILON;
+    match (a, b) {
+        (Surface::Cylinder(a), Surface::Cylinder(b)) => {
+            let (reach, off) = frames(&a.frame, &b.frame, a.radius);
+            parallel(&a.frame, &b.frame)
+                && near(a.radius, b.radius, reach)
+                && off.cross(a.frame.z).length() <= reach
+        }
+        (Surface::Cone(a), Surface::Cone(b)) => {
+            let (reach, off) = frames(&a.frame, &b.frame, a.radius.abs());
+            let along = off.dot(a.frame.z);
+            let turned = a.frame.z.dot(b.frame.z).signum();
+            parallel(&a.frame, &b.frame)
+                && near(a.semi_angle, turned * b.semi_angle, 64.0 * Scalar::EPSILON)
+                && near(a.radius + along * a.semi_angle.tan(), b.radius, 4.0 * reach)
+                && off.cross(a.frame.z).length() <= reach
+        }
+        (Surface::Sphere(a), Surface::Sphere(b)) => {
+            let (reach, off) = frames(&a.frame, &b.frame, a.radius);
+            near(a.radius, b.radius, reach) && off.length() <= reach
+        }
+        (Surface::Torus(a), Surface::Torus(b)) => {
+            let (reach, off) = frames(&a.frame, &b.frame, a.major_radius + a.minor_radius);
+            parallel(&a.frame, &b.frame)
+                && near(a.major_radius, b.major_radius, reach)
+                && near(a.minor_radius, b.minor_radius, reach)
+                && off.length() <= reach
+        }
+        _ => false,
+    }
+}
+
+/// Points along each parameter that tell whether two boxes on one surface
+/// share a part.
+const SHARED: usize = 8;
+
+/// Whether a point strictly inside `other`'s box lies strictly inside
+/// `surface`'s box: the middles of an even grid are tried, so a part narrower
+/// than an eighth of both is not seen.
+fn share(
+    surface: &Surface,
+    (lo, hi): (Point2, Point2),
+    other: &Surface,
+    (other_lo, other_hi): (Point2, Point2),
+) -> bool {
+    let size = hi - lo;
+    (0..SHARED * SHARED).any(|k| {
+        let at = Vec2::new((k % SHARED) as Scalar + 0.5, (k / SHARED) as Scalar + 0.5)
+            / SHARED as Scalar;
+        let p = other_lo + (other_hi - other_lo) * at;
+        axiolid_reference::surface::evaluate(other, p.x, p.y)
+            .ok()
+            .and_then(|q| parameters(surface, q))
+            .is_some_and(|(p, turns)| {
+                let inside = |p: Scalar, lo: Scalar, size: Scalar, turns: bool| {
+                    let along = if turns {
+                        (p - lo).rem_euclid(TAU)
+                    } else {
+                        p - lo
+                    };
+                    along > 1e-9 * size && along < size * (1.0 - 1e-9)
+                };
+                inside(p.x, lo.x, size.x, true) && inside(p.y, lo.y, size.y, turns)
+            })
+    })
+}
+
+/// The parameters of `q` on a surface it lies on, and whether `v` is an angle
+/// that wraps.
+fn parameters(surface: &Surface, q: Point3) -> Option<(Point2, bool)> {
+    let frame = match surface {
+        Surface::Cylinder(c) => &c.frame,
+        Surface::Cone(c) => &c.frame,
+        Surface::Sphere(s) => &s.frame,
+        Surface::Torus(t) => &t.frame,
+        _ => return None,
+    };
+    let d = q - frame.origin;
+    let (x, y, z) = (d.dot(frame.x), d.dot(frame.y), d.dot(frame.z));
+    let u = y.atan2(x);
+    Some(match surface {
+        Surface::Sphere(_) => (Point2::new(u, z.atan2(x.hypot(y))), false),
+        Surface::Torus(t) => (Point2::new(u, z.atan2(x.hypot(y) - t.major_radius)), true),
+        _ => (Point2::new(u, z), false),
+    })
 }
 
 /// The factor of the operand whose faces are `curved`, against the planes
@@ -187,6 +339,8 @@ struct Face {
     shape: Shape,
     /// Where the face lies, `None` where unbounded or not bounded.
     ball: Option<Ball>,
+    /// Whether the body lies behind the surface's own normal.
+    outward: bool,
 }
 
 enum Shape {
@@ -300,6 +454,7 @@ fn half_space_plane(
     (normal != Vec3::ZERO && point.is_finite()).then_some(Face {
         shape: Shape::Plane { point, normal },
         ball: None,
+        outward: true,
     })
 }
 
@@ -345,11 +500,25 @@ fn leaf_faces(
 
 /// The planes and the curved faces `plane_section_sine` has a form for.
 fn brep_faces(exact: &ExactBRep, out: &mut Vec<Face>) {
-    for face in exact.topology().faces() {
+    let topology = exact.topology();
+    let mut turned = vec![false; topology.faces().len()];
+    for shell in topology.shells() {
+        for &(face, orientation) in &shell.faces {
+            if let Some(slot) = turned.get_mut(face.index()) {
+                *slot = orientation == Orientation::Reversed;
+            }
+        }
+    }
+    for (face, turned) in topology.faces().iter().zip(turned) {
         let Some(surface) = face.surface.and_then(|id| exact.surfaces().get(id.index())) else {
             continue;
         };
         let bounds = parameter_box(exact, face);
+        // A loop that runs clockwise in the parameters turns the face round, as
+        // the audit and the tessellator read it (#503).
+        let clockwise = bounds.is_some_and(|bounds| bounds.2);
+        let outward = (face.orientation == Orientation::Forward) != (turned != clockwise);
+        let bounds = bounds.map(|(lo, hi, _)| (lo, hi));
         let shape = match surface {
             Surface::Plane(plane) => {
                 let normal = plane.frame.z.normalize_or_zero();
@@ -374,20 +543,27 @@ fn brep_faces(exact: &ExactBRep, out: &mut Vec<Face>) {
             _ => continue,
         };
         let ball = bounds.and_then(|(lo, hi)| ball(surface, lo, hi));
-        out.push(Face { shape, ball });
+        out.push(Face {
+            shape,
+            ball,
+            outward,
+        });
     }
 }
 
-/// The hull of the face's pcurves' ends, middles and quarter points.
+/// The hull of the face's pcurves' ends, middles and quarter points, and
+/// whether its outer loop runs clockwise through them.
 fn parameter_box(
     exact: &ExactBRep,
     face: &axiolid_topology::Face<axiolid_brep::SurfaceId>,
-) -> Option<(Point2, Point2)> {
+) -> Option<(Point2, Point2, bool)> {
     let topology = exact.topology();
+    let mut twice = 0.0;
     let mut lo = Point2::splat(Scalar::INFINITY);
     let mut hi = Point2::splat(Scalar::NEG_INFINITY);
     for bound in &face.bounds {
         let wire = topology.loops().get(bound.loop_id.index())?;
+        let mut ring: Vec<Point2> = Vec::new();
         for (k, edge_use) in wire.edges.iter().enumerate() {
             let curve = edge_use
                 .pcurve
@@ -398,10 +574,16 @@ fn parameter_box(
                 let p = axiolid_reference::evaluate2(curve, t).ok()?;
                 lo = lo.min(p);
                 hi = hi.max(p);
+                ring.push(p);
             }
         }
+        if bound.outer {
+            twice += (0..ring.len())
+                .map(|k| ring[k].perp_dot(ring[(k + 1) % ring.len()]))
+                .sum::<Scalar>();
+        }
     }
-    (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
+    (lo.is_finite() && hi.is_finite()).then_some((lo, hi, twice < 0.0))
 }
 
 /// A ball around the surface over the box: its middle, and the first and
@@ -868,6 +1050,129 @@ mod tests {
         frame(Point3::ZERO, Vec3::X, Vec3::Y, Vec3::Z)
     }
 
+    /// One surface written with another frame is the same points; moved by a
+    /// thousandth of a millimetre, turned or resized it is not (#348).
+    #[test]
+    fn one_surface_reads_each_family_through_its_frames() {
+        let turned = |origin: Point3, flip: bool| {
+            let (s, c) = 0.7_f64.sin_cos();
+            let x = Vec3::new(c, s, 0.0);
+            let z = if flip { Vec3::NEG_Z } else { Vec3::Z };
+            frame(origin, x, z.cross(x), z)
+        };
+        let up = Point3::new(0.0, 0.0, 2.0);
+        let cylinder = |frame, radius| Surface::Cylinder(Cylinder { frame, radius });
+        let cone = |frame, radius, semi_angle: Scalar| {
+            Surface::Cone(Cone {
+                frame,
+                radius,
+                semi_angle,
+            })
+        };
+        let sphere = |frame, radius| Surface::Sphere(Sphere { frame, radius });
+        let torus = |frame, major_radius, minor_radius| {
+            Surface::Torus(Torus {
+                frame,
+                major_radius,
+                minor_radius,
+            })
+        };
+        let rise = 2.0 * 0.25_f64.tan();
+        let off = Point3::new(1e-6, 0.0, 0.0);
+        let same = [
+            (cylinder(upright(), 0.4), cylinder(turned(up, true), 0.4)),
+            (
+                cone(upright(), 0.4, 0.25),
+                cone(turned(up, false), 0.4 + rise, 0.25),
+            ),
+            (
+                cone(upright(), 0.4, 0.25),
+                cone(turned(up, true), 0.4 + rise, -0.25),
+            ),
+            (
+                sphere(upright(), 0.4),
+                sphere(turned(Point3::ZERO, true), 0.4),
+            ),
+            (
+                torus(upright(), 1.0, 0.1),
+                torus(turned(Point3::ZERO, true), 1.0, 0.1),
+            ),
+        ];
+        for (a, b) in &same {
+            assert!(one_surface(a, b) && one_surface(b, a), "{a:?} {b:?}");
+        }
+        let apart = [
+            (cylinder(upright(), 0.4), cylinder(upright(), 0.4 + 1e-6)),
+            (cylinder(upright(), 0.4), cylinder(turned(off, false), 0.4)),
+            (
+                cylinder(upright(), 0.4),
+                cylinder(frame(Point3::ZERO, Vec3::Y, Vec3::Z, Vec3::X), 0.4),
+            ),
+            (
+                cone(upright(), 0.4, 0.25),
+                cone(turned(up, false), 0.4, 0.25),
+            ),
+            (
+                cone(upright(), 0.4, 0.25),
+                cone(turned(Point3::ZERO, true), 0.4, 0.25),
+            ),
+            (
+                cone(upright(), 0.4, 0.25),
+                cone(turned(off, false), 0.4, 0.25),
+            ),
+            (sphere(upright(), 0.4), sphere(turned(off, false), 0.4)),
+            (sphere(upright(), 0.4), sphere(upright(), 0.4 + 1e-6)),
+            (
+                torus(upright(), 1.0, 0.1),
+                torus(upright(), 1.0, 0.1 + 1e-6),
+            ),
+            (
+                torus(upright(), 1.0, 0.1),
+                torus(upright(), 1.0 + 1e-6, 0.1),
+            ),
+            (
+                torus(upright(), 1.0, 0.1),
+                torus(turned(up, false), 1.0, 0.1),
+            ),
+            (sphere(upright(), 0.4), cylinder(upright(), 0.4)),
+        ];
+        for (a, b) in &apart {
+            assert!(!one_surface(a, b) && !one_surface(b, a), "{a:?} {b:?}");
+        }
+    }
+
+    /// Flush needs a part in common and the sides the operator cuts between.
+    #[test]
+    fn flush_faces_share_a_part_on_the_sides_the_operator_cuts() {
+        let wall = |from: Scalar, to: Scalar, outward: bool| Face {
+            shape: Shape::Curved {
+                surface: Surface::Cylinder(Cylinder {
+                    frame: upright(),
+                    radius: 4.8,
+                }),
+                lo: Point2::new(from, 0.0),
+                hi: Point2::new(to, 3.0),
+            },
+            ball: None,
+            outward,
+        };
+        use BooleanOperator::{Difference, Intersection, SymmetricDifference, Union};
+        let (long, niche, beside) = (
+            wall(0.0, 1.5, false),
+            wall(0.6, 0.8, false),
+            wall(1.5, 2.0, false),
+        );
+        let (long, turned) = ([long], [wall(0.6, 0.8, true)]);
+        let (niche, beside) = ([niche], [beside]);
+        assert!(flush(&long, &niche, Difference) && flush(&niche, &long, Difference));
+        assert!(!flush(&long, &turned, Difference));
+        assert!(flush(&long, &turned, Union) && flush(&long, &turned, Intersection));
+        assert!(!flush(&long, &niche, Union) && !flush(&long, &niche, Intersection));
+        assert!(!flush(&long, &niche, SymmetricDifference));
+        // Ending where the other begins, they share a line and nothing more.
+        assert!(!flush(&long, &beside, Difference));
+    }
+
     /// The torus of the issue's bent tube: `R = 1`, `r = 0.1`, about an
     /// axis through `(-1, 0, 0)` along `-y`, over a quarter turn.
     fn bent_tube() -> Surface {
@@ -1280,6 +1585,7 @@ mod tests {
         Face {
             shape: Shape::Curved { surface, lo, hi },
             ball: None,
+            outward: true,
         }
     }
 
@@ -1287,6 +1593,7 @@ mod tests {
         Face {
             shape: Shape::Plane { point, normal },
             ball: None,
+            outward: true,
         }
     }
 
@@ -1654,7 +1961,8 @@ mod tests {
             factors(&graph, root),
             Factors {
                 left: 1.0,
-                right: 0.45703125
+                right: 0.45703125,
+                ..Factors::ONE
             }
         );
     }
@@ -1666,7 +1974,8 @@ mod tests {
             factors(&graph, root),
             Factors {
                 left: 1.0,
-                right: 0.45703125
+                right: 0.45703125,
+                ..Factors::ONE
             }
         );
     }
@@ -1712,7 +2021,8 @@ mod tests {
             factors(&graph, root),
             Factors {
                 left: 1.0,
-                right: FLOOR
+                right: FLOOR,
+                ..Factors::ONE
             }
         );
     }
@@ -1926,7 +2236,8 @@ mod tests {
             factors(&graph, root),
             Factors {
                 left: 0.5,
-                right: 1.0
+                right: 1.0,
+                ..Factors::ONE
             }
         );
         // An intersection commutes: the region on the left reads the same.
@@ -1942,7 +2253,8 @@ mod tests {
             factors(&graph, root),
             Factors {
                 left: 1.0,
-                right: 0.5
+                right: 0.5,
+                ..Factors::ONE
             }
         );
     }

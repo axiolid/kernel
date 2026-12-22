@@ -64,15 +64,15 @@
 //!   may exceed `bound` there;
 //! - the moves and roundings named as contributions of their own (placement,
 //!   station frame, snap, readings, rounding floor);
-//! - a boolean measured against an all-planar exact result, by
-//!   [`MESH_TO_EXACT`], and one the exact compiler refereed, by its
-//!   tessellation.
+//! - a boolean measured against an exact result of planes, cylinders, cones,
+//!   spheres and tori, by [`MESH_TO_EXACT`] (#329, #348), and one the exact
+//!   compiler refereed, by its tessellation.
 //!
 //! One direction only, so `two_sided` is `None`: the branch and bound against
 //! an exact parameterisation covers the exact surface, never the mesh. That
 //! is a tube along an ellipse, a B-spline or an elevated or banked curve,
 //! a corner mitred beside an arc ([`MITRE_BESIDE_AN_ARC`]), and a boolean
-//! whose exact result has a curved face (#348).
+//! whose exact result has an elliptical or B-spline face (#514).
 //!
 //! # How each path is bounded
 //!
@@ -615,15 +615,16 @@ pub struct DeviationReport {
     /// An upper bound on the distance from every point of the exact
     /// surface to the mesh's triangles, in world units; `None` when any
     /// contribution is unbounded. It does not bound material the mesh has
-    /// beyond the exact surface, except for a measured all-planar
-    /// boolean's ([`MESH_TO_EXACT`]); [`Self::two_sided`] does.
+    /// beyond the exact surface, except for a measured boolean's
+    /// ([`MESH_TO_EXACT`]); [`Self::two_sided`] does.
     pub bound: Option<Scalar>,
     /// An upper bound on the Hausdorff distance between the exact shape and
     /// the mesh, in world units (#492): the largest over both directions of
     /// every contribution, never below [`Self::bound`]. `None` when any
     /// contribution is unbounded or certified in one direction only
-    /// ([`DeviationContribution::mesh_to_exact`]), as a boolean with a
-    /// curved exact result is (#348). A consumer that widens a measurement
+    /// ([`DeviationContribution::mesh_to_exact`]), as a boolean whose exact
+    /// result has an elliptical or B-spline face is (#514). A consumer that
+    /// widens a measurement
     /// of the mesh to enclose the exact shape's needs this one.
     pub two_sided: Option<Scalar>,
     /// Each path that contributed, with the worst bound it reached, in

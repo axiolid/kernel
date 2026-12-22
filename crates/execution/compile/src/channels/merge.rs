@@ -54,6 +54,7 @@ pub(crate) fn merge(members: &[&Built]) -> Built {
         deviation,
         local: None,
         pending_skin: None,
+        pending_flush: false,
     }
 }
 

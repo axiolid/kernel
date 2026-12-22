@@ -30,6 +30,7 @@ BUDGET = ["-p", "axiolid-mesh-compile", "--lib", "compiler::tests"]
 INTEGRATION = ["-p", "axiolid-mesh-compile", "--test", "boolean_deviation"]
 NESTED = ["-p", "axiolid-mesh-compile", "--test", "curved_wall_openings"]
 FAR = ["-p", "axiolid-mesh-compile", "--test", "far_placed_beam"]
+FLUSH = ["-p", "axiolid-mesh-compile", "--test", "curved_flush_niche"]
 TESTS = [UNIT, BUDGET, INTEGRATION, NESTED, FAR]
 
 MUTANTS = [
@@ -156,6 +157,28 @@ MUTANTS = [
     ("an arc read as straight", S,
      "                    .all(|s| matches!(s.curve, Curve2::Line(_) | Curve2::Polyline(_)))",
      "                    .all(|s| matches!(s.curve, Curve2::Line(_) | Curve2::Polyline(_) | Curve2::Circle(_)))"),
+    # Operands flush along a curved face are the referee's (#348).
+    ("flush faces cut by the mesh boolean", S,
+     "        flush: flush(&left, &right, *operator),",
+     "        flush: false && flush(&left, &right, *operator),", [FLUSH]),
+    ("a chain of flush cuts decided at each cut's mesh", C,
+     "            || [operands.0, operands.1]",
+     "            || false && [operands.0, operands.1]", [FLUSH]),
+    ("flush on either side", S,
+     "            (a.outward == b.outward) == same_side",
+     "            true", [UNIT]),
+    ("a loop's winding left out of the face's side", S,
+     "(face.orientation == Orientation::Forward) != (turned != clockwise);",
+     "(face.orientation == Orientation::Forward) != turned;", [FLUSH]),
+    ("faces that only meet at an edge read as flush", S,
+     "                    along > 1e-9 * size && along < size * (1.0 - 1e-9)",
+     "                    along > -size && along < 2.0 * size", [UNIT]),
+    ("a cone's radius compared at its own origin", S,
+     "near(a.radius + along * a.semi_angle.tan(), b.radius, 4.0 * reach)",
+     "near(a.radius, b.radius, 4.0 * reach)", [UNIT]),
+    ("a cylinder's axis compared by direction alone", S,
+     "                && near(a.radius, b.radius, reach)\n                && off.cross(a.frame.z).length() <= reach",
+     "                && near(a.radius, b.radius, reach)", [UNIT]),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1800, reject_uncompiled=True)

@@ -44,7 +44,7 @@ use axiolid_measure::exact_properties;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::{
-    deviation::{BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, TOLERANCE_READINGS},
+    deviation::{BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, MESH_TO_EXACT, TOLERANCE_READINGS},
     DeviationBound, DeviationPath, ReferenceExactCompiler, ReferenceMeshCompiler,
 };
 use axiolid_mesh_compile_contract::MeshCompiler;
@@ -544,6 +544,7 @@ fn an_oblique_prism_with_arcs_is_exact_and_the_mesh_is_certified_against_it() {
                         COINCIDENT_OPERANDS,
                         TOLERANCE_READINGS,
                         BOOLEAN_ROUNDING_FLOOR,
+                        MESH_TO_EXACT,
                     ]
                     .contains(&c.detail)
                 })

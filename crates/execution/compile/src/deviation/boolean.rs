@@ -185,8 +185,12 @@
 //! exact faces. It is a separate contribution so a reader can tell the two
 //! apart. It is widened like the first by the flattening, the readings and
 //! the rounding floor. Its search settles once within what the budget
-//! leaves after them and the witness's error. A curved result has no such
-//! direction yet (#348) and keeps the one-sided bound.
+//! leaves after them and the witness's error.
+//!
+//! A result with curved faces is bounded the same way by the mesh's feet on
+//! the exact surfaces (the `foot` module, #348), as long as every face is a
+//! plane, a cylinder, a cone, a sphere or a torus. One with an elliptical
+//! cylinder or a B-spline surface keeps the one-sided bound (#514).
 //!
 //! A skin authored within the tolerance, which the exact compiler read away
 //! (ADR 0096 D7), is material the mesh has and the exact result lacks: it
@@ -245,6 +249,7 @@ use super::{
 use crate::certify::{certify_affine, certify_within, Cell, Coverage, Patch};
 use crate::ReferenceExactCompiler;
 
+mod foot;
 mod reverse;
 
 /// The detail of a boolean measured against the exact compiler's result:
@@ -270,6 +275,9 @@ const NO_EXACT: &str = "no exact result";
 const MAX_SEGMENTS: usize = 1 << 16;
 /// Halvings of one pcurve span before its chord bound must fit.
 const MAX_DEPTH: u32 = 40;
+/// The part of the budget the trims of a curved result are flattened for in
+/// the search from the mesh to it (#348).
+const REVERSE_TRIM: Scalar = 1.0 / 16.0;
 /// Initial cells per face along one parameter direction.
 const MAX_GRID: usize = 32;
 
@@ -346,6 +354,12 @@ pub(crate) fn of_boolean(
                 reverse = Some(reverse::mesh_to_exact(
                     &faces, mesh, budget, flattened, added,
                 ));
+            } else {
+                // The overhang past a trim is read against its polygon, so a
+                // finer one than the forward search needs.
+                let fine = exact_faces(&exact, left * REVERSE_TRIM, reading);
+                reverse =
+                    foot::mesh_to_exact(fine.as_deref().unwrap_or(&faces), mesh, budget, added);
             }
             Ok(measured)
         })
@@ -358,7 +372,8 @@ pub(crate) fn of_boolean(
         Ok(distance) => DeviationBound::Certified(widened(distance, flattened)),
         Err(reason) => DeviationBound::Unbounded(reason),
     });
-    // A curved exact result is not measured the other way (#348).
+    // A result with a face that has no closed-form foot is not measured the
+    // other way (#514).
     let back = reverse.and_then(DeviationBound::value);
     let mut deviation = with_readings(detail, bound, back, &report);
     if let Some(bound) = reverse {

@@ -20,10 +20,27 @@ use axiolid_measure::exact_properties;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::deviation::COINCIDENT_OPERANDS;
 use axiolid_mesh_compile::{DeviationBound, ReferenceExactCompiler, ReferenceMeshCompiler};
+use axiolid_mesh_compile_contract::MeshCompiler;
 use axiolid_model::{
     GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
 };
 use axiolid_profile::{Contour, ContourProfile, Profile, ProfileSegment};
+
+/// The arc of `radius` about the origin from angle `from` to `to`.
+fn arc(radius: f64, from: f64, to: f64) -> ProfileSegment {
+    ProfileSegment {
+        curve: Curve2::Circle(Circle2 {
+            frame: Frame2 {
+                origin: Point2::new(0.0, 0.0),
+                x: Vec2::X,
+                y: Vec2::Y,
+            },
+            radius,
+        }),
+        domain: Interval::new(from, to),
+        same_sense: true,
+    }
+}
 
 /// An annular sector between radii `inner` and `outer` from angle `from`
 /// to `to`, anticlockwise: outer arc, line in, inner arc back, line out,
@@ -171,4 +188,106 @@ fn a_niche_well_inside_is_unchanged() {
     let (bound, moved) = certified(4.7);
     assert_eq!(moved, None);
     assert!((bound - 0.000_999_73).abs() <= 1e-8, "{bound}");
+}
+/// The mesh over the niche's opening, off its edges, in the wall's inner face.
+fn skin(niche_inner: f64) -> f64 {
+    let options = ExecutionOptions::new(Tolerance::MILLIMETRE);
+    let (graph, root) = wall_less_niche(niche_inner);
+    let mesh = ReferenceMeshCompiler::new(BoolmeshBoolean)
+        .compile_mesh(&graph, root, &options)
+        .expect("a mesh");
+    mesh.indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| mesh.positions[i as usize]))
+        .filter(|[a, b, c]| {
+            let middle = (*a + *b + *c) / 3.0;
+            let turn = middle.y.atan2(middle.x).to_degrees();
+            (40.01..49.99).contains(&turn)
+                && (1.001..1.999).contains(&middle.z)
+                && middle.x.hypot(middle.y) < 4.85
+        })
+        .map(|[a, b, c]| 0.5 * (b - a).cross(c - a).length())
+        .sum()
+}
+
+/// The two inner faces are faceted at their own angles, so between their
+/// chords the mesh cut left a skin over half of the opening; the report read
+/// from the mesh shows it (#348), and the exact compiler decides the cut.
+#[test]
+fn a_niche_flush_with_a_curved_face_leaves_no_skin_over_its_opening() {
+    for niche_inner in [4.8, 4.8_f64.next_down(), 4.7] {
+        assert_eq!(skin(niche_inner), 0.0, "niche from {niche_inner}");
+    }
+}
+
+/// Two flush niches, then one that is not: the chain's root decides them all.
+#[test]
+fn a_chain_of_flush_niches_is_open_everywhere() {
+    let options = ExecutionOptions::new(Tolerance::MILLIMETRE);
+    let mut builder = GeometryGraphBuilder::new();
+    let mut root = extruded(
+        &mut builder,
+        sector(5.0, 4.8, 0.0, std::f64::consts::FRAC_PI_2),
+        0.0,
+        3.0,
+    );
+    for (from, inner) in [(20.0_f64, 4.8), (45.0, 4.8), (70.0, 4.7)] {
+        let profile = sector(4.9, inner, from.to_radians(), (from + 10.0).to_radians());
+        let niche = extruded(&mut builder, profile, 1.0, 1.0);
+        root = builder
+            .push(GeometryNode::SolidOperation(SolidOperation::Boolean {
+                left: root,
+                right: niche,
+                operator: BooleanOperator::Difference,
+            }))
+            .unwrap();
+    }
+    let graph = builder.finish(vec![root]).unwrap();
+    let (_, report) = ReferenceMeshCompiler::new(BoolmeshBoolean)
+        .compile_mesh_with_deviation(&graph, root, &options)
+        .expect("a mesh");
+    assert!(report.meets_requested(), "{report:?}");
+    assert!(report.two_sided.is_some(), "{report:?}");
+}
+
+/// A round hole filled again by a plug of its own radius: the union of flush
+/// faces on opposite sides leaves no gap between their chords.
+#[test]
+fn a_plug_that_fills_its_round_hole_leaves_no_gap() {
+    let options = ExecutionOptions::new(Tolerance::MILLIMETRE);
+    let mut builder = GeometryGraphBuilder::new();
+    let turn = 2.0 * std::f64::consts::PI;
+    let ring = Profile::Contour(ContourProfile {
+        outer: Contour::new(vec![arc(1.0, 0.0, turn)]),
+        holes: vec![Contour::new(vec![arc(0.4, 0.3, 0.3 + turn)])],
+    });
+    let plug = Profile::Contour(ContourProfile {
+        outer: Contour::new(vec![arc(0.4, 1.1, 1.1 + turn)]),
+        holes: Vec::new(),
+    });
+    let ring = extruded(&mut builder, ring, 0.0, 0.5);
+    let plug = extruded(&mut builder, plug, 0.0, 0.5);
+    let root = builder
+        .push(GeometryNode::SolidOperation(SolidOperation::Boolean {
+            left: ring,
+            right: plug,
+            operator: BooleanOperator::Union,
+        }))
+        .unwrap();
+    let graph = builder.finish(vec![root]).unwrap();
+    let (outcome, report) = ReferenceMeshCompiler::new(BoolmeshBoolean)
+        .compile_mesh_with_deviation(&graph, root, &options)
+        .expect("a mesh");
+    assert!(report.meets_requested(), "{report:?}");
+    assert!(report.two_sided.is_some(), "{report:?}");
+    // Nothing of the hole's wall is left inside.
+    let inside = outcome
+        .mesh
+        .positions
+        .iter()
+        .filter(|p| p.x.hypot(p.y) < 0.41 && (0.01..0.49).contains(&p.z))
+        .count();
+    assert_eq!(inside, 0);
 }
