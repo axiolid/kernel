@@ -352,6 +352,19 @@ impl<'g> RelationSurface<'g> {
         }
     }
 
+    /// The parameters `u` and `v` across which the surface may not be `C^1`:
+    /// the breaks of the curves it is swept from or ruled between.
+    pub(crate) fn breaks(&self) -> [Vec<Scalar>; 2] {
+        match self {
+            Self::Revolution { curve, .. } => [Vec::new(), curve.breaks()],
+            Self::Extrusion { curve, .. } => [curve.breaks(), Vec::new()],
+            Self::Ruled { sides } => [
+                sides.iter().flat_map(Side::breaks_in_u).collect(),
+                Vec::new(),
+            ],
+        }
+    }
+
     /// The parameter periods.
     pub(crate) fn periods(&self) -> (Option<Scalar>, Option<Scalar>) {
         match self {

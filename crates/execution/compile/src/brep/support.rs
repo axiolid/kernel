@@ -124,6 +124,34 @@ impl<'a> Support<'a> {
         }
     }
 
+    /// The parameters `u` and `v` across which the support may not be `C^1`:
+    /// a B-spline's knots of full multiplicity, the breaks of a relation's
+    /// curves (#466). A triangle across one is bounded to first order only, so
+    /// the tessellator lays its samples and its cells along them.
+    pub(crate) fn breaks(self) -> [Vec<Scalar>; 2] {
+        match self {
+            Self::Surface(Surface::BSpline(b)) => {
+                let full = |knots: &[Scalar], multiplicities: &[u32], degree: u16| {
+                    let inner = knots.len().saturating_sub(2);
+                    knots
+                        .iter()
+                        .zip(multiplicities)
+                        .skip(1)
+                        .take(inner)
+                        .filter(|&(_, &m)| m >= u32::from(degree))
+                        .map(|(&knot, _)| knot)
+                        .collect()
+                };
+                [
+                    full(&b.u_knots, &b.u_multiplicities, b.u_degree),
+                    full(&b.v_knots, &b.v_multiplicities, b.v_degree),
+                ]
+            }
+            Self::Surface(_) => [Vec::new(), Vec::new()],
+            Self::Relation { surface, .. } => surface.breaks(),
+        }
+    }
+
     /// How far `point` lies from the support's poles: from the axis a
     /// rotational support turns about, or from a ruled surface's apex.
     /// `None` without a [`PoleKind`]. It changes no faster than the point
@@ -208,27 +236,52 @@ impl<'a> Support<'a> {
 
 /// The derivative bounds of a [`Support`] over parameter boxes.
 #[derive(Debug, Clone)]
-pub(crate) enum SupportOracle<'a> {
+pub(crate) struct SupportOracle<'a> {
+    kind: OracleKind<'a>,
+    /// [`Support::breaks`].
+    breaks: [Vec<Scalar>; 2],
+}
+
+#[derive(Debug, Clone)]
+enum OracleKind<'a> {
     /// An atomic surface's oracle.
     Surface(SurfaceBoundOracle<'a>),
     /// A surface relation's oracle.
     Relation(RelationOracle<'a>),
 }
 
+/// `value`, on the break it is a rounding away from. A box that reached past a
+/// break by a unit in the last place would be read as crossing it, and bounded
+/// to first order however small it is (#466).
+pub(super) fn on_break(breaks: &[Scalar], value: Scalar) -> Scalar {
+    breaks
+        .iter()
+        .copied()
+        .find(|b| (value - b).abs() <= 1e-12 * (1.0 + b.abs()))
+        .unwrap_or(value)
+}
+
 impl<'a> SupportOracle<'a> {
     /// The oracle of `support`, or `None` when it has no derivative bound.
     pub(crate) fn new(support: Support<'a>) -> Option<Self> {
-        match support {
-            Support::Surface(surface) => SurfaceBoundOracle::new(surface).map(Self::Surface),
-            Support::Relation { surface, .. } => Some(Self::Relation(RelationOracle::new(surface))),
-        }
+        let kind = match support {
+            Support::Surface(surface) => OracleKind::Surface(SurfaceBoundOracle::new(surface)?),
+            Support::Relation { surface, .. } => OracleKind::Relation(RelationOracle::new(surface)),
+        };
+        let breaks = support.breaks();
+        Some(Self { kind, breaks })
     }
 
     /// The bounds over the parameter box, or `None` when it has none.
     pub(crate) fn bounds(&self, u: (Scalar, Scalar), v: (Scalar, Scalar)) -> Option<SurfaceBounds> {
-        match self {
-            Self::Surface(oracle) => oracle.bounds(u, v),
-            Self::Relation(oracle) => oracle.bounds(u, v),
+        let snapped = |axis: usize, (lo, hi): (Scalar, Scalar)| {
+            let breaks = &self.breaks[axis];
+            (on_break(breaks, lo), on_break(breaks, hi))
+        };
+        let (u, v) = (snapped(0, u), snapped(1, v));
+        match &self.kind {
+            OracleKind::Surface(oracle) => oracle.bounds(u, v),
+            OracleKind::Relation(oracle) => oracle.bounds(u, v),
         }
     }
 }

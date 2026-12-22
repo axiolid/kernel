@@ -1279,7 +1279,7 @@ fn edge_sample_count(
             "curved-edge chord tolerance must be positive and finite".to_owned(),
         ));
     }
-    let domain = pcurve.span;
+    let cuts = trim_cuts(pcurve, surface);
     let at = |t: Scalar| -> GeomResult<Vec3> {
         let p = axiolid_reference::curve::evaluate2(pcurve.curve, t)?;
         surface.evaluate(p.x, p.y)
@@ -1289,16 +1289,14 @@ fn edge_sample_count(
     let mut n = 1usize;
     loop {
         let mut worst: Scalar = 0.0;
-        for i in 0..n {
-            let t0 = domain.start + (domain.end - domain.start) * (i as Scalar) / (n as Scalar);
-            let t1 =
-                domain.start + (domain.end - domain.start) * ((i + 1) as Scalar) / (n as Scalar);
+        for span in trim_times(pcurve, &cuts, n).windows(2) {
+            let (t0, t1) = (span[0], span[1]);
             let (a, b) = (at(t0)?, at(t1)?);
             let m = at(0.5 * (t0 + t1))?;
             worst = worst.max((m - 0.5 * (a + b)).length());
         }
         if worst <= tolerance {
-            return Ok(certified_edge_count(pcurve, surface, tolerance, n));
+            return Ok(certified_edge_count(pcurve, &cuts, surface, tolerance, n));
         }
         if n >= MAX_CURVED_EDGE_SEGMENTS {
             return Err(GeomError::BudgetExceeded {
@@ -1322,6 +1320,7 @@ fn edge_sample_count(
 /// triangles' bounds wide.
 fn certified_edge_count(
     pcurve: &Pcurve<'_>,
+    cuts: &[Scalar],
     surface: Support<'_>,
     tolerance: Scalar,
     n: usize,
@@ -1329,14 +1328,11 @@ fn certified_edge_count(
     let Some(oracle) = SupportOracle::new(surface) else {
         return n;
     };
-    let (curve, domain) = (pcurve.curve, pcurve.span);
+    let curve = pcurve.curve;
     let breaks = axiolid_reference::bound::continuity_breaks2(curve, 1);
     let fits = |count: usize| -> Option<bool> {
-        let at = |i: usize| {
-            domain.start + (domain.end - domain.start) * (i as Scalar) / (count as Scalar)
-        };
-        for i in 0..count {
-            if !span_fits(&oracle, (curve, &breaks), at(i), at(i + 1), tolerance)? {
+        for span in trim_times(pcurve, cuts, count).windows(2) {
+            if !span_fits(&oracle, (curve, &breaks), span[0], span[1], tolerance)? {
                 return Some(false);
             }
         }
@@ -1418,8 +1414,10 @@ fn span_fits(
     let a = axiolid_reference::curve::evaluate2(curve, t0).ok()?;
     let b = axiolid_reference::curve::evaluate2(curve, t1).ok()?;
     let d = chord_bound_across_breaks((curve, breaks), (t0, t1), (a, b))?;
-    let grow = Point2::splat(d);
-    let (lo, hi) = (a.min(b) - grow, a.max(b) + grow);
+    let (lo, hi) = (a.min(b), a.max(b));
+    // The lens lies in the box grown by it; the parameter segment between the
+    // ends in the box itself, which may end on a break the lens reaches over.
+    let around = oracle.bounds((lo.x - d, hi.x + d), (lo.y - d, hi.y + d))?;
     let bounds = oracle.bounds((lo.x, hi.x), (lo.y, hi.y))?;
     let span = b - a;
     let [x, y, z] = bounds.interpolation;
@@ -1430,33 +1428,128 @@ fn span_fits(
     } else {
         bounds.du * span.x.abs() + bounds.dv * span.y.abs()
     };
-    let lipschitz = (bounds.du * bounds.du + bounds.dv * bounds.dv).sqrt();
-    let lens = lipschitz * d;
+    let lens = (around.du * around.du + around.dv * around.dv).sqrt() * d;
     // A flat face's triangles need none of the budget.
     let flat = [x, y, z] == [0.0; 3];
     let misses = lens + along > tolerance || (!flat && lens > TRIM_SHARE * tolerance);
     Some(!misses)
 }
 
-/// Sample a trim as `n` segments, including both endpoints.
+/// Sample a trim as `n` uniform segments cut again at its [`trim_cuts`],
+/// including both endpoints: the curve's parameters and its points, a point at
+/// a cut across one of the surface's breaks exactly on it.
 ///
 /// The complete sequence is cached so a reversed edge use can reverse it
 /// without shifting the pcurve-to-vertex pairing. Callers omit the final
 /// point when appending the edge to a loop; the next edge contributes that
 /// junction.
-fn trim_samples(pcurve: &Pcurve<'_>, n: usize) -> GeomResult<Vec<axiolid_core::Point2>> {
-    uniform_times(pcurve, n)
-        .into_iter()
-        .map(|t| axiolid_reference::curve::evaluate2(pcurve.curve, t))
-        .collect()
+fn trim_samples(
+    pcurve: &Pcurve<'_>,
+    surface: Support<'_>,
+    n: usize,
+) -> GeomResult<(Vec<Scalar>, Vec<Point2>)> {
+    let ts = trim_times(pcurve, &trim_cuts(pcurve, surface), n);
+    let breaks = surface.breaks();
+    let points = ts
+        .iter()
+        .map(|&t| {
+            axiolid_reference::curve::evaluate2(pcurve.curve, t).map(|p| on_breaks(&breaks, p))
+        })
+        .collect::<GeomResult<_>>()?;
+    Ok((ts, points))
 }
 
-/// The `n + 1` uniform parameters of a trim's span, both ends included.
-fn uniform_times(pcurve: &Pcurve<'_>, n: usize) -> Vec<Scalar> {
-    let domain = pcurve.span;
-    (0..=n)
-        .map(|i| domain.start + (domain.end - domain.start) * (i as Scalar) / (n as Scalar))
-        .collect()
+/// The `n + 1` uniform parameters of a trim's span, both ends included, and
+/// the `cuts` between them, in the span's direction.
+fn trim_times(pcurve: &Pcurve<'_>, cuts: &[Scalar], n: usize) -> Vec<Scalar> {
+    let (start, end) = (pcurve.span.start, pcurve.span.end);
+    let mut ts: Vec<Scalar> = (0..=n)
+        .map(|i| start + (end - start) * (i as Scalar) / (n as Scalar))
+        .collect();
+    if cuts.is_empty() {
+        return ts;
+    }
+    // A cut beside a uniform sample takes its place, so no span is a rounding
+    // long.
+    let near = 1e-9 * (end - start).abs() / n as Scalar;
+    for &cut in cuts {
+        match ts.iter_mut().find(|t| (**t - cut).abs() <= near) {
+            Some(t) if *t == start || *t == end => {}
+            Some(t) => *t = cut,
+            None => ts.push(cut),
+        }
+    }
+    ts.sort_by(|a, b| {
+        if start <= end {
+            a.total_cmp(b)
+        } else {
+            b.total_cmp(a)
+        }
+    });
+    ts
+}
+
+/// Spans a trim is searched in for where it crosses a break of its surface.
+const CROSSING_SPANS: usize = 64;
+
+/// The parameters strictly inside a trim's span where a sample is needed
+/// whatever the count: the curve's own breaks (#436), an implicit curve's cell
+/// joins or a polyline's corners, across which a chord has no certified bound of
+/// its own, and where it crosses a break of its surface (#466), across which
+/// the surface has none. A crossing is sought between uniform samples, so two
+/// within one of them are missed: the trim's bound is then what it was.
+fn trim_cuts(pcurve: &Pcurve<'_>, surface: Support<'_>) -> Vec<Scalar> {
+    let curve = pcurve.curve;
+    let (start, end) = (pcurve.span.start, pcurve.span.end);
+    let (lo, hi) = (start.min(end), start.max(end));
+    let mut cuts = axiolid_reference::bound::continuity_breaks2(curve, 1);
+    let at = |t: Scalar| axiolid_reference::curve::evaluate2(curve, t).ok();
+    for (axis, breaks) in surface.breaks().into_iter().enumerate() {
+        for value in breaks {
+            let level = |t: Scalar| at(t).map(|p| p[axis] - value);
+            let step = (hi - lo) / CROSSING_SPANS as Scalar;
+            for i in 0..CROSSING_SPANS {
+                let (mut a, mut b) = (lo + step * i as Scalar, lo + step * (i + 1) as Scalar);
+                let (Some(from), Some(to)) = (level(a), level(b)) else {
+                    continue;
+                };
+                // A sample on the break, unless the trim runs along it.
+                if from == 0.0 && to != 0.0 {
+                    cuts.push(a);
+                }
+                if from * to >= 0.0 {
+                    continue;
+                }
+                for _ in 0..80 {
+                    let m = 0.5 * (a + b);
+                    match level(m) {
+                        Some(l) if m > a && m < b => {
+                            if (l > 0.0) == (from > 0.0) {
+                                a = m;
+                            } else {
+                                b = m;
+                            }
+                        }
+                        _ => break,
+                    }
+                }
+                cuts.push(b);
+            }
+        }
+    }
+    cuts.retain(|t| *t > lo && *t < hi);
+    cuts.sort_by(Scalar::total_cmp);
+    cuts.dedup();
+    cuts
+}
+
+/// `p`, moved onto a break of the surface it lies on but for rounding, so that
+/// it is on neither side of it.
+fn on_breaks(breaks: &[Vec<Scalar>; 2], p: Point2) -> Point2 {
+    Point2::new(
+        support::on_break(&breaks[0], p.x),
+        support::on_break(&breaks[1], p.y),
+    )
 }
 
 /// Boundary of a curved face in parameter space, paired with the shared 3D
@@ -1521,7 +1614,7 @@ struct GridPatch {
     du: Scalar,
     dv: Scalar,
     /// The lattice's coordinates along `u` and `v` where they are not
-    /// uniform: a ring with a pole row only (#463).
+    /// uniform: a ring with a pole row (#463) or over a break (#466).
     lattice: Option<(Vec<Scalar>, Vec<Scalar>)>,
 }
 
@@ -1530,7 +1623,8 @@ struct GridPatch {
 /// Declining is not a failure: a trimmed face with a hole, a slanted trim
 /// or an irregular sample layout is genuinely not a grid, and the polygon
 /// triangulator remains the right tool for it. This only claims the cases it can prove.
-fn recognise_grid(boundary: &CurvedBoundary) -> Option<GridPatch> {
+/// `broken` says whether the surface has a break the sides may be cut at.
+fn recognise_grid(boundary: &CurvedBoundary, broken: bool) -> Option<GridPatch> {
     // A hole means the patch is not simply a rectangle.
     if !boundary.hole_starts.is_empty() || boundary.uv.len() < 4 {
         return None;
@@ -1585,12 +1679,13 @@ fn recognise_grid(boundary: &CurvedBoundary) -> Option<GridPatch> {
             lattice: None,
         })
         .filter(|patch| ordered_grid_perimeter(boundary, patch));
-    if uniform.is_some() || !has_pole_row(boundary) {
+    if uniform.is_some() || !(has_pole_row(boundary) || broken) {
         return uniform;
     }
     // A ring with a pole row (#463): its rows copy their rim's `u` and its
     // meridians share their samples' `v`, a lattice however unevenly the
-    // edges were sampled.
+    // edges were sampled. So do the sides of a patch over a surface with a
+    // break (#466), each cut where it crosses one.
     let distinct = |values: &mut Vec<Scalar>, span: Scalar| {
         values.sort_by(Scalar::total_cmp);
         values.dedup_by(|a, b| (*a - *b).abs() <= span * 1e-9);
@@ -1797,12 +1892,18 @@ fn curved_boundary(
                         end: state.endpoint_limit,
                     };
                     let located = locate::locate_samples(&pcurve, surface, &targets, limits)?;
-                    (located.params, located.ts, shared)
+                    let breaks = surface.breaks();
+                    let params = located
+                        .params
+                        .into_iter()
+                        .map(|p| on_breaks(&breaks, p))
+                        .collect();
+                    (params, located.ts, shared)
                 }
                 None => {
                     let n = edge_sample_count(&pcurve, surface, ctx.chord_error)?;
-                    state.reserve_face_vertices(n)?;
-                    let params = trim_samples(&pcurve, n)?;
+                    let (ts, params) = trim_samples(&pcurve, surface, n)?;
+                    state.reserve_face_vertices(ts.len() - 1)?;
                     // Evaluate the trim on the surface: these are the seam's
                     // 3D points, and they are interned under the edge.
                     let points: Vec<Vec3> = params
@@ -1827,7 +1928,7 @@ fn curved_boundary(
                         &points,
                         Err(inversion::THROUGH_PCURVE),
                     )?;
-                    (params, uniform_times(&pcurve, n), shared)
+                    (params, ts, shared)
                 }
             };
             bound.trim(&pcurve, &ts, &params);
@@ -2012,7 +2113,8 @@ fn append_curved_face(
             "curved face boundary is underspecified".to_owned(),
         ));
     }
-    if let Some(patch) = recognise_grid(&boundary) {
+    let broken = surface.breaks().iter().any(|breaks| !breaks.is_empty());
+    if let Some(patch) = recognise_grid(&boundary, broken) {
         let boundary_edges = local_boundary_edges(boundary.uv.len(), &boundary.hole_starts)?;
         if let Some((grid, next_local)) = seed_grid_vertices(state, &boundary, &patch, surface)? {
             let columns = patch.nu + 1;
@@ -2115,9 +2217,11 @@ fn append_curved_face(
         });
     }
 
-    let next_local = u32::try_from(boundary.uv.len()).map_err(|_| GeomError::BudgetExceeded {
-        resource: "curved-face local vertices",
-    })?;
+    let mut next_local =
+        u32::try_from(boundary.uv.len()).map_err(|_| GeomError::BudgetExceeded {
+            resource: "curved-face local vertices",
+        })?;
+    let triangles = cut_at_breaks(state, surface, triangles, &mut next_local)?;
     // The clipper certifies its cover of the trim polygon; the parameter
     // area is still compared after the flips, and a triangulation whose
     // area misses the polygon's would leave part of the face unmeshed, so
@@ -2179,6 +2283,63 @@ fn local_boundary_edges(
         }
     }
     Ok(edges)
+}
+
+/// `triangles`, cut along the lines of the parameters where the surface may
+/// not be `C^1` (#466), so that each lies on one side of every one.
+///
+/// Only edges inside the face are cut, each at its crossing and once for both
+/// triangles beside it. A trim is sampled where it crosses a break, so its
+/// spans cross none; one whose crossing was missed keeps its triangle across
+/// the line, bounded to first order as before.
+fn cut_at_breaks(
+    state: &mut CurvedMeshState<'_>,
+    surface: Support<'_>,
+    mut triangles: Vec<SurfaceTriangle>,
+    next_local: &mut u32,
+) -> GeomResult<Vec<SurfaceTriangle>> {
+    for (axis, breaks) in surface.breaks().into_iter().enumerate() {
+        for value in breaks {
+            let mut cache = HashMap::new();
+            let mut cut = Vec::with_capacity(triangles.len());
+            for triangle in triangles {
+                let mut mask = 0_u8;
+                let mut at = midpoints(&triangle);
+                for (edge, at) in at.iter_mut().enumerate() {
+                    let (a, b) = triangle_edge(triangle.vertices, edge);
+                    // From the edge's lower end, so both triangles beside it
+                    // compute one crossing.
+                    let (a, b) = if a.local <= b.local { (a, b) } else { (b, a) };
+                    let (from, to) = (a.uv[axis] - value, b.uv[axis] - value);
+                    if triangle.boundary[edge] || from * to >= 0.0 {
+                        continue;
+                    }
+                    *at = a.uv + (b.uv - a.uv) * (from / (from - to));
+                    at[axis] = value;
+                    mask |= 1 << edge;
+                }
+                if mask == 0 || triangle.fan.is_some() {
+                    cut.push(triangle);
+                    continue;
+                }
+                let first = cut.len();
+                split_requested_edges(
+                    state,
+                    surface,
+                    (triangle, at),
+                    mask,
+                    &mut cache,
+                    next_local,
+                    &mut cut,
+                )?;
+                for piece in &mut cut[first..] {
+                    piece.depth = 0;
+                }
+            }
+            triangles = cut;
+        }
+    }
+    Ok(triangles)
 }
 
 /// Refine a curved face, also splitting where its certified bound misses
@@ -2303,7 +2464,7 @@ fn refine_pass(
             {
                 if let Some(certified) = bound.triangle_bound(state.mesh, surface, &triangle)? {
                     if certified > interior {
-                        if let Some(edge) = bound.widest_free_edge(&triangle) {
+                        if let Some(edge) = bound.widest_free_edge(&triangle, interior) {
                             let (a, b) = triangle_edge(triangle.vertices, edge);
                             requested_edges.insert(local_edge_key(a, b));
                             self_mask |= 1 << edge;
@@ -2364,7 +2525,7 @@ fn refine_pass(
                 split_requested_edges(
                     state,
                     surface,
-                    triangle,
+                    (triangle, midpoints(&triangle)),
                     mask,
                     &mut midpoint_cache,
                     &mut next_local,
@@ -2454,7 +2615,7 @@ fn split_at_centroid(
 fn split_requested_edges(
     state: &mut CurvedMeshState<'_>,
     surface: Support<'_>,
-    triangle: SurfaceTriangle,
+    (triangle, at): (SurfaceTriangle, [Point2; 3]),
     mask: u8,
     cache: &mut HashMap<LocalEdgeKey, SurfaceVertex>,
     next_local: &mut u32,
@@ -2463,22 +2624,34 @@ fn split_requested_edges(
     let [a, b, c] = triangle.vertices;
     let [e0, e1, e2] = triangle.boundary;
     let m0 = if mask & 1 != 0 {
-        Some(refinement_midpoint(
-            state, surface, a, b, cache, next_local,
+        Some(edge_vertex(
+            state,
+            surface,
+            (a, b, at[0]),
+            cache,
+            next_local,
         )?)
     } else {
         None
     };
     let m1 = if mask & 2 != 0 {
-        Some(refinement_midpoint(
-            state, surface, b, c, cache, next_local,
+        Some(edge_vertex(
+            state,
+            surface,
+            (b, c, at[1]),
+            cache,
+            next_local,
         )?)
     } else {
         None
     };
     let m2 = if mask & 4 != 0 {
-        Some(refinement_midpoint(
-            state, surface, c, a, cache, next_local,
+        Some(edge_vertex(
+            state,
+            surface,
+            (c, a, at[2]),
+            cache,
+            next_local,
         )?)
     } else {
         None
@@ -2688,6 +2861,7 @@ fn curved_triangle_errors(
     Ok((edge_errors, centroid_error))
 }
 
+/// [`edge_vertex`] at the middle of the edge's parameters.
 fn refinement_midpoint(
     state: &mut CurvedMeshState<'_>,
     surface: Support<'_>,
@@ -2696,7 +2870,27 @@ fn refinement_midpoint(
     cache: &mut HashMap<LocalEdgeKey, SurfaceVertex>,
     next_local: &mut u32,
 ) -> GeomResult<SurfaceVertex> {
-    let uv = (a.uv + b.uv) * 0.5;
+    let middle = (a.uv + b.uv) * 0.5;
+    edge_vertex(state, surface, (a, b, middle), cache, next_local)
+}
+
+/// The parameter middles of a triangle's edges.
+fn midpoints(triangle: &SurfaceTriangle) -> [Point2; 3] {
+    [0, 1, 2].map(|edge| {
+        let (a, b) = triangle_edge(triangle.vertices, edge);
+        (a.uv + b.uv) * 0.5
+    })
+}
+
+/// The vertex that splits the edge `a`-`b` at `uv`, one for both triangles
+/// beside it.
+fn edge_vertex(
+    state: &mut CurvedMeshState<'_>,
+    surface: Support<'_>,
+    (a, b, uv): (SurfaceVertex, SurfaceVertex, Point2),
+    cache: &mut HashMap<LocalEdgeKey, SurfaceVertex>,
+    next_local: &mut u32,
+) -> GeomResult<SurfaceVertex> {
     let exact = surface.evaluate(uv.x, uv.y)?;
     let key = local_edge_key(a, b);
     if let Some(existing) = cache.get(&key).copied() {
@@ -2917,7 +3111,7 @@ impl<'s> FaceBound<'s> {
             let (a, b) = (ends[0], ends[1]);
             let Some(d) = chord_bound_across_breaks((curve, &breaks), (span[0], span[1]), (a, b))
             else {
-                self.unbounded("trim pcurve family with no chord bound");
+                self.unbounded(no_chord_bound(curve));
                 return;
             };
             if d == 0.0 {
@@ -3068,10 +3262,14 @@ impl<'s> FaceBound<'s> {
         Some(best)
     }
 
-    /// The triangle's widest edge in the metric its bound is measured in,
-    /// when that edge is not a trim edge: splitting a narrower one leaves
-    /// the bound as wide as it was.
-    fn widest_free_edge(&self, triangle: &SurfaceTriangle) -> Option<usize> {
+    /// The edge whose split narrows the triangle's bound, in the metric that is
+    /// measured in: the widest one.
+    ///
+    /// A trim edge is not split. Where it is the widest, the bound of an obtuse
+    /// triangle on it is its own and stays; an acute one's is larger, and comes
+    /// down to it as the widest free edge is split, until that is half as long.
+    /// It is not worth splitting where the trim edge misses `budget` alone.
+    fn widest_free_edge(&self, triangle: &SurfaceTriangle, budget: Scalar) -> Option<usize> {
         let uv = triangle.vertices.map(|vertex| vertex.uv);
         let lo = uv[0].min(uv[1]).min(uv[2]);
         let hi = uv[0].max(uv[1]).max(uv[2]);
@@ -3083,7 +3281,15 @@ impl<'s> FaceBound<'s> {
             x * d.x * d.x + 2.0 * y * (d.x * d.y).abs() + z * d.y * d.y
         };
         let widest = (0..3).max_by(|&i, &j| width(i).total_cmp(&width(j)))?;
-        (!triangle.boundary[widest]).then_some(widest)
+        if !triangle.boundary[widest] {
+            return Some(widest);
+        }
+        if 0.125 * width(widest) > budget {
+            return None;
+        }
+        (0..3)
+            .filter(|&edge| !triangle.boundary[edge] && width(edge) > 0.25 * width(widest))
+            .max_by(|&i, &j| width(i).total_cmp(&width(j)))
     }
 
     /// One triangle's bound while the face is refined: interpolation plus
@@ -3137,6 +3343,37 @@ const MAX_CERTIFIED_REFINEMENT_DEPTH: u8 = 40;
 /// derivative-net bounds can ask for many times the triangles the
 /// measurement checks need.
 const CERTIFIED_FACE_VERTICES: usize = 1 << 15;
+
+/// Why a trim's chord has no certified bound, by its pcurve's family (#436).
+/// The families with a closed form have one wherever they evaluate; a missing
+/// one there is a curve that does not.
+fn no_chord_bound(curve: &axiolid_curve::Curve2) -> &'static str {
+    use axiolid_curve::Curve2;
+    match curve {
+        Curve2::BSpline(_) => {
+            "trim along a B-spline pcurve with no chord bound: a weight that is not positive, or \
+             data that is not finite"
+        }
+        Curve2::Intrinsic(_) => {
+            "trim along an intrinsic pcurve with no chord bound: its curvature law has no \
+             closed-form bound"
+        }
+        Curve2::Chain(_) => {
+            "trim along an arc-length chain with no chord bound: a piece has no certified position"
+        }
+        Curve2::Implicit(_) => {
+            "trim along an implicit pcurve with no chord bound: a cell of it cannot be enclosed"
+        }
+        Curve2::Lifted(_) => {
+            "trim along a lifted pcurve with no chord bound: its space curve, or the surface it \
+             is lifted to, has no bound there"
+        }
+        Curve2::QuadraticGraph(_) | Curve2::AngleGraph(_) => {
+            "trim along a graph pcurve with no chord bound: a branch point of it lies on the trim"
+        }
+        _ => "trim along a pcurve with no chord bound: it does not evaluate there",
+    }
+}
 
 /// Scales for u and v that make them about equally long on the surface:
 /// the bounds of `|S_u|` and `|S_v|` over the trim's box, or unit scales
@@ -3609,10 +3846,10 @@ mod tests {
         let mut bound = FaceBound::new(Support::Surface(&surface));
         let params = [Point2::new(0.0, 0.0), Point2::new(0.5, 0.1)];
         bound.trim(&pcurve, &[0.0, 0.5], &params);
-        assert_eq!(
-            bound.finish(),
-            DeviationBound::Unbounded("trim pcurve family with no chord bound")
-        );
+        let DeviationBound::Unbounded(reason) = bound.finish() else {
+            panic!("{:?}", bound.finish());
+        };
+        assert!(reason.contains("B-spline pcurve"), "{reason}");
     }
 
     #[test]
@@ -3730,7 +3967,7 @@ mod tests {
             winding_reversed: false,
         };
 
-        assert!(recognise_grid(&b).is_none());
+        assert!(recognise_grid(&b, false).is_none());
     }
 
     #[test]

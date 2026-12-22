@@ -33,6 +33,13 @@ caret rule for `0.x` versions.
   cylinder's wall was reported at 1.24e-3 to 1.73e-3 of a budget of 1e-3. A
   lens now takes at most half, and the triangles get what the trims leave
   (#462).
+- A curved B-rep face over a surface with a corner inside it (a revolution,
+  extrusion or ruled surface of a curve with a kink, a B-spline surface with a
+  knot of full multiplicity) is sampled and meshed along the corner. Triangles
+  across it were bounded to first order only: a kinked revolution stopped at
+  262,144 triangles with a bound of 4.5e-2, and now meets 1e-3 with 2,080 (#466).
+- A trim is sampled at its pcurve's own breaks too, and one with no chord bound is
+  reported by its family and the reason (#436).
 
 ## [0.3.53] - 2026-12-22
 

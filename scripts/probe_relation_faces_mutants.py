@@ -22,6 +22,8 @@ import probe_lib
 
 S = "crates/execution/compile/src/surface_relation.rs"
 BREP = "crates/execution/compile/src/brep.rs"
+SUPPORT = "crates/execution/compile/src/brep/support.rs"
+BOUND = "crates/algorithms/parametric/evaluate/src/bound.rs"
 V = "crates/execution/compile/src/brep/view.rs"
 R = "crates/execution/compile/src/ruled.rs"
 TARGETS = [
@@ -148,6 +150,28 @@ MUTANTS = [
     ("a trim's lens may take the whole budget", BREP,
      "    let misses = lens + along > tolerance || (!flat && lens > TRIM_SHARE * tolerance);\n",
      "    let misses = lens + along > tolerance;\n"),
+    # Samples and cells along a break of the surface (#466, #436).
+    ("the triangles are not cut along the breaks", BREP,
+     "    let triangles = cut_at_breaks(state, surface, triangles, &mut next_local)?;\n",
+     ""),
+    ("a trim is not sampled where it crosses a break", BREP,
+     "    for (axis, breaks) in surface.breaks().into_iter().enumerate() {\n        for value in breaks {\n            let level",
+     "    for (axis, breaks) in surface.breaks().into_iter().enumerate().take(0) {\n        for value in breaks {\n            let level"),
+    ("a box a rounding past a break is read as crossing it", SUPPORT,
+     "        let (u, v) = (snapped(0, u), snapped(1, v));\n",
+     "        let _ = snapped;\n"),
+    ("a free edge beside a wider trim edge is never split", BREP,
+     "        if 0.125 * width(widest) > budget {\n",
+     "        if true || 0.125 * width(widest) > budget {\n"),
+    ("a box ending on a knot reads the next span", BOUND,
+     "        .take_while(|&k| k == first || knots[k] < hi)\n",
+     "        .take_while(|&k| k == first || knots[k] <= hi)\n",
+     ["-p", "axiolid-evaluate", "--lib", "bound::tests"]),
+    ("a hodograph's window reaches past the points that act", BOUND,
+     "        let (start, end) = (*window.start(), *window.end() - order);\n",
+     "        let end = (*window.end()).min(next.len().saturating_sub(1));\n"
+     "        let start = (*window.start()).min(end);\n",
+     ["-p", "axiolid-evaluate", "--lib", "bound::tests"]),
 ]
 
 probe_lib.main(MUTANTS, tests=TARGETS, command=probe_lib.CARGO_TEST + ("--all-features",), timeout=1800)

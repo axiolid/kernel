@@ -17,7 +17,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
 
 use axiolid_contracts::{GeomError, Operation};
 use axiolid_core::{BooleanOperator, Frame3, Point3, Scalar, Vec3};
-use axiolid_curve::{Curve3, Polyline3};
+use axiolid_curve::{BSplineCurve3, Curve3, KnotSpec, Polyline3};
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::{DeviationBound, ReferenceMeshCompiler};
 use axiolid_model::{GeometryGraphBuilder, GeometryNode, SolidOperation};
@@ -258,6 +258,130 @@ fn a_hole_anywhere_on_a_curved_face_keeps_it_within_the_budget() {
             assert!(triangles < 6000, "hole {radius} at {centre:?}: {triangles}");
         }
     }
+}
+
+/// Two quadratic Beziers in the `xz` half-plane that meet at `v = 0.4` with a
+/// corner, as a profile of one B-spline with a full knot.
+fn kinked_points() -> [Point3; 5] {
+    [
+        Point3::new(0.3, 0.0, 0.0),
+        Point3::new(0.42, 0.0, 0.1),
+        Point3::new(0.35, 0.0, 0.2),
+        Point3::new(0.5, 0.0, 0.22),
+        Point3::new(0.4, 0.0, 0.5),
+    ]
+}
+
+/// The profile turned by `u` about `z`.
+fn kinked_profile(u: Scalar) -> Curve3 {
+    let turned = kinked_points().map(|p| Point3::new(p.x * u.cos(), p.x * u.sin(), p.z));
+    Curve3::BSpline(BSplineCurve3 {
+        degree: 2,
+        control_points: turned.to_vec(),
+        knots: vec![0.0, 0.4, 1.0],
+        multiplicities: vec![3, 2, 3],
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    })
+}
+
+fn kinked_point(v: Scalar) -> Point3 {
+    let p = kinked_points();
+    let (q, t) = if v <= 0.4 {
+        ([p[0], p[1], p[2]], v / 0.4)
+    } else {
+        ([p[2], p[3], p[4]], (v - 0.4) / 0.6)
+    };
+    q[0] * (1.0 - t).powi(2) + q[1] * 2.0 * t * (1.0 - t) + q[2] * t * t
+}
+
+fn turned_kink(u: Scalar, v: Scalar) -> Point3 {
+    let p = kinked_point(v);
+    Point3::new(p.x * u.cos(), p.x * u.sin(), p.z)
+}
+
+fn kinked_sheet<'a>(hole: Option<Hole>) -> Sheet<'a> {
+    let end = kinked_points()[4];
+    Sheet {
+        u: (0.0, FRAC_PI_2),
+        v: (0.0, 1.0),
+        point: &turned_kink,
+        curves: [
+            Some(horizontal_circle(0.0, 0.0, 0.0, 0.3)),
+            Some(kinked_profile(FRAC_PI_2)),
+            Some(horizontal_circle(0.0, 0.0, end.z, end.x)),
+            Some(kinked_profile(0.0)),
+        ],
+        pcurves: [true; 4],
+        window: None,
+        hole,
+    }
+}
+
+/// A corner of the swept curve inside the face is a line of the mesh, so no
+/// triangle spans it and the face meets its budget at the cost of its two smooth
+/// parts (#466). Triangles across it were bounded to first order only: the face
+/// stopped at 262,144 triangles with a bound of 4.5e-2.
+#[test]
+fn a_revolved_profile_with_a_corner_is_meshed_along_it() {
+    let support =
+        |b: &mut GeometryGraphBuilder| revolution(b, kinked_profile(0.0), Point3::ZERO, Vec3::Z);
+    // A lattice takes the corner as a row; round a hole, on either side of the
+    // corner or across it, there is no lattice and triangles are cut along it.
+    let hole = |v: Scalar| Hole {
+        centre: (FRAC_PI_2 / 2.0, v),
+        radius: 0.15,
+    };
+    for (name, hole) in [
+        ("kinked revolution", None),
+        ("holed below its corner", Some(hole(0.2))),
+        ("holed above its corner", Some(hole(0.7))),
+        ("holed across its corner", Some(hole(0.45))),
+    ] {
+        let (mesh, _, report) = assert_sheet_compiled(name, &support, &kinked_sheet(hole));
+        assert!(report.meets_requested(), "{name}: {:?}", report.bound);
+        let triangles = mesh.indices.len() / 3;
+        assert!(triangles < 12_000, "{name}: {triangles} triangles");
+        // Each triangle lies on one side of the corner's circle.
+        let corner = kinked_points()[2].z;
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let z = t.map(|i| mesh.positions[i as usize].z - corner);
+            assert!(
+                z.iter().all(|&z| z <= 1e-12) || z.iter().all(|&z| z >= -1e-12),
+                "{name}: a triangle spans the corner: {z:?}"
+            );
+        }
+    }
+}
+
+/// A patch that ends exactly on the corner costs what one that stops short of
+/// it does: the next piece's bend is not its own.
+#[test]
+fn a_patch_that_ends_on_a_corner_is_no_dearer_than_one_beside_it() {
+    let support =
+        |b: &mut GeometryGraphBuilder| revolution(b, kinked_profile(0.0), Point3::ZERO, Vec3::Z);
+    let triangles = |v0: Scalar, v1: Scalar| {
+        let mut sheet = kinked_sheet(None);
+        let (a, b) = (kinked_point(v0), kinked_point(v1));
+        sheet.v = (v0, v1);
+        sheet.curves[0] = Some(horizontal_circle(0.0, 0.0, a.z, a.x));
+        sheet.curves[2] = Some(horizontal_circle(0.0, 0.0, b.z, b.x));
+        let name = format!("kinked revolution from {v0} to {v1}");
+        let (mesh, ..) = assert_sheet_compiled(&name, &support, &sheet);
+        mesh.indices.len() / 3
+    };
+    assert!(triangles(0.0, 0.4) <= 2 * triangles(0.0, 0.39));
+    assert!(triangles(0.4, 1.0) <= 2 * triangles(0.41, 1.0));
+}
+
+fn assert_sheet_compiled(
+    name: &str,
+    support: &dyn Fn(&mut GeometryGraphBuilder) -> axiolid_model::NodeId,
+    sheet: &Sheet<'_>,
+) -> Compiled {
+    check_sheet(name, support, sheet, "surface of revolution", true)
 }
 
 // --- refusals ---------------------------------------------------------------------

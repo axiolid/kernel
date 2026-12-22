@@ -115,7 +115,7 @@ MUTANTS = [
      "    (twice != 0.0).then_some(twice > 0.0)\n"),
     # The uneven lattice of a ring with a pole row.
     ("a pole ring with uneven samples left to the clipper", B,
-     "    if uniform.is_some() || !has_pole_row(boundary) {\n",
+     "    if uniform.is_some() || !(has_pole_row(boundary) || broken) {\n",
      "    if true {\n"),
 ]
 

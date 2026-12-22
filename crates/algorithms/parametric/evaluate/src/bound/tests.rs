@@ -229,6 +229,47 @@ fn flatten_meets_the_tolerance_where_the_midpoint_test_alone_did_not() {
     assert!(points.len() >= 2);
 }
 
+/// A box that ends on a corner knot is bounded by its own piece, from either
+/// side, whatever the next one does (#466): here a straight stretch beside one
+/// that bends a thousand times harder.
+#[test]
+fn a_box_ending_on_a_knot_leaves_the_next_piece_out() {
+    let p = |x: Scalar, y: Scalar| Point3::new(x, y, 0.0);
+    let curve = Curve3::BSpline(BSplineCurve3 {
+        degree: 2,
+        control_points: vec![
+            p(0.0, 0.0),
+            p(0.5, 0.05),
+            p(1.0, 0.0),
+            p(1.0, 9.0),
+            p(2.0, 0.0),
+        ],
+        knots: vec![0.0, 0.5, 1.0],
+        multiplicities: vec![3, 2, 3],
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    });
+    let second = |a, b| {
+        curve_derivative_bounds3(&curve, a, b)
+            .expect("a bound")
+            .second
+    };
+    // c'' of a quadratic piece of width h is 2 (p0 - 2 p1 + p2) / h^2.
+    let (gentle, hard) = (
+        2.0 * 0.1 / 0.25,
+        2.0 * (1.0_f64 + 18.0 * 18.0).sqrt() / 0.25,
+    );
+    for (a, b) in [(0.0, 0.5), (0.3, 0.5), (0.45, 0.5)] {
+        assert!((second(a, b) - gentle).abs() <= 1e-9, "[{a}, {b}]");
+    }
+    for (a, b) in [(0.5, 1.0), (0.5, 0.6)] {
+        assert!((second(a, b) - hard).abs() <= 1e-9 * hard, "[{a}, {b}]");
+    }
+    assert!(second(0.45, 0.55) >= hard);
+}
+
 #[test]
 fn a_corner_knot_is_kept_as_a_vertex() {
     // Degree 2 with a double interior knot: C^0 there, a corner.

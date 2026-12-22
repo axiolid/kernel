@@ -345,9 +345,9 @@ fn bspline_bounds<P, const N: usize>(
     let degree = axis.degree;
     let (lo, hi) = ordered(axis.clamp(a), axis.clamp(b));
     let first_span = span_in(&axis.knots, count, degree, lo);
-    let last_span = span_in(&axis.knots, count, degree, hi);
-    // Control points acting on the spans [first_span, last_span]; every
-    // hodograph's active points fall in the same index window.
+    let last_span = span_before(&axis.knots, first_span, count, hi);
+    // Control points acting on the spans [first_span, last_span]. The active
+    // points of the hodograph of order `k` are the window's less its last `k`.
     let window = first_span - degree..=last_span;
     let points: Vec<[Scalar; N]> = curve.control_points.iter().map(&to).collect();
     if points.iter().flatten().any(|c| !c.is_finite()) {
@@ -388,8 +388,7 @@ fn bspline_bounds<P, const N: usize>(
         }
         let (next, next_w) = hodograph(&hom, &hw, knots, current_degree);
         knots = &knots[1..knots.len() - 1];
-        let end = (*window.end()).min(next.len().saturating_sub(1));
-        let start = (*window.start()).min(end);
+        let (start, end) = (*window.start(), *window.end() - order);
         a_sup[order] = next[start..=end].iter().map(norm).fold(0.0, Scalar::max);
         w_sup[order] = next_w[start..=end]
             .iter()
@@ -410,6 +409,16 @@ fn bspline_bounds<P, const N: usize>(
         && bounds.third.is_finite()
         && chord.is_finite())
     .then_some((bounds, chord, inflate(fourth)))
+}
+
+/// The last span a box that starts in span `first` and ends at `hi` reaches
+/// into. One that ends exactly on a knot does not reach past it: a piece's
+/// derivatives at its own end are its own, whatever the next one does there.
+fn span_before(knots: &[Scalar], first: usize, count: usize, hi: Scalar) -> usize {
+    (first..count)
+        .take_while(|&k| k == first || knots[k] < hi)
+        .last()
+        .unwrap_or(first)
 }
 
 /// Interior knots of a B-spline where it may fail to be `C^k`: those of
@@ -1119,9 +1128,9 @@ impl SplineNets {
             clamp(v1, &self.v_knots, self.q, self.cols),
         );
         let su0 = span_in(&self.u_knots, self.rows, self.p, cu0);
-        let su1 = span_in(&self.u_knots, self.rows, self.p, cu1);
+        let su1 = span_before(&self.u_knots, su0, self.rows, cu1);
         let sv0 = span_in(&self.v_knots, self.cols, self.q, cv0);
-        let sv1 = span_in(&self.v_knots, self.cols, self.q, cv1);
+        let sv1 = span_before(&self.v_knots, sv0, self.cols, cv1);
         let (r0, r1) = (su0 - self.p, su1);
         let (c0, c1) = (sv0 - self.q, sv1);
 

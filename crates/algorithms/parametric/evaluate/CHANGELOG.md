@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Derivative and chord bounds of a B-spline curve or surface over a box that ends
+  exactly on a knot no longer take in the piece beyond it, and a derivative's
+  bound takes only the control points that act on it. Where the knot is a corner
+  the next piece's bend could be many times the box's own (#466).
+
 ## [0.3.24] - 2026-12-22
 
 ### Added

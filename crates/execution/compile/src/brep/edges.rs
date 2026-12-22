@@ -291,7 +291,8 @@ fn planned_samples(
     // split by the face's interior refinement.
     let mut n = *n;
     loop {
-        let points = trim_samples(&source.pcurve, n)?
+        let points = trim_samples(&source.pcurve, source.surface, n)?
+            .1
             .iter()
             .map(|p| source.surface.evaluate(p.x, p.y))
             .collect::<GeomResult<Vec<_>>>()?;
