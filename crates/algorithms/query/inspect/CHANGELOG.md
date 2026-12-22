@@ -18,6 +18,13 @@ caret rule for `0.x` versions.
   seam. A target just grazed is hidden, as a ray touching a blocker's edge is
   blocked. `line_of_sight_within` counts the parts the target is cut into (#516).
 
+### Fixed
+
+- `line_of_sight` no longer takes a target standing before a convex solid for
+  hidden by it. A point past the plane of one face turned to the eye counted as
+  behind the solid, where it has to be past all of them; a part in view that the
+  first rays missed could be called hidden (#518).
+
 ## [0.3.10] - 2026-11-13
 
 ### Added

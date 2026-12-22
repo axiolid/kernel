@@ -134,6 +134,25 @@ fn blockers_meeting_at_a_seam_hide_together() {
     assert_eq!(line_of_sight(eye, &target, &[&left, &right]).unwrap(), both);
 }
 
+/// A box hides what lies past every one of its faces turned to the eye, not
+/// what lies past one of them: this plate stands before the box and past the
+/// plane of its side. A strip of it is in view, too thin for the spread points,
+/// and was called hidden by the box behind it (#518).
+#[test]
+fn a_box_does_not_hide_what_stands_before_it() {
+    let column = cuboid([4.0, 1.0, -1.0], [6.0, 3.0, 1.0]);
+    let plate = wall(2.0, (1.05, 1.25), (-0.1, 0.1));
+    let near = wall(1.0, (-2.0, 0.62), (-2.0, 2.0));
+    for blockers in [[&near, &column], [&column, &near]] {
+        match line_of_sight(EYE, &plate, &blockers).unwrap() {
+            Sight::Visible { through, .. } => {
+                assert!(through.y / through.x > 0.62, "{through:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 /// A budget too small for the parts is reported, not guessed past.
 #[test]
 fn a_spent_budget_is_undecided() {
@@ -203,7 +222,13 @@ fn scenes_of_boxes_are_decided_as_rays_find_them() {
             let max = [0, 1, 2].map(|k| min[k] + next(0.125, if k == 0 { 1.0 } else { size }));
             (min, max)
         };
-        let (min, max) = boxed((8.0, 9.0), 1.5);
+        // Behind the boxes, and in every other scene before or among them.
+        let depth = if scene % 2 == 0 {
+            (8.0, 9.0)
+        } else {
+            (2.0, 7.0)
+        };
+        let (min, max) = boxed(depth, 1.5);
         let walls: Vec<_> = (0..6).map(|_| boxed((1.5, 6.0), 3.0)).collect();
         let meshes: Vec<TriMesh> = walls.iter().map(|w| cuboid(w.0, w.1)).collect();
         let blockers: Vec<&TriMesh> = meshes.iter().collect();
