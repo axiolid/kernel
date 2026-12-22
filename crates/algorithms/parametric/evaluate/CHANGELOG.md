@@ -9,6 +9,23 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `bound::ChordReader2` and `bound::ChordReader3` (#487): many points and
+  certified chord bounds of one curve over one interval, from one position
+  table and one walk of a chain's placements.
+
+### Changed
+
+- `flatten2` and `flatten3` read a chain, an intrinsic curve and an elevated
+  or banked curve over either through such a reader (#487). Flattening a 2 km
+  chain of 30 pieces at 1 cm takes 2.25 ms where it took 22.7 ms. The points
+  are the evaluator's as before; the bound now charges a table error of a
+  256th of the tolerance instead of an eighth of each span's own bound, so a
+  span just under the tolerance may be accepted that was halved before.
+- A chain's exact chord and derivative bounds no longer read the pieces before
+  the span's own.
+
 ## [0.3.23] - 2026-11-14
 
 ### Added

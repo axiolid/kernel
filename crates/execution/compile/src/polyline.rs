@@ -132,7 +132,7 @@ use axiolid_model::{
     TrimmingPreference,
 };
 use axiolid_reference::bound;
-use axiolid_reference::curve::{domain2, domain3, evaluate2, evaluate3};
+use axiolid_reference::curve::{domain2, domain3};
 use axiolid_reference::station::{StationCurve, StationPiece};
 
 /// Nesting of placements, relations and open profiles a root may hold.
@@ -714,6 +714,11 @@ fn certified_vertices(
     Ok((points, worst + vertex.get()))
 }
 
+/// The interval a chord reader answers for.
+fn reach((start, end): (Scalar, Scalar)) -> axiolid_core::Interval {
+    axiolid_core::Interval { start, end }
+}
+
 /// A 2D curve over its domain or a trim's `window`, lifted to `z = 0`,
 /// offset when `offset` is given.
 fn atomic2(
@@ -758,9 +763,10 @@ fn atomic2(
         if !bound::certifies_flattening2(curve) {
             return Err(refused(uncertified2(curve)));
         }
+        let reader = bound::ChordReader2::new(curve, reach(span), chord);
         return bisected(
-            |t| evaluate2(curve, t).map(lift),
-            |a, b| bound::chord_bound2(curve, a, b),
+            |t| reader.point(t).map(lift),
+            |a, b| reader.chord_bound(a, b),
             span,
             &bound::continuity_breaks2(curve, 1),
             chord,
@@ -865,9 +871,10 @@ fn atomic3(
         if !bound::certifies_flattening3(curve) {
             return Err(refused(uncertified3(curve)));
         }
+        let reader = bound::ChordReader3::new(curve, reach(span), chord);
         return bisected(
-            |t| evaluate3(curve, t),
-            |a, b| bound::chord_bound3(curve, a, b),
+            |t| reader.point(t),
+            |a, b| reader.chord_bound(a, b),
             span,
             &bound::continuity_breaks3(curve, 1),
             chord,

@@ -2,9 +2,9 @@
 //!
 //! `chord_bound2` of a chain charges the evaluated ends of its span against
 //! a certified `ChainPositionTable` built over the chain's prefix up to the
-//! span, so a call costs in proportion to the pieces before it, and a
-//! flatten pays that at every span it tests. A 2 km chain of 30 pieces
-//! (alternating tangent lines, clothoid transitions and arcs, with
+//! span, so a call costs in proportion to the pieces before it. A flatten
+//! builds that table once for all its spans (#487). A 2 km chain of 30
+//! pieces (alternating tangent lines, clothoid transitions and arcs, with
 //! parametric lines among them) makes that measurable:
 //!
 //! - `bound`: `chord_bound2` over a 1 m span inside the last piece, the

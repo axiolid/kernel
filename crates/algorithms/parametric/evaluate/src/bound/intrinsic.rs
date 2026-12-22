@@ -135,6 +135,30 @@ pub(super) fn evaluated_chord_bound2(curve: &Intrinsic2, a: Scalar, b: Scalar) -
     let origin = curve.start.origin.abs().max_element();
     let floor = 64.0 * Scalar::EPSILON * (1.0 + origin + stretch * hi);
     let table = IntrinsicPositionTable::new2(curve, (law / 8.0).max(floor), hi)?;
+    ends_charged(curve, law, &table, lo, hi)
+}
+
+/// [`evaluated_chord_bound2`] read from a table built once for many spans
+/// (#487): the bound charges the table's own error.
+pub(super) fn chord_bound2_from(
+    curve: &Intrinsic2,
+    table: &IntrinsicPositionTable,
+    a: Scalar,
+    b: Scalar,
+) -> Option<Scalar> {
+    let (lo, hi) = span(a, b, curve.length)?;
+    let law = intrinsic_chord_bound2(curve, lo, hi)?;
+    ends_charged(curve, law, table, lo, hi)
+}
+
+/// `law`, plus the larger distance of the evaluated ends from the exact ones.
+fn ends_charged(
+    curve: &Intrinsic2,
+    law: Scalar,
+    table: &IntrinsicPositionTable,
+    lo: Scalar,
+    hi: Scalar,
+) -> Option<Scalar> {
     let gap = |s: Scalar| {
         let (exact, error) = table.point2(s)?;
         let read = intrinsic_point(curve, s).ok()?;

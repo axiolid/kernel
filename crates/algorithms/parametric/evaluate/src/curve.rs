@@ -1137,9 +1137,10 @@ pub fn flatten2(
         return polyline_flatten(&p.points, p.closed, domain, |t| evaluate2(curve, t));
     }
 
-    let mut out = vec![evaluate2(curve, domain.start)?];
-    let eval = |t| evaluate2(curve, t);
-    let bound = |a, b| crate::bound::chord_bound2(curve, a, b);
+    let reader = crate::bound::ChordReader2::new(curve, domain, chord_tolerance);
+    let eval = |t| reader.point(t);
+    let bound = |a, b| reader.chord_bound(a, b);
+    let mut out = vec![eval(domain.start)?];
     for (a, b) in smooth_pieces(domain, &crate::bound::continuity_breaks2(curve, 1)) {
         subdivide(
             &eval,
@@ -1152,7 +1153,7 @@ pub fn flatten2(
             crate::bound::certifies_flattening2(curve),
             &mut out,
         )?;
-        out.push(evaluate2(curve, b)?);
+        out.push(eval(b)?);
     }
     Ok(out)
 }
@@ -1497,8 +1498,9 @@ pub fn flatten3(
         return polyline_flatten(&p.points, p.closed, domain, |t| evaluate3(curve, t));
     }
 
-    let eval = |t| evaluate3(curve, t);
-    let bound = |a, b| crate::bound::chord_bound3(curve, a, b);
+    let reader = crate::bound::ChordReader3::new(curve, domain, chord_tolerance);
+    let eval = |t| reader.point(t);
+    let bound = |a, b| reader.chord_bound(a, b);
     let mut out = vec![eval(domain.start)?];
     for (a, b) in smooth_pieces(domain, &crate::bound::continuity_breaks3(curve, 1)) {
         subdivide(

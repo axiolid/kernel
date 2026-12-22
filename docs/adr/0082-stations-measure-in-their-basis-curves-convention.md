@@ -2108,6 +2108,12 @@ the bound of the point span at 116.5 was 0 for a point 1.4e-2 off.
 - **Not given here.** A frame law for chain plans (stations, placements and
   folds along a chain, banked curves over one) is #394's; the station
   paths still report them unbounded by name.
+- **Many spans share a table (#487).** The one-off functions build the table
+  on every call, so flattening paid for the whole prefix at each span.
+  `ChordReader2` and `ChordReader3` build it, and walk the placements, once
+  over the interval read, at a 256th of the tolerance; the bound charges that
+  table's error. A span the table does not answer falls back to the one-off
+  function.
 
 | Option | Why not |
 | --- | --- |

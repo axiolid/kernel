@@ -283,10 +283,19 @@ fn unit2(v: Vec2) -> GeomResult<Vec2> {
 /// read at the SAME plan distance, which is the convention `ElevationLaw`
 /// documents.
 pub fn elevated_point(curve: &Elevated3, d: Scalar) -> GeomResult<Point3> {
+    elevated_point_with(curve, d, |d| plan_point(&curve.plan, d))
+}
+
+/// [`elevated_point`] with the plan's point read by `plan`.
+pub(crate) fn elevated_point_with(
+    curve: &Elevated3,
+    d: Scalar,
+    plan: impl Fn(Scalar) -> GeomResult<Point2>,
+) -> GeomResult<Point3> {
     if !d.is_finite() {
         return Err(invalid("plan distance must be finite"));
     }
-    let planar = plan_point(&curve.plan, d)?;
+    let planar = plan(d)?;
     // Every law, including the intrinsic profile with no closed form (#238).
     let height = crate::elevation::elevation_height(&curve.elevation, d)?;
     Ok(Point3::new(planar.x, planar.y, height))

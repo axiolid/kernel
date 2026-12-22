@@ -9,13 +9,13 @@
 //! Simpson reference, and the families whose plan is a line or a circle
 //! keep the exact-chord bound bit for bit.
 
-use axiolid_core::{Frame2, Point2, Point3, Scalar, Vec2, Vec3};
+use axiolid_core::{Frame2, Interval, Point2, Point3, Scalar, Vec2, Vec3};
 use axiolid_curve::{
     BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2, Circle2, CurvatureLaw,
     Curve2, Curve3, Elevated3, ElevationLaw, Intrinsic2, Line2,
 };
 use axiolid_evaluate::bound::{
-    certifies_flattening3, chord_bound3, ElevatedPositionTable, SeamSide,
+    certifies_flattening3, chord_bound3, ChordReader3, ElevatedPositionTable, SeamSide,
 };
 use axiolid_evaluate::curve::{derivative3, evaluate3, second_derivative3};
 use axiolid_evaluate::elevated::{banked_chord_bound, elevated_chord_bound};
@@ -601,5 +601,44 @@ fn the_jet_over_an_intrinsic_plan_is_the_curves_own() {
         assert_eq!(point, table.point3(d).unwrap().0);
         assert_eq!(c1, derivative3(&curve, d).unwrap());
         assert_eq!(c2, second_derivative3(&curve, d).unwrap());
+    }
+}
+
+/// The reader shared by many spans (#487) over intrinsic and chain plans: the
+/// evaluator's points bit for bit, and a bound that covers the exact arc.
+#[test]
+fn a_shared_reader_covers_the_evaluated_ends_of_a_fast_harmonic_plan() {
+    let tolerance = 1e-3;
+    for (name, curve, shift, end) in [
+        ("elevated", harmonic_elevated(AMPLITUDE), 0.0, 100.0),
+        ("banked", harmonic_banked(AMPLITUDE), 0.0, 100.0),
+        ("elevated over a chain", chain_elevated(), 20.0, 120.0),
+        ("banked over a chain", chain_banked(), 20.0, 120.0),
+    ] {
+        let reader = ChordReader3::new(&curve, Interval::new(0.0, end), tolerance);
+        for (lo, hi) in [(96.4375, 96.5625), (40.0, 40.125), (3.0, 3.0625)] {
+            let (lo, hi) = (lo + shift, hi + shift);
+            let points = if shift > 0.0 {
+                chain_points(lo, hi)
+            } else {
+                harmonic_points(AMPLITUDE, lo, hi)
+            };
+            let a = evaluate3(&curve, lo).expect("a point");
+            let b = evaluate3(&curve, hi).expect("a point");
+            assert_eq!(reader.point(lo).expect("a point"), a, "{name}");
+            assert_eq!(reader.point(hi).expect("a point"), b, "{name}");
+            let exact = points
+                .into_iter()
+                .filter(|&(s, _)| s <= hi)
+                .map(|(_, p)| segment_distance(p, a, b))
+                .fold(0.0, Scalar::max);
+            let shared = reader.chord_bound(lo, hi).expect("a bound");
+            let one_off = chord_bound3(&curve, lo, hi).expect("a bound");
+            assert!(shared >= exact, "{name}: {shared:e} below {exact:e}");
+            assert!(
+                shared <= one_off + tolerance / 64.0,
+                "{name}: {shared:e} against {one_off:e}"
+            );
+        }
     }
 }

@@ -54,6 +54,7 @@ ELEVATED = f"{EVAL}/src/bound/elevated_positions.rs"
 BOUND = f"{EVAL}/src/bound.rs"
 CHAIN = f"{EVAL}/src/chain.rs"
 CURVE = f"{EVAL}/src/curve.rs"
+READER = f"{EVAL}/src/bound/reader.rs"
 PATHS = "crates/execution/compile/src/deviation/paths.rs"
 
 TABLE = ["-p", "axiolid-evaluate", "--all-features", "--test", "chain_position_table"]
@@ -170,6 +171,20 @@ MUTANTS = [
      "    has_intrinsic_profile(&base.elevation).then_some(UNCERTIFIED_DIRECTRIX_POINTS)",
      "    (matches!(base.plan.as_ref(), Curve2::Chain(_)) || has_intrinsic_profile(&base.elevation))\n"
      "        .then_some(UNCERTIFIED_DIRECTRIX_POINTS)", [TUBE]),
+    # The readers shared by many spans (#487).
+    ("a shared read of a piece uses the placement before it", CHAIN,
+     "        match self.placements.get(index) {",
+     "        match self.placements.get(index.saturating_sub(1)) {", [TABLE]),
+    ("a shared reader bounds a span across a join", READER,
+     "        if a == b || breaks_inside(&self.breaks, a, b) {\n            return None;\n        }\n"
+     "        match (self.curve",
+     "        if a == b {\n            return None;\n        }\n        match (self.curve", [TABLE]),
+    ("the shared table is as coarse as the tolerance", READER,
+     "const TABLE_SHARE: Scalar = 1.0 / 256.0;",
+     "const TABLE_SHARE: Scalar = 1.0;", [TABLE]),
+    ("a reader refuses what its table does not reach", READER,
+     "        self.shared_bound(a, b)\n            .or_else(|| chord_bound2(self.curve, a, b))",
+     "        self.shared_bound(a, b)", [TABLE]),
 ]
 
 probe_lib.main(MUTANTS, timeout=TIMEOUT, reject_uncompiled=True)

@@ -44,6 +44,7 @@
 //! `z'` and `z''` in closed form), and [`ElevatedPositionTable::jet_errors`]
 //! bounds how far each is from the exact one.
 
+use axiolid_contracts::GeomResult;
 use axiolid_core::{Point3, Scalar, Vec3};
 use axiolid_curve::{Curve2, Curve3, Elevated3, ElevationLaw};
 
@@ -51,6 +52,7 @@ use super::interval::Iv;
 use super::{
     frame_stretch2, inflate, ordered, ChainPositionTable, IntrinsicPositionTable, SeamSide,
 };
+use crate::chain::PlacedChain;
 
 /// The certified positions of the plan of an [`ElevatedPositionTable`].
 #[derive(Debug, Clone)]
@@ -68,6 +70,8 @@ pub struct ElevatedPositionTable {
     plan: PlanPositions,
     curve: Curve3,
     end: Scalar,
+    /// The plan's whole length.
+    length: Scalar,
 }
 
 impl ElevatedPositionTable {
@@ -97,19 +101,22 @@ impl ElevatedPositionTable {
         if !crate::elevated::certifies_elevated(base) {
             return None;
         }
-        let plan = match base.plan.as_ref() {
-            Curve2::Intrinsic(plan) => {
-                PlanPositions::Intrinsic(IntrinsicPositionTable::new2(plan, error, end)?)
-            }
-            Curve2::Chain(chain) => {
-                PlanPositions::Chain(ChainPositionTable::new(chain, error, end)?)
-            }
+        let (plan, length) = match base.plan.as_ref() {
+            Curve2::Intrinsic(plan) => (
+                PlanPositions::Intrinsic(IntrinsicPositionTable::new2(plan, error, end)?),
+                plan.length,
+            ),
+            Curve2::Chain(chain) => (
+                PlanPositions::Chain(ChainPositionTable::new(chain, error, end)?),
+                chain.length()?,
+            ),
             _ => return None,
         };
         Some(Self {
             plan,
             curve: curve.clone(),
             end,
+            length,
         })
     }
 
@@ -227,14 +234,7 @@ fn has_intrinsic_piece(law: &ElevationLaw) -> bool {
 /// documentation). `None` where the exact-chord bound is `None`, or where
 /// the table, the evaluator or the pivot refuses an end.
 pub(super) fn evaluated_chord_bound3(curve: &Curve3, a: Scalar, b: Scalar) -> Option<Scalar> {
-    let (law, base) = match curve {
-        Curve3::Elevated(e) => (crate::elevated::elevated_chord_bound(e, a, b)?, e),
-        Curve3::Banked(banked) => (
-            crate::elevated::banked_chord_bound(banked, a, b)?,
-            &banked.base,
-        ),
-        _ => return None,
-    };
+    let (law, base) = exact_chord_bound3(curve, a, b)?;
     let (start, length) = match base.plan.as_ref() {
         Curve2::Intrinsic(plan) => (plan.start, plan.length),
         Curve2::Chain(chain) => (chain.start, chain.length()?),
@@ -250,9 +250,68 @@ pub(super) fn evaluated_chord_bound3(curve: &Curve3, a: Scalar, b: Scalar) -> Op
     let origin = start.origin.abs().max_element();
     let floor = 64.0 * Scalar::EPSILON * (1.0 + origin + stretch * hi);
     let table = ElevatedPositionTable::new(curve, (law / 8.0).max(floor), hi.min(length))?;
+    let plan = match base.plan.as_ref() {
+        Curve2::Chain(chain) => Some(PlacedChain::new(chain, hi).ok()?),
+        _ => None,
+    };
+    ends_charged(curve, law, &table, plan.as_ref(), (lo, hi))
+}
+
+/// The chord bound of the curve as defined (its exact ends), and its base.
+fn exact_chord_bound3(curve: &Curve3, a: Scalar, b: Scalar) -> Option<(Scalar, &Elevated3)> {
+    match curve {
+        Curve3::Elevated(e) => Some((crate::elevated::elevated_chord_bound(e, a, b)?, e)),
+        Curve3::Banked(banked) => Some((
+            crate::elevated::banked_chord_bound(banked, a, b)?,
+            &banked.base,
+        )),
+        _ => None,
+    }
+}
+
+/// [`evaluated_chord_bound3`] read from a table and a plan's placements
+/// built once for many spans (#487): the bound charges the table's own
+/// error.
+pub(super) fn chord_bound3_from(
+    curve: &Curve3,
+    table: &ElevatedPositionTable,
+    plan: Option<&PlacedChain<'_>>,
+    a: Scalar,
+    b: Scalar,
+) -> Option<Scalar> {
+    let (law, _) = exact_chord_bound3(curve, a, b)?;
+    ends_charged(curve, law, table, plan, ordered(a, b))
+}
+
+/// The evaluator's point of `curve` at `d`, its chain plan read through
+/// `plan`'s placements where given; the same bits either way.
+pub(super) fn point3_through(
+    curve: &Curve3,
+    plan: Option<&PlacedChain<'_>>,
+    d: Scalar,
+) -> GeomResult<Point3> {
+    match (curve, plan) {
+        (Curve3::Elevated(e), Some(plan)) => {
+            crate::arc_length::elevated_point_with(e, d, |d| plan.point(d))
+        }
+        (Curve3::Banked(b), Some(plan)) => {
+            crate::banked::banked_point_with(b, d, |d| plan.point(d))
+        }
+        _ => crate::curve::evaluate3(curve, d),
+    }
+}
+
+/// `law`, plus the larger distance of the evaluated ends from the exact ones.
+fn ends_charged(
+    curve: &Curve3,
+    law: Scalar,
+    table: &ElevatedPositionTable,
+    plan: Option<&PlacedChain<'_>>,
+    (lo, hi): (Scalar, Scalar),
+) -> Option<Scalar> {
     let gap = |s: Scalar, side: SeamSide| {
-        let (exact, error) = table.point3_on(s.min(length), side)?;
-        let read = crate::curve::evaluate3(curve, s).ok()?;
+        let (exact, error) = table.point3_on(s.min(table.length), side)?;
+        let read = point3_through(curve, plan, s).ok()?;
         let d = [read.x - exact.x, read.y - exact.y, read.z - exact.z]
             .map(|c| Iv::point(c).sq())
             .into_iter()

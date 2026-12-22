@@ -4,13 +4,15 @@
 //! closed-form heading, the cubic's binomial series, circles and lines in
 //! closed form, and the equivalent piecewise `Intrinsic2` as a cross-check.
 
-use axiolid_core::{Frame2, Point2, Scalar, Vec2};
+use axiolid_core::{Frame2, Interval, Point2, Scalar, Vec2};
 use axiolid_curve::{
     BSplineCurve2, Chain2, ChainPiece2, CurvatureLaw, Curve2, Intrinsic2, KnotSpec, Line2,
     Sinusoid2,
 };
-use axiolid_evaluate::bound::{ChainPositionTable, IntrinsicPositionTable, SeamSide};
-use axiolid_evaluate::chain_point;
+use axiolid_evaluate::bound::{
+    chord_bound2, ChainPositionTable, ChordReader2, IntrinsicPositionTable, SeamSide,
+};
+use axiolid_evaluate::{chain_point, evaluate2};
 
 // --- references --------------------------------------------------------------
 
@@ -549,4 +551,98 @@ fn what_no_table_covers_is_refused() {
     assert!(table.point2(6.5).is_none() && table.point2(-1.0).is_none());
     assert!(table.point2(Scalar::NAN).is_none());
     assert!(table.point2(6.0).is_some());
+}
+
+/// A reader shared by many spans (#487) gives the evaluator's points bit for
+/// bit and certified bounds: at least the evaluated ends' distance from the
+/// exact curve, at most the one-off bound and the shared table's own error.
+#[test]
+fn a_shared_reader_reads_as_the_one_off_functions_do() {
+    let tolerance = 1e-3;
+    let harmonic = harmonic();
+    let Some(ChainPiece2::Intrinsic { curvature, length }) = harmonic.pieces.last() else {
+        panic!("the harmonic piece");
+    };
+    let alone = Curve2::Intrinsic(Intrinsic2::new(harmonic.start, curvature.clone(), *length));
+    for (name, curve, end) in [
+        ("harmonic chain", Curve2::Chain(harmonic.clone()), 120.0),
+        (
+            "layout",
+            Curve2::Chain(layout()),
+            layout().length().expect("a length"),
+        ),
+        ("harmonic", alone, *length),
+    ] {
+        let reader = ChordReader2::new(&curve, Interval::new(0.0, end), tolerance);
+        let mut bounded = 0;
+        let mut off: Scalar = 0.0;
+        for k in 0..960 {
+            let (a, b) = (
+                end * Scalar::from(k) / 960.0,
+                end * Scalar::from(k + 1) / 960.0,
+            );
+            assert_eq!(
+                reader.point(a).expect("a point"),
+                evaluate2(&curve, a).expect("a point"),
+                "{name} at {a}"
+            );
+            // A span across a join has no bound either way.
+            let one_off = chord_bound2(&curve, a, b);
+            let shared = reader.chord_bound(a, b);
+            assert_eq!(one_off.is_some(), shared.is_some(), "{name} [{a}, {b}]");
+            let (Some(one_off), Some(shared)) = (one_off, shared) else {
+                continue;
+            };
+            bounded += 1;
+            assert!(
+                shared <= one_off + tolerance / 64.0,
+                "{name} [{a}, {b}]: {shared:e} against {one_off:e}"
+            );
+            // The evaluated upper end is that far off an exact point.
+            let gap = match &curve {
+                Curve2::Chain(chain) => ChainPositionTable::new(chain, 1e-9, end)
+                    .filter(|_| k % 60 == 0)
+                    .and_then(|table| table.point2_on(b, SeamSide::Incoming)),
+                Curve2::Intrinsic(plan) => IntrinsicPositionTable::new2(plan, 1e-9, end)
+                    .filter(|_| k % 60 == 0)
+                    .and_then(|table| table.point2(b)),
+                _ => None,
+            }
+            .map_or(0.0, |(exact, error)| {
+                dist(exact, evaluate2(&curve, b).expect("a point")) - error
+            });
+            off = off.max(gap);
+            assert!(shared >= gap, "{name} [{a}, {b}]: {shared:e} below {gap:e}");
+        }
+        assert!(bounded > 900, "{name}: {bounded} bounded spans");
+        // The harmonic's evaluated points are off by far more than a table
+        // error, so the reader did charge them.
+        if name != "layout" {
+            assert!(off > 1e-3, "{name}: the reference moved: {off:e}");
+        }
+    }
+}
+
+/// A reader over part of a chain answers outside it too, by the one-off
+/// functions.
+#[test]
+fn a_reader_answers_outside_its_interval() {
+    let chain = harmonic();
+    let curve = Curve2::Chain(chain);
+    let reader = ChordReader2::new(&curve, Interval::new(0.0, 10.0), 1e-3);
+    for (a, b) in [(90.0, 90.1), (110.0, 110.0), (30.0, 29.9)] {
+        assert_eq!(reader.chord_bound(a, b), chord_bound2(&curve, a, b));
+        assert!(reader.chord_bound(a, b).is_some());
+        assert_eq!(
+            reader.point(b).expect("a point"),
+            evaluate2(&curve, b).expect("a point")
+        );
+    }
+    assert!(reader.point(121.0).is_err());
+    // A join just inside a span, within the slack a piece's end is read with,
+    // still cuts it.
+    let reader = ChordReader2::new(&curve, Interval::new(0.0, 120.0), 1e-3);
+    let past = 20.0 + 1e-11;
+    assert!(chord_bound2(&curve, 19.0, past).is_none());
+    assert!(reader.chord_bound(19.0, past).is_none());
 }

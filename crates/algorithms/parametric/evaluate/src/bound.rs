@@ -101,6 +101,7 @@ mod offset;
 mod pair;
 mod position_table;
 mod positions;
+mod reader;
 mod section;
 mod separation;
 
@@ -111,6 +112,7 @@ pub use intrinsic::{intrinsic_chord_bound2, intrinsic_chord_bound3, intrinsic_de
 pub use offset::{offset_chord_bound2, offset_chord_bound3, offset_point2, offset_point3};
 pub use position_table::{IntrinsicPositionTable, MAX_TABLE_PANELS};
 pub use positions::{IntrinsicPositions, MAX_POSITION_PANELS};
+pub use reader::{ChordReader2, ChordReader3};
 pub use separation::ParameterSeparation;
 
 /// Relative inflation applied to every returned bound, so the rounding of

@@ -76,7 +76,7 @@ use crate::arc_length::intrinsic_tangent;
 use crate::arc_parameter::{parameter_at_arc_length2, ARC_LENGTH_TOLERANCE};
 use crate::chain::{
     check_local_start, check_well_formed, curvature_bound, local_frame, parametric_bend,
-    parametric_plan_jet, unit, Placement,
+    parametric_plan_jet, unit, PlacedChain, Placement,
 };
 use crate::curve::{derivative2, domain2, evaluate2};
 use crate::station::{CurveLengths, POINT_ROUNDING};
@@ -400,9 +400,36 @@ pub(crate) fn evaluated_chain_chord_bound(chain: &Chain2, a: Scalar, b: Scalar) 
     let origin = chain.start.origin.abs().max_element();
     let floor = 64.0 * Scalar::EPSILON * (1.0 + origin + stretch * hi);
     let table = ChainPositionTable::new(chain, (law / 8.0).max(floor), hi.min(total))?;
+    let placed = PlacedChain::new(chain, hi).ok()?;
+    ends_charged(law, &table, &placed, lo, hi)
+}
+
+/// [`evaluated_chain_chord_bound`] read from a table and placements built
+/// once for many spans (#487): the table's own error, whatever it was built
+/// at, is what the bound charges.
+pub(super) fn chain_chord_bound_from(
+    chain: &Chain2,
+    table: &ChainPositionTable,
+    placed: &PlacedChain<'_>,
+    a: Scalar,
+    b: Scalar,
+) -> Option<Scalar> {
+    let (lo, hi) = super::ordered(a, b);
+    let law = crate::chain::exact_chain_chord_bound(chain, lo, hi)?;
+    ends_charged(law, table, placed, lo, hi)
+}
+
+/// `law`, plus the larger distance of the evaluated ends from the exact ones.
+fn ends_charged(
+    law: Scalar,
+    table: &ChainPositionTable,
+    placed: &PlacedChain<'_>,
+    lo: Scalar,
+    hi: Scalar,
+) -> Option<Scalar> {
     let gap = |s: Scalar, side: SeamSide| {
-        let (exact, error) = table.point2_on(s.min(total), side)?;
-        let read = crate::chain::chain_point(chain, s).ok()?;
+        let (exact, error) = table.point2_on(s.min(table.total), side)?;
+        let read = placed.point(s).ok()?;
         let d = [read.x - exact.x, read.y - exact.y]
             .map(|c| Iv::point(c).sq())
             .into_iter()

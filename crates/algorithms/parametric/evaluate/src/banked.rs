@@ -37,7 +37,7 @@
 //! trigonometry only.
 
 use axiolid_contracts::{GeomError, GeomResult};
-use axiolid_core::{Frame3, Point3, Scalar, Vec3};
+use axiolid_core::{Frame3, Point2, Point3, Scalar, Vec3};
 use axiolid_curve::{BankError, Banked3, CantForm, CantLaw, CantPiece, CantValue};
 
 use crate::arc_length::{elevated_point, elevated_tangent};
@@ -131,13 +131,31 @@ fn covered(curve: &Banked3, d: Scalar) -> GeomResult<()> {
 /// The centreline's refusals, and the pivot and cant laws' by name
 /// outside their span.
 pub fn banked_point(curve: &Banked3, d: Scalar) -> GeomResult<Point3> {
+    banked_raised(curve, d, || elevated_point(&curve.base, d))
+}
+
+/// [`banked_point`] with the plan's point read by `plan`.
+pub(crate) fn banked_point_with(
+    curve: &Banked3,
+    d: Scalar,
+    plan: impl Fn(Scalar) -> GeomResult<Point2>,
+) -> GeomResult<Point3> {
+    banked_raised(curve, d, || {
+        crate::arc_length::elevated_point_with(&curve.base, d, plan)
+    })
+}
+
+fn banked_raised(
+    curve: &Banked3,
+    d: Scalar,
+    base: impl FnOnce() -> GeomResult<Point3>,
+) -> GeomResult<Point3> {
     if !d.is_finite() {
         return Err(invalid("plan distance must be finite"));
     }
     covered(curve, d)?;
     let (pivot, _) = curve.pivot_at(d).map_err(refused)?;
-    let base = elevated_point(&curve.base, d)?;
-    Ok(base + pivot * Vec3::Z)
+    Ok(base()? + pivot * Vec3::Z)
 }
 
 /// Derivative of [`banked_point`] in plan distance: `(p, g + e')`. Not

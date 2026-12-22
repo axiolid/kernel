@@ -196,9 +196,15 @@ fn piece_local(index: usize, piece: &ChainPiece2, s: Scalar) -> GeomResult<(Vec2
     }
 }
 
-/// The piece at distance `s`, its local distance, and its placement.
-fn locate(chain: &Chain2, s: Scalar) -> GeomResult<(usize, Scalar, Placement)> {
+/// The piece at distance `s` and its local distance, `s` read as the end
+/// where it is a rounding step past it. The pieces before it are not read.
+fn locate_piece(chain: &Chain2, s: Scalar) -> GeomResult<(usize, Scalar)> {
     check_well_formed(chain)?;
+    piece_of(chain, s)
+}
+
+/// [`locate_piece`] of a chain already checked.
+fn piece_of(chain: &Chain2, s: Scalar) -> GeomResult<(usize, Scalar)> {
     if !s.is_finite() {
         return Err(invalid(
             "distance along an arc-length chain must be finite".into(),
@@ -218,15 +224,65 @@ fn locate(chain: &Chain2, s: Scalar) -> GeomResult<(usize, Scalar, Placement)> {
             "distance {s} is outside the arc-length chain [0, {total}]"
         )));
     };
+    Ok((index, local))
+}
+
+/// The piece at distance `s`, its local distance, and its placement.
+fn locate(chain: &Chain2, s: Scalar) -> GeomResult<(usize, Scalar, Placement)> {
+    let (index, local) = locate_piece(chain, s)?;
     let mut placement = Placement::IDENTITY;
     for (before, piece) in chain.pieces[..index].iter().enumerate() {
-        let (end, tangent) = piece_local(before, piece, piece.length())?;
-        placement = Placement {
-            origin: placement.place(end),
-            x: unit(placement.turn(tangent), "chain join")?,
-        };
+        placement = next_placement(before, piece, placement)?;
     }
     Ok((index, local, placement))
+}
+
+/// Where the piece after `piece`, placed at `placement`, starts.
+fn next_placement(
+    index: usize,
+    piece: &ChainPiece2,
+    placement: Placement,
+) -> GeomResult<Placement> {
+    let (end, tangent) = piece_local(index, piece, piece.length())?;
+    Ok(Placement {
+        origin: placement.place(end),
+        x: unit(placement.turn(tangent), "chain join")?,
+    })
+}
+
+/// A chain whose placements are walked once, up to an end, so that every
+/// point read after that costs its own piece only (#487). The points are
+/// [`chain_point`]'s, bit for bit.
+#[derive(Debug, Clone)]
+pub(crate) struct PlacedChain<'a> {
+    chain: &'a Chain2,
+    placements: Vec<Placement>,
+}
+
+impl<'a> PlacedChain<'a> {
+    /// The chain read over `[0, end]`.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`chain_point`] refuses the placement at `end` for.
+    pub(crate) fn new(chain: &'a Chain2, end: Scalar) -> GeomResult<Self> {
+        let (last, _) = locate_piece(chain, end)?;
+        let mut placements = Vec::with_capacity(last + 1);
+        placements.push(Placement::IDENTITY);
+        for (index, piece) in chain.pieces[..last].iter().enumerate() {
+            placements.push(next_placement(index, piece, placements[index])?);
+        }
+        Ok(Self { chain, placements })
+    }
+
+    /// [`chain_point`] at `s`.
+    pub(crate) fn point(&self, s: Scalar) -> GeomResult<Point2> {
+        let (index, local) = piece_of(self.chain, s)?;
+        match self.placements.get(index) {
+            Some(&placement) => placed_point(self.chain, index, local, placement),
+            None => chain_point(self.chain, s),
+        }
+    }
 }
 
 fn to_world(frame: &Frame2, v: Vec2) -> Vec2 {
@@ -240,6 +296,15 @@ fn to_world(frame: &Frame2, v: Vec2) -> Vec2 {
 /// [module documentation](self) for the accuracy contract and refusals.
 pub fn chain_point(chain: &Chain2, s: Scalar) -> GeomResult<Point2> {
     let (index, local, placement) = locate(chain, s)?;
+    placed_point(chain, index, local, placement)
+}
+
+fn placed_point(
+    chain: &Chain2,
+    index: usize,
+    local: Scalar,
+    placement: Placement,
+) -> GeomResult<Point2> {
     let (p, _) = piece_local(index, &chain.pieces[index], local)?;
     let v = to_world(&chain.start, placement.place(p));
     Ok(Point2::new(
@@ -297,8 +362,9 @@ pub fn chain_chord_bound(chain: &Chain2, a: Scalar, b: Scalar) -> Option<Scalar>
 
 /// Certified chord bound of a chain over arc lengths `[a, b]` inside one
 /// piece (#232) for the chain as defined (its exact ends); `None` across a
-/// join, for a span outside the chain, a piece whose curve has no certified
-/// bound, or a chain that does not evaluate.
+/// join, for a span outside the chain, a malformed chain, or a piece whose
+/// curve has no certified bound or does not evaluate. The pieces before it
+/// are not read: a rigid placement does not change the bound.
 ///
 /// A chain is parameterised by arc length, so `|c''|` is its curvature.
 /// An intrinsic piece bounds that from its law; a parametric piece is the
@@ -309,7 +375,7 @@ pub fn chain_chord_bound(chain: &Chain2, a: Scalar, b: Scalar) -> Option<Scalar>
 #[must_use]
 pub(crate) fn exact_chain_chord_bound(chain: &Chain2, a: Scalar, b: Scalar) -> Option<Scalar> {
     let (lo, hi) = (a.min(b), a.max(b));
-    let (index, local_lo, _) = locate(chain, lo).ok()?;
+    let (index, local_lo) = locate_piece(chain, lo).ok()?;
     let piece = &chain.pieces[index];
     // The piece start summed exactly as `Chain2::piece_at` sums it, so both
     // ends are read at the parameters evaluation reads them at.
@@ -412,7 +478,7 @@ pub(crate) fn parametric_bend(curve: &Curve2, u: Scalar) -> GeomResult<Vec2> {
 /// stretch.
 pub(crate) fn chain_plan_bounds(chain: &Chain2, a: Scalar, b: Scalar) -> Option<(Scalar, Scalar)> {
     let (lo, hi) = (a.min(b), a.max(b));
-    let (index, local_lo, _) = locate(chain, lo).ok()?;
+    let (index, local_lo) = locate_piece(chain, lo).ok()?;
     let piece = &chain.pieces[index];
     let begin = chain.pieces[..index]
         .iter()

@@ -23,6 +23,12 @@ caret rule for `0.x` versions.
   tessellated with that wall or sector inside out and not reported a solid
   (#503).
 
+### Changed
+
+- A compiled polyline of a chain, or of an elevated or banked curve over a
+  measured plan, builds its position table once instead of at every span
+  (#487).
+
 ## [0.3.51] - 2026-12-22
 
 ### Added
