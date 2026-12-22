@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-22
+
 ### Changed
 
 - `max_candidate_pairs` and `candidate_pairs` are defined as every triangle a

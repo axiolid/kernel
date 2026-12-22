@@ -8,7 +8,7 @@ Feature-gated facade for Axiolid's format-neutral geometry stack.
 
 | | |
 | --- | --- |
-| Latest release | 0.5.2 (2026-11-14) |
+| Latest release | 0.5.3 (2026-12-22) |
 | crates.io | [`axiolid`](https://crates.io/crates/axiolid) |
 | Layer | facade (`facade`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid/index.html) · [docs.rs](https://docs.rs/axiolid) |
@@ -134,14 +134,12 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.5.2 (2026-11-14):
+Latest release, 0.5.3 (2026-12-22):
 
 ### Added
 
-- `Application::hidden_lines` and `visible_faces` honour see-through
-  triangles (`HiddenLineMesh::with_occlusion`): both portable providers claim
-  them (ADR 0111, #496). Each claim has its own conformance suite, run once
-  per process and only by a call with a see-through triangle; a failure
-  refuses the call as the case `see-through claim` of the provider's report.
+- `height_field` re-exports `axiolid-height-field` under the `height-field`
+  feature: envelopes of triangulated terrains and planes over convex regions,
+  with switch curves and the solids between two fields (#493, ADR 0113).
 
 Full history: [`crates/facade/axiolid/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/facade/axiolid/CHANGELOG.md)

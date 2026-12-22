@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-22
+
 ### Added
 
 - `Beside` and `Affine` decide the sign of an affine form at the points just

@@ -8,7 +8,7 @@ Exact arrangement of straight segments on rational points, with face tracing.
 
 | | |
 | --- | --- |
-| Latest release | 0.1.2 (2026-11-14) |
+| Latest release | 0.1.3 (2026-12-22) |
 | crates.io | [`axiolid-exact-arrangement`](https://crates.io/crates/axiolid-exact-arrangement) |
 | Layer | algorithms (`algorithm.planar`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_exact_arrangement/index.html) · [docs.rs](https://docs.rs/axiolid-exact-arrangement) |
@@ -29,15 +29,22 @@ It is the shared source of truth for those signs: the plane section of `axiolid-
 
 ## Changes
 
-Latest release, 0.1.2 (2026-11-14):
+Latest release, 0.1.3 (2026-12-22):
 
 ### Added
 
-- `faces`, `Faces` and `FaceId` (#490, ADR 0109): the face on each side of every piece of
-  an arrangement, nested components included, numbered from the unbounded face 0; with `V`
-  vertices, `E` pieces and `C` components the count satisfies `V - E + F = 1 + C`.
-- `Nearest` and, on `ExactPoints`, `nearest_on_segment`, `foot`, `compare_distance` and
-  `compare_line_distance`: exact distance predicates with no square root, decided through
-  the interval tier and `Dyadic`.
+- `Beside` and `Affine` decide the sign of an affine form at the points just
+  beside a piece, exactly and for both sides at once (#493, #494).
+- `PairBudget::charge` counts several pairs found at once (#489).
+
+### Changed
+
+- The box of a point (`ExactPoints::bounds`) depends only on its position, not
+  on the homogeneous coordinates it was pushed with, and every position that is
+  a binary64 number is stored as one. The pairs `arrange` counts no longer
+  change with the order a point was constructed in (#482).
+- `ExactPoints::locate` skips the edges whose boxes lie above or below the
+  point, so nesting many small holes in a large ring no longer costs an exact
+  orientation per edge (#494).
 
 Full history: [`crates/algorithms/planar/exact-arrangement/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/exact-arrangement/CHANGELOG.md)

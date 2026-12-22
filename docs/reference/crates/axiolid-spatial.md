@@ -8,7 +8,7 @@ Acceleration structures: BVH and uniform point grid, and their queries; barycent
 
 | | |
 | --- | --- |
-| Latest release | 0.3.6 (2026-11-07) |
+| Latest release | 0.3.7 (2026-12-22) |
 | crates.io | [`axiolid-spatial`](https://crates.io/crates/axiolid-spatial) |
 | Facade | [`axiolid`](./axiolid) feature `spatial` |
 | Layer | algorithms (`algorithm.query`) |
@@ -25,11 +25,11 @@ Deterministic, callback-based spatial acceleration: a median-split BVH over boun
 
 ## Changes
 
-Latest release, 0.3.6 (2026-11-07):
+Latest release, 0.3.7 (2026-12-22):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `Bvh::query_aabb_from_top` yields the items that overlap a box one by one,
+  highest first, and works only for the items taken (#489, #494).
 
 Full history: [`crates/algorithms/query/spatial/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/spatial/CHANGELOG.md)

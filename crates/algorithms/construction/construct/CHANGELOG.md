@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
 ### Fixed
 
 - A planar sector swept by a partial turn is used reversed where its profile

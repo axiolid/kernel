@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-22
+
 ### Added
 
 - `Bvh::query_aabb_from_top` yields the items that overlap a box one by one,

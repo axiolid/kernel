@@ -8,7 +8,7 @@ Analytic and spline curve/surface evaluation, jets, and inversion.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.23 (2026-11-14) |
+| Latest release | 0.3.24 (2026-12-22) |
 | crates.io | [`axiolid-evaluate`](https://crates.io/crates/axiolid-evaluate) |
 | Facade | [`axiolid`](./axiolid) feature `evaluate` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -45,17 +45,23 @@ intrinsics, threading or feature gates.
 
 ## Changes
 
-Latest release, 0.3.23 (2026-11-14):
+Latest release, 0.3.24 (2026-12-22):
 
 ### Added
 
-- `station::FrameLaw::rates`, `FrameRates` and `RateBounds` (#406): certified
-  bounds of a section frame law's forward rate, rise, bend toward the lateral
-  and up axes and twist over a span, each with its value at the span's middle
-  read and that value's error. Frames read by quadrature (ellipses,
-  B-splines, offsets beside a line, circle, ellipse or B-spline) have them
-  from a certified second derivative of the exact curve; a span across a
-  point where their curvature may jump has none. `FrameLaw::bend` and
-  `has_bend` now cover frames read by quadrature as well.
+- `bound::ChordReader2` and `bound::ChordReader3` (#487): many points and
+  certified chord bounds of one curve over one interval, from one position
+  table and one walk of a chain's placements.
+
+### Changed
+
+- `flatten2` and `flatten3` read a chain, an intrinsic curve and an elevated
+  or banked curve over either through such a reader (#487). Flattening a 2 km
+  chain of 30 pieces at 1 cm takes 2.25 ms where it took 22.7 ms. The points
+  are the evaluator's as before; the bound now charges a table error of a
+  256th of the tolerance instead of an eighth of each span's own bound, so a
+  span just under the tolerance may be accepted that was halved before.
+- A chain's exact chord and derivative bounds no longer read the pieces before
+  the span's own.
 
 Full history: [`crates/algorithms/parametric/evaluate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/evaluate/CHANGELOG.md)

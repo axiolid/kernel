@@ -8,6 +8,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid
 
+### 0.5.3 - 2026-12-22
+
+### Added
+
+- `height_field` re-exports `axiolid-height-field` under the `height-field`
+  feature: envelopes of triangulated terrains and planes over convex regions,
+  with switch curves and the solids between two fields (#493, ADR 0113).
+
 ### 0.5.2 - 2026-11-14
 
 ### Added
@@ -953,6 +961,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-construct
+
+### 0.4.1 - 2026-12-22
+
+### Fixed
+
+- A planar sector swept by a partial turn is used reversed where its profile
+  segment leaves the axis, with its loop anticlockwise about its surface's
+  normal, as the full turn's annulus and cap are (#503).
 
 ### 0.4.0 - 2026-11-13
 
@@ -2843,6 +2859,25 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-evaluate
 
+### 0.3.24 - 2026-12-22
+
+### Added
+
+- `bound::ChordReader2` and `bound::ChordReader3` (#487): many points and
+  certified chord bounds of one curve over one interval, from one position
+  table and one walk of a chain's placements.
+
+### Changed
+
+- `flatten2` and `flatten3` read a chain, an intrinsic curve and an elevated
+  or banked curve over either through such a reader (#487). Flattening a 2 km
+  chain of 30 pieces at 1 cm takes 2.25 ms where it took 22.7 ms. The points
+  are the evaluator's as before; the bound now charges a table error of a
+  256th of the tolerance instead of an eighth of each span's own bound, so a
+  span just under the tolerance may be accepted that was halved before.
+- A chain's exact chord and derivative bounds no longer read the pieces before
+  the span's own.
+
 ### 0.3.23 - 2026-11-14
 
 ### Added
@@ -3657,6 +3692,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-exact
 
+### 0.1.5 - 2026-12-22
+
+### Added
+
+- `Enclosed`, a `Dyadic` with its enclosure kept beside it, and
+  `Arith::from_enclosed`, which lets the interval tier read that enclosure
+  instead of computing it at every decision (#494).
+
+### Changed
+
+- `Dyadic::enclosure` reads the mantissa's limbs instead of shifting a big
+  integer, so it allocates nothing. Its result is bit for bit the same (#494).
+
 ### 0.1.4 - 2026-11-07
 
 ### Added
@@ -3721,6 +3769,24 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-exact-arrangement
+
+### 0.1.3 - 2026-12-22
+
+### Added
+
+- `Beside` and `Affine` decide the sign of an affine form at the points just
+  beside a piece, exactly and for both sides at once (#493, #494).
+- `PairBudget::charge` counts several pairs found at once (#489).
+
+### Changed
+
+- The box of a point (`ExactPoints::bounds`) depends only on its position, not
+  on the homogeneous coordinates it was pushed with, and every position that is
+  a binary64 number is stored as one. The pairs `arrange` counts no longer
+  change with the order a point was constructed in (#482).
+- `ExactPoints::locate` skips the edges whose boxes lie above or below the
+  point, so nesting many small holes in a large ring no longer costs an exact
+  orientation per edge (#494).
 
 ### 0.1.2 - 2026-11-14
 
@@ -3981,7 +4047,42 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 - `RepairReport::attribute_fates` names every input channel's fate.
 
 
+## axiolid-height-field
+
+### 0.1.0 - 2026-12-22
+
+### Added
+
+- `HeightArrangement` overlays piecewise-linear height fields (triangulated
+  surfaces, or planes over convex plan regions) exactly over the plan and
+  returns their lower or upper envelope as one surface whose triangles name
+  their source, the curves where the source changes, and the closed solids
+  between two fields where one lies below the other, with their plan outlines
+  and volumes (#493, ADR 0113).
+
+
 ## axiolid-hidden-lines
+
+### 0.1.7 - 2026-12-22
+
+### Changed
+
+- Visible faces are several times faster with the same regions. A construction
+  site of 58,652 triangles in an axonometric view (terrain, a tower crane and
+  containers; `visible_site` in the benchmarks) takes 5.4 s where it took
+  26.6 s (#494).
+- Candidates are taken from the front, and a hidden edge or a settled image
+  point stops at the first layers. The stack of 30,000 triangles that #489
+  measured at 32 s takes 0.8 s, and the time grows linearly (#489, #494).
+- Every candidate the search yields is counted against `max_candidate_pairs`,
+  so the limit bounds the time on every layout. The count of a scene changes:
+  it falls where edges or faces are hidden, and can rise where a near plane
+  caps many solids (#489).
+
+### Fixed
+
+- `candidate_pairs` of the visible faces is the same when every triangle's
+  winding is reversed, as the contract says (#482).
 
 ### 0.1.6 - 2026-11-14
 
@@ -5162,6 +5263,28 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.52 - 2026-12-22
+
+### Fixed
+
+- A planar B-rep face's bound is measured at the mesh vertices its triangles
+  use. A vertex that a curved neighbour's pcurve had placed within its slack
+  was read where the topology has it, so the bound could be too small (#453).
+- A measured boolean's search leaves room for the readings and the rounding
+  floor its bound is widened by, so `meets_requested()` no longer fails by a
+  reading a finer search could have absorbed (#469).
+- An exact B-rep's curved face takes its side from the way its outer loop
+  runs, as the topology audit and mass properties read it. A revolved section
+  with a falling profile segment (a ring, a partial cylinder or cone) was
+  tessellated with that wall or sector inside out and not reported a solid
+  (#503).
+
+### Changed
+
+- A compiled polyline of a chain, or of an elevated or banked curve over a
+  measured plan, builds its position table once instead of at every span
+  (#487).
 
 ### 0.3.51 - 2026-12-22
 
@@ -7533,6 +7656,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-hidden-lines-contract
 
+### 0.1.8 - 2026-12-22
+
+### Changed
+
+- `max_candidate_pairs` and `candidate_pairs` are defined as every triangle a
+  provider's search yields, whether or not an exact test follows, so the limit
+  bounds the work on any layout (#489).
+
 ### 0.1.7 - 2026-11-14
 
 ### Added
@@ -9722,6 +9853,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-reference
 
+### 0.3.20 - 2026-12-22
+
+### Changed
+
+- Requires `axiolid-evaluate` 0.3.24, whose `bound::ChordReader2` and
+  `bound::ChordReader3` this crate re-exports with `bound` (#487).
+
 ### 0.3.19 - 2026-11-14
 
 ### Added
@@ -10239,6 +10377,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-spatial
+
+### 0.3.7 - 2026-12-22
+
+### Added
+
+- `Bvh::query_aabb_from_top` yields the items that overlap a box one by one,
+  highest first, and works only for the items taken (#489, #494).
 
 ### 0.3.6 - 2026-11-07
 

@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.51 (2026-12-22) |
+| Latest release | 0.3.52 (2026-12-22) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,18 +128,26 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.51 (2026-12-22):
+Latest release, 0.3.52 (2026-12-22):
 
-### Added
+### Fixed
 
-- `DeviationReport::two_sided` bounds the distance between the exact shape
-  and the mesh in both directions, so it also covers material the mesh has
-  and the exact shape lacks; `DeviationContribution::mesh_to_exact` is each
-  part's own other direction (#492, ADR 0080). `two_sided` is `None` where
-  one direction is not certified: a boolean whose exact result has a curved
-  face (#348), a tube along an ellipse, a B-spline or an elevated or banked
-  curve, and a corner mitred beside an arc. `bound` and `meets_requested()`
-  are unchanged. Around a B-rep face with edges that have no pcurve
-  `two_sided` can be larger than `bound`.
+- A planar B-rep face's bound is measured at the mesh vertices its triangles
+  use. A vertex that a curved neighbour's pcurve had placed within its slack
+  was read where the topology has it, so the bound could be too small (#453).
+- A measured boolean's search leaves room for the readings and the rounding
+  floor its bound is widened by, so `meets_requested()` no longer fails by a
+  reading a finer search could have absorbed (#469).
+- An exact B-rep's curved face takes its side from the way its outer loop
+  runs, as the topology audit and mass properties read it. A revolved section
+  with a falling profile segment (a ring, a partial cylinder or cone) was
+  tessellated with that wall or sector inside out and not reported a solid
+  (#503).
+
+### Changed
+
+- A compiled polyline of a chain, or of an elevated or banked curve over a
+  measured plan, builds its position table once instead of at every span
+  (#487).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

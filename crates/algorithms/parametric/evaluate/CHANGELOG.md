@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-22
+
 ### Added
 
 - `bound::ChordReader2` and `bound::ChordReader3` (#487): many points and

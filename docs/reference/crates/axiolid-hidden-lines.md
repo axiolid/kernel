@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.6 (2026-11-14) |
+| Latest release | 0.1.7 (2026-12-22) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -77,54 +77,25 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.6 (2026-11-14):
+Latest release, 0.1.7 (2026-12-22):
 
-### Added
+### Changed
 
-- `ScalarHiddenLines` and `ScanHiddenLines` honour see-through triangles and
-  claim them through `supports_occlusion` (ADR 0111, #496). A see-through
-  triangle hides nothing; a visible piece counts in `seen_through` the
-  see-through triangles of nonzero image area whose plane is strictly in
-  front of it and whose image holds the point shifted by `(ε, ε²)`, decided
-  with the perturbed image-side clips of the caps, in orthographic and
-  perspective views. A visible gap is split where that count changes, found
-  by one sweep over the sorted span ends (O(G log G) exact comparisons for G
-  see-through spans over an edge), and a hidden piece is not split. Without a see-through triangle no step of this
-  runs: the drawing, the evidence and the exact work are unchanged. A
-  `PerTriangle` occlusion slice of the wrong length, or an unknown occlusion
-  mode, is `InvalidInput` naming the mesh.
-- `ScalarVisibleFaces`, `ScanVisibleFaces` and `UnprunedVisibleFaces` honour
-  see-through triangles and claim them (ADR 0111, #496). A side whose front
-  holds a see-through triangle gets its stack: the other candidates grouped
-  into exact depth layers down to the first one holding an opaque triangle or
-  a cap, found by one linear pass for the occluder and a binary insertion for
-  the layers between; each of these extra depth comparisons counts against
-  `max_candidate_pairs`. A region is a maximal region of one source and one
-  stack, `VisibleRegion::behind` lists the stack without the region's own
-  layer-0 entry, the output breaks a tie of mesh, source and outer ring by
-  `behind`, and `tied_sides` also counts a side with a tie behind its front.
-  The entries are bounded by `max_behind_surfaces` (`BudgetExceeded`,
-  `visible-face behind surfaces`). The prune keeps every edge behind a
-  see-through triangle, since it hides nothing. A face group that mixes
-  see-through and opaque triangles is `InvalidInput` naming the mesh, and
-  `FaceGroups::Planar` joins two triangles only when their occlusion is
-  equal. Without a see-through triangle no extra comparison is made and the
-  regions and evidence are unchanged.
-- `scenario/hidden-lines` and `scenario/visible-faces` gain a
-  `glazed-isometric` grid, the isometric one with every third box wholly
-  see-through, and print a drawing hash that leaves out an empty count or
-  stack, so the opaque scenes print what they printed before (#496); they
-  did, hash, escalations and pairs alike. Three runs each on a loaded machine
-  (median of each run, BVH provider, against the opaque isometric grid of the
-  same size): hidden lines 400 boxes 0.50-0.52 s against 0.27-0.39 s (79,064
-  to 94,509 pairs), 2,500 boxes 2.33-3.29 s against 2.50-2.51 s (511,016 to
-  617,263 pairs); visible faces 100 boxes 0.34-0.36 s against 0.23-0.30 s
-  (1,266 to 2,001 pieces, 142 surfaces behind), 400 boxes 1.18-1.92 s against
-  1.25-1.30 s (4,938 to 11,097 pieces, 383,574 to 789,043 pairs, 1,931
-  surfaces behind). Edges behind glass lose the early-out of full cover and
-  are no longer pruned from the arrangement, which the counts show; the run
-  to run spread on this machine is as large as the cost. These timings were
-  taken before the count became a sweep over the sorted span ends; the
-  drawings are the same since.
+- Visible faces are several times faster with the same regions. A construction
+  site of 58,652 triangles in an axonometric view (terrain, a tower crane and
+  containers; `visible_site` in the benchmarks) takes 5.4 s where it took
+  26.6 s (#494).
+- Candidates are taken from the front, and a hidden edge or a settled image
+  point stops at the first layers. The stack of 30,000 triangles that #489
+  measured at 32 s takes 0.8 s, and the time grows linearly (#489, #494).
+- Every candidate the search yields is counted against `max_candidate_pairs`,
+  so the limit bounds the time on every layout. The count of a scene changes:
+  it falls where edges or faces are hidden, and can rise where a near plane
+  caps many solids (#489).
+
+### Fixed
+
+- `candidate_pairs` of the visible faces is the same when every triangle's
+  winding is reversed, as the contract says (#482).
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)

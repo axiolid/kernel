@@ -8,7 +8,7 @@ Portable scalar reference implementation and certified predicates.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.19 (2026-11-14) |
+| Latest release | 0.3.20 (2026-12-22) |
 | crates.io | [`axiolid-reference`](https://crates.io/crates/axiolid-reference) |
 | Facade | [`axiolid`](./axiolid) feature `portable-provider` |
 | Layer | algorithms (`algorithm.reference`) |
@@ -49,11 +49,11 @@ evaluation should depend on those directly.
 
 ## Changes
 
-Latest release, 0.3.19 (2026-11-14):
+Latest release, 0.3.20 (2026-12-22):
 
-### Added
+### Changed
 
-- `station::FrameRates`, `station::RateBounds` and `FrameLaw::rates` reach
-  through the `station` re-export of `axiolid-evaluate` (#406).
+- Requires `axiolid-evaluate` 0.3.24, whose `bound::ChordReader2` and
+  `bound::ChordReader3` this crate re-exports with `bound` (#487).
 
 Full history: [`crates/algorithms/reference/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/reference/CHANGELOG.md)

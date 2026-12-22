@@ -8,10 +8,11 @@ Exact envelopes of piecewise-linear height fields, their switch curves and the s
 
 | | |
 | --- | --- |
-| Latest release | not released (`main` is 0.1.0) |
+| Latest release | 0.1.0 (2026-12-22) |
+| crates.io | [`axiolid-height-field`](https://crates.io/crates/axiolid-height-field) |
 | Facade | [`axiolid`](./axiolid) feature `height-field` |
 | Layer | algorithms (`algorithm.planar`) |
-| API documentation | [rustdoc](/api/rustdoc/axiolid_height_field/index.html) |
+| API documentation | [rustdoc](/api/rustdoc/axiolid_height_field/index.html) · [docs.rs](https://docs.rs/axiolid-height-field) |
 | Source | [`crates/algorithms/planar/height-field/`](https://github.com/axiolid/kernel/tree/main/crates/algorithms/planar/height-field) |
 
 ## Overview
@@ -31,6 +32,15 @@ Envelopes of piecewise-linear height fields over the plan: the pointwise minimum
 
 ## Changes
 
-No release yet.
+Latest release, 0.1.0 (2026-12-22):
+
+### Added
+
+- `HeightArrangement` overlays piecewise-linear height fields (triangulated
+  surfaces, or planes over convex plan regions) exactly over the plan and
+  returns their lower or upper envelope as one surface whose triangles name
+  their source, the curves where the source changes, and the closed solids
+  between two fields where one lies below the other, with their plan outlines
+  and volumes (#493, ADR 0113).
 
 Full history: [`crates/algorithms/planar/height-field/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/height-field/CHANGELOG.md)

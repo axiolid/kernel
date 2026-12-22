@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-22
+
 ### Added
 
 - `height_field` re-exports `axiolid-height-field` under the `height-field`

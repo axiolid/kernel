@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-22
+
+### Changed
+
+- Requires `axiolid-evaluate` 0.3.24, whose `bound::ChordReader2` and
+  `bound::ChordReader3` this crate re-exports with `bound` (#487).
+
 ## [0.3.19] - 2026-11-14
 
 ### Added

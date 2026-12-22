@@ -8,7 +8,7 @@ Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.4 (2026-11-07) |
+| Latest release | 0.1.5 (2026-12-22) |
 | crates.io | [`axiolid-exact`](https://crates.io/crates/axiolid-exact) |
 | Layer | algorithms (`algorithm.reference`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_exact/index.html) · [docs.rs](https://docs.rs/axiolid-exact) |
@@ -39,11 +39,17 @@ about a *constructed* point (a crossing, a line/circle hit), use this crate.
 
 ## Changes
 
-Latest release, 0.1.4 (2026-11-07):
+Latest release, 0.1.5 (2026-12-22):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `Enclosed`, a `Dyadic` with its enclosure kept beside it, and
+  `Arith::from_enclosed`, which lets the interval tier read that enclosure
+  instead of computing it at every decision (#494).
+
+### Changed
+
+- `Dyadic::enclosure` reads the mantissa's limbs instead of shifting a big
+  integer, so it allocates nothing. Its result is bit for bit the same (#494).
 
 Full history: [`crates/algorithms/exact/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/exact/CHANGELOG.md)

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.52] - 2026-12-22
+
 ### Fixed
 
 - A planar B-rep face's bound is measured at the mesh vertices its triangles
