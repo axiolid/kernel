@@ -1,8 +1,8 @@
 """Mutation probe for open surfaces compiled through compile_mesh (#311).
 
 Each mutant refuses loose faces or reports a trimmed sheet as a solid,
-under-reports or overruns a trimmed patch's bound, certifies a cell across
-a crease, turns a trimmed sheet the wrong way, misreads or fails to refuse
+under-reports or overruns a trimmed patch's bound, lays cells across a
+crease, refuses a trimmed relation, turns a trimmed sheet the wrong way, misreads or fails to refuse
 its parameter range, and must turn a test red.
 """
 import probe_lib
@@ -25,7 +25,9 @@ MUTANTS = [
     ('sense ignored for the facing', T, '    let flip = trim.u_sense != trim.v_sense;', '    let flip = false;', TESTS),
     ('seam not wrapped forward', T, '        (true, Some(period)) => (first, second + period),', '        (true, Some(period)) => (second, first),', TESTS),
     ('sense against a non-periodic parameter accepted', T, '        (false, _) if second < first => (second, first),', '        (false, _) => (first.min(second), first.max(second)),', TESTS),
-    ('cell across a crease certified', T, '                Some(cell) if cell.smooth => {', '                Some(cell) => {', TESTS),
+    ('no grid line along a crease', T, '    let [u_breaks, v_breaks] = surface.breaks();', '    let [u_breaks, v_breaks]: [Vec<Scalar>; 2] = [Vec::new(), Vec::new()];', TESTS),
+    ('only the first stretch between creases sizes the cells', T, '            (a, b, c) = (x.max(a), y.max(b), z.max(c));', '            if a + b + c == 0.0 { (a, b, c) = (x, y, z); }', TESTS),
+    ('a relation is not trimmed', T, '            relation_support(graph, node)?.ok_or_else(|| {', '            relation_support(graph, node)?.filter(|_| false).ok_or_else(|| {', TESTS),
     ('pole triangles kept degenerate', T, '                if pp == qp || qp == rp || rp == pp {', '                if false {', TESTS),
 ]
 

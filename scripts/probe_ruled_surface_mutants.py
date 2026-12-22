@@ -129,8 +129,8 @@ MUTANTS = [
      [SHEET]),
     # What a surface relation is not.
     ("a B-rep face on a surface relation is a malformed graph again", F,
-     "        Some(GeometryNode::SurfaceRelation(_)) => Err(GeomError::UnsupportedInput {",
-     "        Some(GeometryNode::SurfaceRelation(_)) if false => Err(GeomError::UnsupportedInput {",
+     "        Some(GeometryNode::SurfaceRelation(node)) => relation_support(graph, node)?",
+     "        Some(GeometryNode::SurfaceRelation(node)) if false => relation_support(graph, node)?",
      [SHEET]),
     ("the exact compiler names a surface relation as a surface", E,
      '        GeometryNode::SurfaceRelation(_) => "surface relation",',

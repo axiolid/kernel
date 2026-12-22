@@ -9,6 +9,19 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- A rectangular trim of a surface of revolution, of linear extrusion or of a
+  ruled surface compiles as an open sheet with a certified bound, where only an
+  atomic surface was trimmed (#455).
+
+### Changed
+
+- A rectangular trim's grid runs along the surface's creases (a B-spline's knot
+  of full multiplicity, a corner of a swept curve), so a creased patch is
+  certified instead of unbounded by name. A trim past a surface's parameter
+  range is refused as such (#455).
+
 ## [0.3.54] - 2026-12-22
 
 ### Changed
