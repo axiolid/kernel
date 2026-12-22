@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
+  `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
+
 ### Fixed
 
 - `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law

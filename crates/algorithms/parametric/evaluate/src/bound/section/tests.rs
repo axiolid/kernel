@@ -2,7 +2,10 @@
 //! dense samples of the derivatives never exceed them.
 
 use super::*;
-use crate::curve::{derivative2, derivative3, evaluate2, second_derivative2, second_derivative3};
+use crate::bound::chord_bound3;
+use crate::curve::{
+    derivative2, derivative3, evaluate2, evaluate3, second_derivative2, second_derivative3,
+};
 use axiolid_core::{Frame3, Point2, Point3, Vec2, Vec3};
 use axiolid_curve::{
     AngleGraph2, Axis, Basis, Branch, Curve2, Field2, ImplicitCell, ImplicitCurve2,
@@ -203,7 +206,46 @@ fn assert_space(curve: &Curve3, lo: Scalar, hi: Scalar, what: &str) -> SpaceBoun
         b.first
     );
     assert!(second <= 40.0 * c2 + 1e-9, "{what}: |c''| bound {second}");
+    assert_chord(curve, lo, hi, 40.0, what);
     b
+}
+
+/// `chord_bound3` holds the sampled distance from the chord of the ends, either
+/// way round, and is within `slack` of it (#437).
+fn assert_chord(curve: &Curve3, lo: Scalar, hi: Scalar, slack: Scalar, what: &str) {
+    let bound = chord_bound3(curve, lo, hi).unwrap_or_else(|| panic!("{what}: no chord bound"));
+    assert_eq!(chord_bound3(curve, hi, lo), Some(bound), "{what}");
+    let (a, b) = (evaluate3(curve, lo).unwrap(), evaluate3(curve, hi).unwrap());
+    let ab = b - a;
+    let mut worst: Scalar = 0.0;
+    for i in 0..=SAMPLES {
+        let p = evaluate3(curve, at(lo, hi, i)).unwrap();
+        let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
+        worst = worst.max(p.distance(a + ab * t));
+    }
+    assert!(worst <= bound, "{what}: {worst} off the chord over {bound}");
+    assert!(bound <= slack * worst + 1e-9, "{what}: {bound} for {worst}");
+}
+
+/// Every family of section has a chord bound in space, and none across a joint
+/// where its rate jumps (#437).
+#[test]
+fn a_pair_section_and_a_joint_have_the_chord_bounds_they_should() {
+    let section = super::super::pair::tests::section(0.3);
+    for section in [super::super::pair::tests::swapped(&section), section] {
+        let curve = Curve3::PairSection(section);
+        // Sound but slack, as its pcurves' bounds are (#442).
+        for (lo, hi) in [(0.0, 1.0), (1.2, 1.5), (2.4, 2.5), (3.0, 4.0)] {
+            assert_chord(&curve, lo, hi, 1000.0, "pair section");
+        }
+        assert_eq!(chord_bound3(&curve, 0.5, 1.5), None);
+    }
+    let circle = Curve3::ImplicitSection(ImplicitSection3 {
+        carrier: Carrier::Plane(frame()),
+        curve: circle(),
+    });
+    assert_chord(&circle, 0.1, 0.9, 40.0, "circle in a plane");
+    assert_eq!(chord_bound3(&circle, 0.5, 1.5), None);
 }
 
 #[test]

@@ -643,7 +643,10 @@ trims as unbounded. No boundary or dependency changes: everything is in
   parts of `c''` and of the carrier's curvature separately, which the
   derivative suprema do not give.
 
-Not done here: the mesh compiler samples pcurve edges at uniform spans and
-ignores their breaks, so it still reports such trims unbounded (#436);
-`chord_bound3` and derivative bounds of the sections in space (#437); the
-chain bound's evaluated ends (#438).
+Done since: the mesh compiler samples pcurve edges at their breaks (#436); the
+chain bound charges its evaluated ends (#438); and `chord_bound3` covers the
+sections in space (#437), from the same bounds. A ruled, torus or implicit
+section takes `space_bounds` over a split of the span. A pair section is `S1(a)`,
+so its pcurve's certified speed and bend carry over through the first surface's
+derivatives, with the evaluated ends' residual. Their third derivative is not
+bounded, so `curve_derivative_bounds3` still leaves them out.

@@ -21,8 +21,10 @@ one only a Weyl spread under it, which no sampled deviation exposes); the
 Neumann check `|I - R M'| < 1` of the pair system, which `mu > 0` subsumes
 (a failed check makes `(1 - eps) / |R|` negative); the quadrature's own
 distance of an intrinsic end from the exact point, about `1e-14` where the
-position table's error, an eighth of the law's bound, is orders larger; and
-the rounding direction of the interval layer, which `bound::graph`'s probe
+position table's error, an eighth of the law's bound, is orders larger; a pair
+section's own curvature term in space, since its pcurve's certified bend holds
+the same curvature `sqrt 2 / mu` times over and no sampled curve comes near the
+sum; and the rounding direction of the interval layer, which `bound::graph`'s probe
 (`probe_graph_chord_bound_mutants.py`) owns.
 """
 import probe_lib
@@ -37,6 +39,7 @@ CAR = D + "carrier.rs"
 GRA = D + "graph.rs"
 IMP = D + "implicit.rs"
 PAI = D + "pair.rs"
+SPACE = ["-p", "axiolid-evaluate", "--lib", "bound::"]
 INT = D + "intrinsic.rs"
 
 E = ["-p", "axiolid-evaluate"]
@@ -172,6 +175,18 @@ MUTANTS = [
     ('an intrinsic pcurve has no bound', B,
      '            intrinsic::evaluated_chord_bound2(i, lo, hi)',
      '            intrinsic::evaluated_chord_bound2(i, lo, hi).filter(|_| i.length.is_nan())', [INTT]),
+    # The sections in space (#437).
+    ("the space piece leaves the pcurve's bend out", PAI,
+     '            .add(k.mul(Iv::point(self.bend)))\n', '            .add(k.scale(0.0))\n', [SPACE]),
+    ("the space piece loses its slope", PAI,
+     '            slope: k.mul(Iv::point(self.speed)).hi,\n', '            slope: Iv::point(self.speed).scale(0.01).hi,\n', [SPACE]),
+    ("a section's chord is bounded by its middle half", SEC,
+     '        space_bounds(curve, a, b).map(|d| PieceBound {\n            slope: d.first,\n            bend: d.second,\n',
+     '        space_bounds(curve, a, b).map(|d| PieceBound {\n            slope: 0.01 * d.first,\n            bend: d.second.map(|s| 0.01 * s),\n', [SPACE]),
+    ("a section in space has no chord bound", B,
+     '            section::chord_bound(curve, lo, hi).map(inflate)\n', '            section::chord_bound(curve, lo, hi).filter(|_| false)\n', [SPACE]),
+    ("a pair section in space has no chord bound", B,
+     '            pair::space_chord_bound(s, lo, hi).map(inflate)\n', '            pair::space_chord_bound(s, lo, hi).filter(|_| false)\n', [SPACE]),
 ]
 
 probe_lib.main(MUTANTS, timeout=1800)

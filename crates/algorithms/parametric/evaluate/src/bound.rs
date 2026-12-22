@@ -779,6 +779,15 @@ pub fn chord_bound3(curve: &Curve3, a: Scalar, b: Scalar) -> Option<Scalar> {
         Curve3::Elevated(_) | Curve3::Banked(_) => {
             elevated_positions::evaluated_chord_bound3(curve, a, b)
         }
+        // The sections two surfaces meet in (#437).
+        Curve3::RuledSection(_) | Curve3::TorusSection(_) | Curve3::ImplicitSection(_) => {
+            let (lo, hi) = ordered(a, b);
+            section::chord_bound(curve, lo, hi).map(inflate)
+        }
+        Curve3::PairSection(s) => {
+            let (lo, hi) = ordered(a, b);
+            pair::space_chord_bound(s, lo, hi).map(inflate)
+        }
         _ => curve_derivative_bounds3(curve, a, b).map(|d| inflate(taylor(b - a, d.second))),
     }
 }
