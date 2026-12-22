@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `line_of_sight` decides a target hidden by several blockers together, such as
+  two walls standing end to end, and finds a strip in view however thin. It cuts
+  the shadow of every blocker triangle from the target exactly, where it halved
+  the target until one blocker covered each cell and spent its whole budget at a
+  seam. A target just grazed is hidden, as a ray touching a blocker's edge is
+  blocked. `line_of_sight_within` counts the parts the target is cut into (#516).
+
 ## [0.3.10] - 2026-11-13
 
 ### Added

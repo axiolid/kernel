@@ -109,30 +109,220 @@ fn a_graze_is_never_inverted() {
     assert!(!matches!(seen, Sight::Hidden { .. }), "{seen:?}");
 }
 
+/// Two walls standing end to end hide what lies behind their seam (#516): no
+/// single piece covers a cell on it however small, and the search once spent
+/// any budget there.
 #[test]
-fn two_walls_meeting_at_a_seam_are_not_combined() {
-    // Two separate wall meshes meet edge to edge in front of the target.
-    // Together they hide it, but every sub-cone across the seam straddles
-    // both: undecided, which is allowed. It must not be visible.
+fn blockers_meeting_at_a_seam_hide_together() {
+    let target = cuboid([10.0, -1.0, -1.0], [11.0, 1.0, 1.0]);
+    let both = Sight::Hidden {
+        occluders: vec![0, 1],
+    };
     let left = wall(5.0, (-2.0, 0.0), (-2.0, 2.0));
     let right = wall(5.0, (0.0, 2.0), (-2.0, 2.0));
+    let seen = line_of_sight_within(EYE, &target, &[&left, &right], 200).unwrap();
+    assert_eq!(seen, both);
+    // The issue's scene: thick walls, a target standing on the floor.
+    let eye = p(0.0, 0.0, 1.5);
+    let target = cuboid([5.0, -0.25, 0.0], [5.5, 0.25, 2.0]);
+    let left = cuboid([3.0, -3.0, 0.0], [3.2, 0.0, 3.0]);
+    let right = cuboid([3.0, 0.0, 0.0], [3.2, 3.0, 3.0]);
+    let seen = line_of_sight_within(eye, &target, &[&left, &right], 1000).unwrap();
+    assert_eq!(seen, both);
+    // Overlapping walls at different depths hide together too.
+    let right = cuboid([3.5, -0.1, 0.0], [3.7, 3.0, 3.0]);
+    assert_eq!(line_of_sight(eye, &target, &[&left, &right]).unwrap(), both);
+}
+
+/// A budget too small for the parts is reported, not guessed past.
+#[test]
+fn a_spent_budget_is_undecided() {
     let target = cuboid([10.0, -1.0, -1.0], [11.0, 1.0, 1.0]);
-    let seen = line_of_sight_within(EYE, &target, &[&left, &right], 2000).unwrap();
-    assert!(!matches!(seen, Sight::Visible { .. }), "{seen:?}");
-    // One wall mesh of both rectangles is merged into convex pieces and
-    // covers it.
-    let both = TriMesh::new(
-        vec![
-            p(5.0, -2.0, -2.0),
-            p(5.0, 2.0, -2.0),
-            p(5.0, 2.0, 2.0),
-            p(5.0, -2.0, 2.0),
-        ],
-        vec![0, 1, 2, 0, 2, 3],
+    let left = wall(5.0, (-2.0, 0.0), (-2.0, 2.0));
+    let right = wall(5.0, (0.0, 2.0), (-2.0, 2.0));
+    for budget in [0, 1, 5] {
+        assert_eq!(
+            line_of_sight_within(EYE, &target, &[&left, &right], budget).unwrap(),
+            Sight::Undecided
+        );
+    }
+}
+
+/// A gap of a micrometre between the two walls leaves a strip in view, far
+/// thinner than the spread points: it is found, not guessed away.
+#[test]
+fn a_gap_between_two_walls_is_seen_through() {
+    let eye = p(0.0, 0.0, 1.5);
+    let target = cuboid([5.0, -0.25, 0.0], [5.5, 0.25, 2.0]);
+    let left = cuboid([3.0, -3.0, 0.0], [3.2, 0.0, 3.0]);
+    let right = cuboid([3.0, 1e-6, 0.0], [3.2, 3.0, 3.0]);
+    match line_of_sight(eye, &target, &[&left, &right]).unwrap() {
+        Sight::Visible { through, .. } => {
+            let y = through.y * (3.0 / through.x);
+            assert!(y > 0.0 && y < 1e-6, "{through:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A blocker that hides the target by itself is the one named, whichever
+/// others hide parts of it too.
+#[test]
+fn one_blocker_that_suffices_is_named_alone() {
+    let target = wall(10.0, (-1.0, 1.0), (-1.0, 1.0));
+    let part = wall(3.0, (-2.0, 0.1), (-2.0, 2.0));
+    let whole = wall(5.0, (-2.0, 2.0), (-2.0, 2.0));
+    for (blockers, name) in [([&part, &whole], 1), ([&whole, &part], 0)] {
+        assert_eq!(
+            line_of_sight(EYE, &target, &blockers).unwrap(),
+            Sight::Hidden {
+                occluders: vec![name]
+            }
+        );
+    }
+}
+
+/// Over invented scenes of boxes the answer is always decided and never
+/// contradicts a dense bundle of rays: hidden, and no ray to a point on the
+/// target passes every box; visible, and the ray named does.
+#[test]
+fn scenes_of_boxes_are_decided_as_rays_find_them() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = |lo: f64, hi: f64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        // A grid of 1/8: faces, edges and corners meet often.
+        let steps = ((hi - lo) * 8.0) as u64 + 1;
+        lo + (state % steps) as f64 / 8.0
+    };
+    let (mut hidden, mut visible) = (0, 0);
+    for scene in 0..400 {
+        let mut boxed = |x: (f64, f64), size: f64| {
+            let min = [next(x.0, x.1), next(-2.0, 1.0), next(-2.0, 1.0)];
+            let max = [0, 1, 2].map(|k| min[k] + next(0.125, if k == 0 { 1.0 } else { size }));
+            (min, max)
+        };
+        let (min, max) = boxed((8.0, 9.0), 1.5);
+        let walls: Vec<_> = (0..6).map(|_| boxed((1.5, 6.0), 3.0)).collect();
+        let meshes: Vec<TriMesh> = walls.iter().map(|w| cuboid(w.0, w.1)).collect();
+        let blockers: Vec<&TriMesh> = meshes.iter().collect();
+        // Whether the segment from the eye to `at` meets a closed box.
+        let blocked = |at: Point3| {
+            walls.iter().any(|(lo, hi)| {
+                let (mut from, mut to) = (0.0_f64, 1.0_f64);
+                for k in 0..3 {
+                    if at[k] == 0.0 {
+                        if lo[k] > 0.0 || hi[k] < 0.0 {
+                            return false;
+                        }
+                        continue;
+                    }
+                    let (a, b) = (lo[k] / at[k], hi[k] / at[k]);
+                    from = from.max(a.min(b));
+                    to = to.min(a.max(b));
+                }
+                from <= to
+            })
+        };
+        let target = cuboid(min, max);
+        match line_of_sight(EYE, &target, &blockers).unwrap() {
+            Sight::Hidden { occluders } => {
+                assert!(!occluders.is_empty());
+                // Every point seen lies on a face turned to the eye; the near
+                // one in x always is.
+                for i in 1..40 {
+                    for j in 1..40 {
+                        let share =
+                            |k: usize, n: usize| min[k] + (max[k] - min[k]) * (n as f64 / 40.0);
+                        let at = p(min[0], share(1, i), share(2, j));
+                        assert!(blocked(at), "scene {scene}: {at:?} is in view");
+                    }
+                }
+                hidden += 1;
+            }
+            Sight::Visible { through, .. } => {
+                // Short of the target by a rounding: the box holds its own hit.
+                assert!(!blocked(through * (1.0 - 1e-9)), "scene {scene}");
+                visible += 1;
+            }
+            other => panic!("scene {scene}: {other:?}"),
+        }
+    }
+    assert!(
+        hidden > 40 && visible > 40,
+        "{hidden} hidden, {visible} visible"
     );
-    assert_eq!(
-        line_of_sight(EYE, &target, &[&both]).unwrap(),
-        Sight::Hidden { occluders: vec![0] }
+}
+
+/// The same over single triangles, near, beyond and through the target: where a
+/// hidden target is claimed, no point of it is clearly in view.
+#[test]
+fn scenes_of_triangles_are_decided_as_rays_find_them() {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = |lo: f64, hi: f64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let steps = ((hi - lo) * 8.0) as u64 + 1;
+        lo + (state % steps) as f64 / 8.0
+    };
+    let (mut hidden, mut visible) = (0, 0);
+    for scene in 0..3000 {
+        let mut corners = |x: (f64, f64), reach: f64| {
+            [0, 1, 2].map(|_| {
+                p(
+                    next(x.0, x.1),
+                    next(-reach, reach) + 0.01,
+                    next(-reach, reach) - 0.02,
+                )
+            })
+        };
+        let target = corners((7.0, 9.0), 1.0);
+        let walls: Vec<[Point3; 3]> = (0..7).map(|_| corners((2.0, 9.0), 4.0)).collect();
+        let normal = (target[1] - target[0]).cross(target[2] - target[0]);
+        if normal.length() < 1e-3 {
+            continue;
+        }
+        let mesh = |t: &[Point3; 3]| TriMesh::new(t.to_vec(), vec![0, 1, 2]);
+        let meshes: Vec<TriMesh> = walls.iter().map(mesh).collect();
+        let blockers: Vec<&TriMesh> = meshes.iter().collect();
+        // Clearly in view: the segment to `at` misses every wall by a margin.
+        let clear = |at: Point3| {
+            walls.iter().all(|&[a, b, c]| {
+                let n = (b - a).cross(c - a);
+                let (from, to) = (-n.dot(a), n.dot(at - a));
+                let share = from / (from - to);
+                if !(1e-9..=1.0 + 1e-9).contains(&share) {
+                    return true;
+                }
+                let hit = at * share;
+                let turn = |p: Point3, q: Point3| (q - p).cross(hit - p).dot(n);
+                turn(a, b).min(turn(b, c)).min(turn(c, a)) < -1e-9
+            })
+        };
+        match line_of_sight(EYE, &mesh(&target), &blockers).unwrap() {
+            Sight::Hidden { .. } => {
+                for i in 0..=40 {
+                    for j in 0..=40 - i {
+                        let (u, v) = (f64::from(i) / 40.0, f64::from(j) / 40.0);
+                        let at = target[0] * u + target[1] * v + target[2] * (1.0 - u - v);
+                        assert!(!clear(at), "scene {scene}: {at:?} is in view");
+                    }
+                }
+                hidden += 1;
+            }
+            Sight::Visible { .. } => visible += 1,
+            // Only a target seen edge-on.
+            other => assert!(
+                normal.dot(target[0]).abs() < 1e-9,
+                "scene {scene}: {other:?}"
+            ),
+        }
+    }
+    assert!(
+        hidden > 200 && visible > 200,
+        "{hidden} hidden, {visible} visible"
     );
 }
 

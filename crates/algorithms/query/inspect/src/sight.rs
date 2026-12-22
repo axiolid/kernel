@@ -10,34 +10,40 @@
 //! first is an exact comparison. Candidate rays aim at points spread over
 //! each target triangle; the first that checks out is returned.
 //!
-//! # Hidden: every ray, by cones
+//! # Hidden: every ray, by shadows
 //!
-//! Every target triangle is cut into sub-triangles whose corners are exact
-//! dyadic points on it (midpoints of dyadic points are dyadic, so they stay
-//! on the triangle exactly). A sub-triangle is hidden when one blocker
-//! piece covers it: its three corners' rays pass strictly inside the
-//! piece's cone from the eye -- so every ray through the sub-triangle does,
-//! the cone being convex -- and a plane of the piece has the eye strictly
-//! on one side and the sub-triangle strictly on the other, so every such
-//! ray meets the piece before the target. A piece is a blocker triangle,
-//! two coplanar triangles forming a convex quadrilateral (a wall), or a
-//! whole closed convex blocker (a column). When every sub-triangle of
-//! every target triangle is covered, the target is hidden, and the
-//! blockers used are named.
+//! Seen from the eye, a blocker triangle hides the points of a target
+//! triangle that lie in its cone from the eye and beyond its plane, edges
+//! included: an intersection of four half-planes, its shadow. The shadows of
+//! every blocker triangle are cut from the target triangle one after another,
+//! exactly. What is left is a set of convex polygons with area, and when none
+//! is left in any target triangle the target is hidden, by however many
+//! blockers together (#516): two walls standing end to end hide what lies
+//! behind their seam. The blockers whose shadows took something away are
+//! named; one that hides a target triangle by itself is preferred.
+//!
+//! Every edge of a polygon left over lies on a side of the target triangle or
+//! on a side of some shadow, and every corner is where two of those lines
+//! meet. So however many cuts are made, a corner is a determinant of the input
+//! coordinates of one fixed degree, and signs at it stay cheap.
+//!
+//! A polygon left over is in view, all of it. A ray through its middle,
+//! rounded to binary64 and checked as above, is then the witness that the
+//! spread points missed.
 //!
 //! # Undecided
 //!
-//! Neither argument may be available: a target just grazed, or covered only
-//! by several pieces together, so that some sub-cone straddles a seam
-//! between them at every depth. Then the answer is undecided, never a
-//! guess.
+//! The rest is undecided, never guessed: the budget ran out, or a part in view
+//! is too thin for any point tried to round into it, or belongs to a triangle
+//! seen edge-on, which no ray crosses.
 
-use axiolid_core::{Point3, Tolerance};
+use axiolid_core::Point3;
 use axiolid_exact::{certify, Arith, Dyadic, SignExpr};
-use axiolid_guarantees::Sign;
-use axiolid_mesh::{audit_mesh, TriangleMeshView};
+use axiolid_guarantees::{Certified, Sign};
+use axiolid_mesh::TriangleMeshView;
+use axiolid_predicates::orient3d;
 
-/// Sub-triangles the hidden argument examines at most.
+/// Parts of the target triangles the hidden argument examines at most.
 pub const MAX_SIGHT_CELLS: usize = 50_000;
 
 /// What can be proven about the view from an eye to a target.
@@ -84,7 +90,7 @@ where
     line_of_sight_within(eye, target, blockers, MAX_SIGHT_CELLS)
 }
 
-/// [`line_of_sight`] with a caller-chosen budget of sub-triangles.
+/// [`line_of_sight`] with a caller-chosen budget of parts of the target.
 ///
 /// # Errors
 ///
@@ -107,17 +113,16 @@ where
         return Err(SightError::EmptyTarget);
     }
     let mut walls: Vec<[Point3; 3]> = Vec::new();
-    let mut pieces: Vec<Piece> = Vec::new();
+    let mut owners: Vec<usize> = Vec::new();
     for (index, mesh) in blockers.iter().enumerate() {
         let own = triangles(*mesh)?;
-        pieces.extend(pieces_of(eye, index, &own, *mesh));
+        owners.resize(walls.len() + own.len(), index);
         walls.extend(own);
     }
     if let Some(sight) = witness(eye, &targets, &walls) {
         return Ok(sight);
     }
-    Ok(hidden(eye, &targets, &pieces, budget)
-        .map_or(Sight::Undecided, |occluders| Sight::Hidden { occluders }))
+    Ok(shadowed(eye, &targets, &walls, &owners, budget))
 }
 
 fn triangles<M: TriangleMeshView + ?Sized>(mesh: &M) -> Result<Vec<[Point3; 3]>, SightError> {
@@ -167,17 +172,22 @@ fn witness(eye: Point3, targets: &[[Point3; 3]], walls: &[[Point3; 3]]) -> Optio
             if through == eye {
                 continue;
             }
-            if let Some(near) = strict_hit(eye, through, t) {
-                if walls.iter().all(|wall| !blocks(eye, through, wall, &near)) {
-                    return Some(Sight::Visible {
-                        through,
-                        triangle: index,
-                    });
-                }
+            if in_view(eye, through, t, walls) {
+                return Some(Sight::Visible {
+                    through,
+                    triangle: index,
+                });
             }
         }
     }
     None
+}
+
+/// Whether the ray through `p` crosses the target triangle strictly inside,
+/// before every blocker.
+fn in_view(eye: Point3, p: Point3, target: &[Point3; 3], walls: &[[Point3; 3]]) -> bool {
+    strict_hit(eye, p, target)
+        .is_some_and(|near| walls.iter().all(|wall| !blocks(eye, p, wall, &near)))
 }
 
 /// Where the ray from `eye` through `p` meets a triangle's plane: the
@@ -264,248 +274,273 @@ fn inside_signs(eye: Point3, p: Point3, t: &[Point3; 3]) -> [Sign; 3] {
 
 type DPoint = [Dyadic; 3];
 
-/// A blocker piece: a convex polygon or a convex solid, with the planes
-/// bounding its cone from the eye and the planes that may separate it
-/// from the target.
-struct Piece {
-    blocker: usize,
-    /// Planes through the eye, as point triples, whose positive side is
-    /// the cone's inside.
-    cone: Vec<[DPoint; 3]>,
-    /// Candidate separating planes, as point triples whose positive side
-    /// holds the eye.
-    faces: Vec<[DPoint; 3]>,
-}
+/// Three numbers against the barycentric coordinates of a target triangle: a
+/// line, as the values of an affine function at the triangle's corners, or a
+/// point, as homogeneous coordinates with a positive sum.
+type Triple = [Dyadic; 3];
 
-fn pieces_of<M: TriangleMeshView + ?Sized>(
-    eye: Point3,
-    blocker: usize,
-    own: &[[Point3; 3]],
-    mesh: &M,
-) -> Vec<Piece> {
-    let e = dpoint(eye);
-    let mut out = Vec::new();
-    let mut polygon = |ring: Vec<Point3>| {
-        let ring: Vec<DPoint> = ring.into_iter().map(dpoint).collect();
-        // The eye must be off the polygon's plane.
-        let side = orient(&[ring[0].clone(), ring[1].clone(), ring[2].clone()], &e);
-        let Some(s) = side.sign().filter(|s| *s != Sign::Zero) else {
-            return;
-        };
-        let face = if s == Sign::Positive {
-            [ring[0].clone(), ring[1].clone(), ring[2].clone()]
+/// A convex polygon with area on a target triangle: its corners in order,
+/// each with the line its next side lies on, by index into [`Lines`].
+type Part = Vec<(Triple, usize)>;
+
+/// The lines met so far on one target triangle: its own sides first.
+struct Lines(Vec<Triple>);
+
+impl Lines {
+    /// The sides of the triangle, and the triangle as a part.
+    fn of_triangle() -> (Self, Part) {
+        let unit = |i: usize| [0, 1, 2].map(|k| exact(if k == i { 1.0 } else { 0.0 }));
+        // The side after corner `i` is where the coordinate of `i + 2` is zero.
+        let lines = Self((0..3).map(|i| unit((i + 2) % 3)).collect());
+        (lines, (0..3).map(|i| (unit(i), i)).collect())
+    }
+
+    /// Where two lines meet that are known to at one finite point.
+    fn meet(&self, a: usize, b: usize) -> Triple {
+        let at = cross(&self.0[a], &self.0[b]);
+        let sum = at[0].add(&at[1]).add(&at[2]);
+        if sum.sign() == Some(Sign::Negative) {
+            at.map(|x| x.neg())
         } else {
-            [ring[0].clone(), ring[2].clone(), ring[1].clone()]
-        };
-        // Seen from the eye the ring turns one way; orient the cone planes
-        // so the inside is positive.
-        let n = ring.len();
-        let planes: Vec<[DPoint; 3]> = (0..n)
-            .map(|i| [e.clone(), ring[i].clone(), ring[(i + 1) % n].clone()])
-            .collect();
-        let inward = orient(&planes[0], &ring[2 % n]).sign() == Some(Sign::Positive);
-        let cone = planes
-            .into_iter()
-            .map(|[a, b, c]| if inward { [a, b, c] } else { [a, c, b] })
-            .collect();
-        out.push(Piece {
-            blocker,
-            cone,
-            faces: vec![face],
-        });
-    };
-    for t in own {
-        polygon(t.to_vec());
-    }
-    // Coplanar edge neighbours forming a convex quadrilateral: a wall.
-    for (i, a) in own.iter().enumerate() {
-        for b in &own[i + 1..] {
-            if let Some(quad) = convex_quad(a, b) {
-                polygon(quad);
-            }
+            at
         }
     }
-    if let Some(solid) = convex_solid(eye, blocker, own, mesh) {
-        out.push(solid);
-    }
-    out
-}
 
-/// Two triangles sharing an edge, coplanar, whose union is a convex
-/// quadrilateral: its ring.
-fn convex_quad(a: &[Point3; 3], b: &[Point3; 3]) -> Option<Vec<Point3>> {
-    let shared: Vec<usize> = (0..3).filter(|&i| b.contains(&a[i])).collect();
-    if shared.len() != 2 {
-        return None;
+    /// Which side of a line each corner of a part lies on.
+    fn sides(&self, part: &Part, line: usize) -> Vec<Sign> {
+        part.iter()
+            .map(|(corner, _)| {
+                sign(&Incidence {
+                    line: &self.0[line],
+                    at: corner,
+                })
+            })
+            .collect()
     }
-    let apex_a = (0..3).find(|i| !shared.contains(i))?;
-    let apex_b = *b.iter().find(|p| !a.contains(p))?;
-    // Ring: a's apex, then round a to the shared edge, b's apex between.
-    let (u, v) = (a[(apex_a + 1) % 3], a[(apex_a + 2) % 3]);
-    let ring = vec![a[apex_a], u, apex_b, v];
-    let d: Vec<DPoint> = ring.iter().copied().map(dpoint).collect();
-    if orient(&[d[0].clone(), d[1].clone(), d[2].clone()], &d[3]).sign() != Some(Sign::Zero) {
-        return None;
-    }
-    // Convex: each corner turns the same way within the plane, judged by
-    // the cross products against the plane's normal.
-    let normal = cross(&sub(&d[1], &d[0]), &sub(&d[3], &d[0]));
-    let turns: Vec<Option<Sign>> = (0..4)
-        .map(|i| {
-            let (p, q, r) = (&d[i], &d[(i + 1) % 4], &d[(i + 2) % 4]);
-            dot(&cross(&sub(q, p), &sub(r, q)), &normal).sign()
-        })
-        .collect();
-    let first = turns[0]?;
-    (first != Sign::Zero && turns.iter().all(|t| *t == Some(first))).then_some(ring)
-}
 
-/// A closed convex blocker the eye is strictly outside of, as one piece:
-/// its cone is bounded by the planes through the eye and two of its
-/// vertices with every vertex on one side.
-fn convex_solid<M: TriangleMeshView + ?Sized>(
-    eye: Point3,
-    blocker: usize,
-    own: &[[Point3; 3]],
-    mesh: &M,
-) -> Option<Piece> {
-    if !audit_mesh(mesh, Tolerance::ZERO).is_closed_two_manifold() {
-        return None;
-    }
-    let mut vertices: Vec<Point3> = own.iter().flatten().copied().collect();
-    vertices.sort_by(|a, b| {
-        a.x.total_cmp(&b.x)
-            .then(a.y.total_cmp(&b.y))
-            .then(a.z.total_cmp(&b.z))
-    });
-    vertices.dedup();
-    let dv: Vec<DPoint> = vertices.iter().copied().map(dpoint).collect();
-    let e = dpoint(eye);
-    // Convex, with each face's inner side: every vertex on one side of it.
-    let mut faces = Vec::new();
-    let mut outside = false;
-    for t in own {
-        let plane = t.map(dpoint);
-        let mut side = Sign::Zero;
-        for v in &dv {
-            match orient(&plane, v).sign()? {
-                Sign::Zero => {}
-                s if side == Sign::Zero => side = s,
-                s if s != side => return None,
-                _ => {}
-            }
-        }
-        let eye_side = orient(&plane, &e).sign()?;
-        if eye_side != side {
-            outside = true;
-        }
-        // Oriented so the eye's side is positive, for separation.
-        if eye_side != Sign::Zero {
-            faces.push(if eye_side == Sign::Positive {
-                plane
-            } else {
-                [plane[0].clone(), plane[2].clone(), plane[1].clone()]
-            });
-        }
-    }
-    if !outside {
-        return None;
-    }
-    let mut cone = Vec::new();
-    for i in 0..dv.len() {
-        for j in i + 1..dv.len() {
-            let plane = [e.clone(), dv[i].clone(), dv[j].clone()];
-            let mut side = Sign::Zero;
-            let mut ok = true;
-            for v in &dv {
-                match orient(&plane, v).sign() {
-                    Some(Sign::Zero) => {}
-                    Some(s) if side == Sign::Zero => side = s,
-                    Some(s) if s != side => {
-                        ok = false;
-                        break;
-                    }
-                    Some(_) => {}
-                    None => return None,
+    /// The part on one side of a line that crosses it.
+    fn clip(&self, part: &Part, line: usize, sides: &[Sign], keep: Sign) -> Part {
+        let n = part.len();
+        let mut out = Part::with_capacity(n + 1);
+        for i in 0..n {
+            let (corner, side) = &part[i];
+            let (here, next) = (sides[i], sides[(i + 1) % n]);
+            if here == keep {
+                out.push((corner.clone(), *side));
+                if next != keep && next != Sign::Zero {
+                    out.push((self.meet(*side, line), line));
                 }
-            }
-            if ok && side != Sign::Zero {
-                cone.push(if side == Sign::Positive {
-                    plane
-                } else {
-                    [plane[0].clone(), plane[2].clone(), plane[1].clone()]
-                });
+            } else if here == Sign::Zero {
+                out.push((corner.clone(), if next == keep { *side } else { line }));
+            } else if next == keep {
+                out.push((self.meet(*side, line), *side));
             }
         }
+        out
     }
-    Some(Piece {
-        blocker,
-        cone,
-        faces,
-    })
+
+    /// What is left of `part` outside a shadow, or `None` when the shadow
+    /// takes no area from it. `shadow` holds the lines of its sides, positive
+    /// inside.
+    fn outside(&self, part: &Part, shadow: &[usize; 4]) -> Option<Vec<Part>> {
+        let mut left = Vec::new();
+        let mut inside = part.clone();
+        for &line in shadow {
+            let sides = self.sides(&inside, line);
+            if sides.contains(&Sign::Negative) {
+                if !sides.contains(&Sign::Positive) {
+                    return None;
+                }
+                left.push(self.clip(&inside, line, &sides, Sign::Negative));
+                inside = self.clip(&inside, line, &sides, Sign::Positive);
+            }
+        }
+        Some(left)
+    }
 }
 
-/// Cover every target triangle by pieces, subdividing; the blockers used,
-/// or `None` when some part could not be covered within the budget.
-fn hidden(
+/// The value of a line at a point, up to a positive factor.
+struct Incidence<'a> {
+    line: &'a Triple,
+    at: &'a Triple,
+}
+
+impl SignExpr for Incidence<'_> {
+    fn sign_in<T: Arith>(&self) -> Option<Sign> {
+        let q = |x: &Triple| [0, 1, 2].map(|k| T::from_dyadic(&x[k]));
+        dot(&q(self.line), &q(self.at)).sign()
+    }
+}
+
+/// Cut every blocker triangle's shadow from every target triangle.
+fn shadowed(
     eye: Point3,
     targets: &[[Point3; 3]],
-    pieces: &[Piece],
+    walls: &[[Point3; 3]],
+    owners: &[usize],
     budget: usize,
-) -> Option<Vec<usize>> {
-    let _ = eye;
+) -> Sight {
     let mut used: Vec<usize> = Vec::new();
-    let mut stack: Vec<[DPoint; 3]> = targets.iter().map(|t| t.map(dpoint)).collect();
-    let mut cells = 0usize;
-    while let Some(cell) = stack.pop() {
-        cells += 1;
-        if cells > budget {
-            return None;
-        }
-        if let Some(piece) = pieces.iter().find(|p| covers(p, &cell)) {
-            if !used.contains(&piece.blocker) {
-                used.push(piece.blocker);
+    let mut spent = 0usize;
+    let mut open = false;
+    for (index, target) in targets.iter().enumerate() {
+        let (mut lines, whole) = Lines::of_triangle();
+        let shadows: Vec<(usize, [usize; 4])> = walls
+            .iter()
+            .zip(owners)
+            .filter_map(|(wall, &owner)| {
+                let shadow = shadow_on(eye, wall, target)?;
+                let first = lines.0.len();
+                lines.0.extend(shadow);
+                Some((owner, [first, first + 1, first + 2, first + 3]))
+            })
+            .collect();
+        // One blocker that hides the triangle by itself, then all of them.
+        let groups = shadows.chunk_by(|a, b| a.0 == b.0);
+        let single = groups.clone().count() == 1;
+        let mut hidden_by = None;
+        let mut left = Vec::new();
+        for group in groups.chain((!single).then_some(&shadows[..])) {
+            match cut_all(&lines, &whole, group, &mut spent, budget) {
+                None => return Sight::Undecided,
+                Some((rest, by)) if rest.is_empty() => {
+                    hidden_by = Some(by);
+                    break;
+                }
+                Some((rest, _)) => left = rest,
             }
+        }
+        if let Some(by) = hidden_by {
+            used.extend(by);
             continue;
         }
-        let half = exact(0.5);
-        let mid =
-            |a: &DPoint, b: &DPoint| -> DPoint { [0, 1, 2].map(|k| a[k].add(&b[k]).mul(&half)) };
-        let [a, b, c] = cell;
-        let (ab, bc, ca) = (mid(&a, &b), mid(&b, &c), mid(&c, &a));
-        stack.push([a, ab.clone(), ca.clone()]);
-        stack.push([ab.clone(), b, bc.clone()]);
-        stack.push([ca.clone(), bc.clone(), c]);
-        stack.push([ab, bc, ca]);
+        // Every part left is in view, if a ray can be found to show it.
+        for part in &left {
+            let through = middle(part, target);
+            if in_view(eye, through, target, walls) {
+                return Sight::Visible {
+                    through,
+                    triangle: index,
+                };
+            }
+        }
+        open = true;
+    }
+    if open {
+        return Sight::Undecided;
     }
     used.sort_unstable();
-    Some(used)
+    used.dedup();
+    Sight::Hidden { occluders: used }
 }
 
-/// Whether the piece hides every point of the cell from the eye.
-fn covers(piece: &Piece, cell: &[DPoint; 3]) -> bool {
-    let in_cone = piece.cone.iter().all(|plane| {
-        cell.iter().all(|g| {
-            sign(&Orient3 {
-                p: [
-                    plane[0].clone(),
-                    plane[1].clone(),
-                    plane[2].clone(),
-                    g.clone(),
-                ],
-            }) == Sign::Positive
+/// Cut the shadows from a target triangle: what is left, and the blockers
+/// whose shadows took something, or `None` past the budget.
+fn cut_all(
+    lines: &Lines,
+    whole: &Part,
+    shadows: &[(usize, [usize; 4])],
+    spent: &mut usize,
+    budget: usize,
+) -> Option<(Vec<Part>, Vec<usize>)> {
+    *spent += 1;
+    let mut left = vec![whole.clone()];
+    let mut used = Vec::new();
+    for (owner, shadow) in shadows {
+        let mut next = Vec::with_capacity(left.len());
+        for part in left {
+            if *spent > budget {
+                return None;
+            }
+            match lines.outside(&part, shadow) {
+                None => next.push(part),
+                Some(rest) => {
+                    if !used.contains(owner) {
+                        used.push(*owner);
+                    }
+                    *spent += rest.len();
+                    next.extend(rest);
+                }
+            }
+        }
+        left = next;
+        if left.is_empty() {
+            break;
+        }
+    }
+    Some((left, used))
+}
+
+/// The four sides of a blocker triangle's shadow on a target triangle, each
+/// positive inside: the planes through the eye and an edge, and the blocker's
+/// own plane, beyond it. `None` when the shadow has no area there, or the
+/// blocker is seen edge-on.
+fn shadow_on(eye: Point3, wall: &[Point3; 3], target: &[Point3; 3]) -> Option<[Triple; 4]> {
+    let [a, b, c] = *wall;
+    let planes = [[eye, a, b], [eye, b, c], [eye, c, a], [a, b, c]];
+    // The third corner is inside each plane of the cone, and the eye is
+    // before the blocker's plane.
+    let inner = [
+        side(&planes[0], c),
+        side(&planes[1], a),
+        side(&planes[2], b),
+        times(side(&planes[3], eye), Sign::Negative),
+    ];
+    if inner[3] == Sign::Zero {
+        return None;
+    }
+    // A plane the target lies in holds it: the blocker touches the target's
+    // plane, or lies in it, and touching blocks.
+    let misses = |k: usize| {
+        let sides = target.map(|t| side(&planes[k], t));
+        sides != [Sign::Zero; 3] && !sides.contains(&inner[k])
+    };
+    if (0..4).any(misses) {
+        return None;
+    }
+    let corners = target.map(dpoint);
+    let mut shadow = planes.iter().zip(inner).map(|(plane, inside)| {
+        let plane = plane.map(dpoint);
+        [0, 1, 2].map(|k| {
+            let value = orient(&plane, &corners[k]);
+            if inside == Sign::Positive {
+                value
+            } else {
+                value.neg()
+            }
         })
     });
-    if !in_cone {
-        return false;
+    Some([
+        shadow.next()?,
+        shadow.next()?,
+        shadow.next()?,
+        shadow.next()?,
+    ])
+}
+
+/// The sign of [`orient`] for binary64 points.
+fn side(plane: &[Point3; 3], d: Point3) -> Sign {
+    let [a, b, c] = *plane;
+    match orient3d(a, b, c, d) {
+        Certified::Certain { sign, .. } => times(sign, Sign::Negative),
+        // Only for a point that is not finite, which is refused before.
+        _ => Sign::Zero,
     }
-    piece.faces.iter().any(|face| {
-        cell.iter().all(|g| {
-            sign(&Orient3 {
-                p: [face[0].clone(), face[1].clone(), face[2].clone(), g.clone()],
-            }) == Sign::Negative
-        })
-    })
+}
+
+/// A point in the middle of a part, rounded.
+fn middle(part: &Part, target: &[Point3; 3]) -> Point3 {
+    let sum = part.iter().fold(Point3::ZERO, |sum, (corner, _)| {
+        let total = corner[0].add(&corner[1]).add(&corner[2]);
+        let (whole, scale) = total.approx_parts();
+        let share = |k: usize| {
+            let (part, power) = corner[k].approx_parts();
+            // Neither power alone need be in range; their gap is.
+            part / whole * 2f64.powi(i32::try_from(power - scale).unwrap_or(i32::MIN))
+        };
+        sum + target[0] * share(0) + target[1] * share(1) + target[2] * share(2)
+    });
+    sum / part.len() as f64
 }
 
 // ---------------------------------------------------------------------
@@ -568,55 +603,5 @@ fn times(a: Sign, b: Sign) -> Sign {
         (Sign::Zero, _) | (_, Sign::Zero) => Sign::Zero,
         (x, y) if x == y => Sign::Positive,
         _ => Sign::Negative,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axiolid_mesh::TriMesh;
-
-    fn p(x: f64, y: f64, z: f64) -> Point3 {
-        Point3::new(x, y, z)
-    }
-
-    /// An extrusion of a counter-clockwise outline in z, capped by a fan
-    /// from the first vertex (which must see every other).
-    fn extrusion(outline: &[(f64, f64)], z: (f64, f64)) -> TriMesh {
-        let n = outline.len() as u32;
-        let mut positions: Vec<Point3> = outline.iter().map(|&(x, y)| p(x, y, z.0)).collect();
-        positions.extend(outline.iter().map(|&(x, y)| p(x, y, z.1)));
-        let mut indices = Vec::new();
-        for i in 1..n - 1 {
-            indices.extend([0, i + 1, i]);
-            indices.extend([n, n + i, n + i + 1]);
-        }
-        for i in 0..n {
-            let j = (i + 1) % n;
-            indices.extend([i, j, j + n, i, j + n, i + n]);
-        }
-        TriMesh::new(positions, indices)
-    }
-
-    #[test]
-    fn only_convex_closed_blockers_are_solids() {
-        let eye = p(-10.0, 0.5, 0.0);
-        let cube = extrusion(
-            &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-            (-1.0, 1.0),
-        );
-        let own = triangles(&cube).unwrap();
-        assert!(convex_solid(eye, 0, &own, &cube).is_some());
-        // An L, fanned from its reflex corner.
-        let l = extrusion(
-            &[(1.0, 1.0), (0.0, 2.0), (0.0, 0.0), (2.0, 0.0), (2.0, 1.0)],
-            (-1.0, 1.0),
-        );
-        let own = triangles(&l).unwrap();
-        assert!(audit_mesh(&l, Tolerance::ZERO).is_closed_two_manifold());
-        assert!(convex_solid(eye, 0, &own, &l).is_none());
-        // The eye inside a convex solid: not a solid piece.
-        let own = triangles(&cube).unwrap();
-        assert!(convex_solid(p(0.5, 0.5, 0.0), 0, &own, &cube).is_none());
     }
 }
