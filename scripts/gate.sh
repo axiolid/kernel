@@ -116,6 +116,7 @@ if [ "$tier" = branch ]; then
     step "build (affected crates)" cargo build "${pflags[@]}"
     step "test (affected crates)" cargo nextest run "${pflags[@]}" "${nextest_flags[@]}"
     step "test --all-features (affected)" cargo nextest run "${pflags[@]}" --all-features "${nextest_flags[@]}"
+    step "test (debug assertions off, affected)" python3 scripts/test-release-paths.py "${pflags[@]}" "${nextest_flags[@]}"
     step "doctests (affected)" cargo test "${pflags[@]}" --all-features --doc
     step "clippy (affected)" cargo clippy "${pflags[@]}" --all-targets -- -D warnings
     step "clippy --all-features (affected)" cargo clippy "${pflags[@]}" --all-targets --all-features -- -D warnings
@@ -129,6 +130,9 @@ else
   step "build --workspace" cargo build --workspace
   step "test --workspace" cargo nextest run --workspace "${nextest_flags[@]}"
   step "test --all-features" cargo nextest run --workspace --all-features "${nextest_flags[@]}"
+  # What only runs with debug assertions off is what ships (#471).
+  step "test (debug assertions off)" python3 scripts/test-release-paths.py "${nextest_flags[@]}"
+  meta_step "release path mutation probe" scripts/probe_release_paths_gate.sh
   step "doctests" cargo test --workspace --all-features --doc
   step "clippy" cargo clippy --workspace --all-targets -- -D warnings
   step "clippy --all-features" cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -140,6 +144,7 @@ else
   step "native CMake/package integration" scripts/check-native-packaging.sh
   step "release script tests" python3 -m unittest scripts.test_release_scripts
   step "crate release script tests" python3 -m unittest scripts.test_crate_release
+  step "release path tests" python3 -m unittest scripts.test_release_paths
   step "gate affected-crates tests" python3 -m unittest scripts.test_gate_affected
   step "gate tier and slot tests" python3 -m unittest scripts.test_gate_tiers
   meta_step "gate tier and slot mutation probe" python3 scripts/probe_gate_tiers.py
