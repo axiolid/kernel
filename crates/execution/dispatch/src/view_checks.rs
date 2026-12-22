@@ -287,6 +287,25 @@ pub(crate) fn mesh_verdict(
     Ok(None)
 }
 
+/// The topology audit's scratch for each mesh, one after the other, within the
+/// memory budget.
+pub(crate) fn admit_audit(
+    meshes: &[HiddenLineMesh<'_>],
+    options: &ExecutionOptions,
+) -> Result<(), HiddenLineError> {
+    let fits = options.memory_budget_bytes().is_none_or(|budget| {
+        meshes.iter().all(|entry| {
+            audit_mesh_scratch_bytes(entry.mesh.triangle_count())
+                .is_some_and(|bytes| bytes <= budget)
+        })
+    });
+    if fits {
+        Ok(())
+    } else {
+        Err(GeomError::BudgetExceeded { resource: "memory" }.into())
+    }
+}
+
 /// Whether a provider's scratch fits the memory budget next to the audit.
 pub(crate) fn scratch_fits(
     provider: ScratchRequirement,

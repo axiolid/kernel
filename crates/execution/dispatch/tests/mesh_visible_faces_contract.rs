@@ -1337,6 +1337,104 @@ fn a_face_group_that_mixes_occlusion_names_the_mesh() {
     assert_eq!(calls_of(&calls), 2);
 }
 
+/// The audit lists each mesh with the refusal a request holding it alone gets,
+/// in request order, and no other mesh (#488).
+#[test]
+fn audit_lists_every_mesh_a_request_would_be_refused_for() {
+    let good = cube();
+    let mut open = cube();
+    open.indices.truncate(30);
+    let mut bad_index = cube();
+    bad_index.indices[0] = 99;
+    let mut degenerate = cube();
+    degenerate.indices[0..3].copy_from_slice(&[0, 0, 1]);
+    let short = [FaceGroup(0); 4];
+    let opaque = [Occlusion::Opaque; 5];
+    let mut mixed = [Occlusion::Opaque; 12];
+    mixed[4] = Occlusion::SeeThrough;
+    let uniform = [Occlusion::SeeThrough; 12];
+    let meshes = [
+        mesh(9, MeshRole::Solid, &open),
+        mesh(8, MeshRole::Solid, &good),
+        mesh(7, MeshRole::Solid, &bad_index),
+        mesh(6, MeshRole::Sheet, &open),
+        mesh(5, MeshRole::Solid, &degenerate),
+        mesh(4, MeshRole::Solid, &good).with_groups(&short),
+        mesh(3, MeshRole::Solid, &good).with_occlusion(&opaque),
+        mesh(2, MeshRole::Solid, &good).with_occlusion(&mixed),
+        mesh(1, MeshRole::Solid, &good).with_occlusion(&uniform),
+    ];
+    let calls = counter();
+    let registry = see_through_registry(&calls, well_behaved);
+    let limits = VisibleFaceLimits::new(16, 10_000, 10_000, 1_000_000, 1_000, 10_000);
+    let audited = registry
+        .audit(
+            &VisibleFaceRequest::new(&meshes, view(), limits),
+            &options(),
+        )
+        .expect("an audit");
+    assert_eq!(calls_of(&calls), 0);
+    let ids: Vec<u64> = audited.iter().map(|r| r.mesh.0).collect();
+    assert_eq!(ids, [9, 7, 5, 4, 3, 2]);
+    let mut left = audited.iter();
+    for entry in &meshes {
+        let alone = [*entry];
+        let request = VisibleFaceRequest::new(&alone, view(), limits);
+        match registry.visible_faces(&request, &options()) {
+            Ok(_) => {}
+            Err(error) => {
+                let listed = left.next().expect("a listed refusal");
+                assert_eq!(
+                    (error.mesh, &error.error),
+                    (Some(listed.mesh), &listed.error)
+                );
+            }
+        }
+    }
+    assert_eq!(left.next(), None);
+    // The budget resources and the refusals name visible faces.
+    let grouped = audited
+        .iter()
+        .find(|r| r.mesh == MeshId(4))
+        .expect("listed");
+    assert!(
+        matches!(&grouped.error, GeomError::InvalidInput(d) if d.contains("visible-face")),
+        "{grouped:?}"
+    );
+}
+
+#[test]
+fn audit_returns_a_refusal_of_the_whole_request_as_an_error() {
+    let good = cube();
+    let meshes = [mesh(1, MeshRole::Solid, &good)];
+    let registry = registry(&counter(), well_behaved);
+    let tight = VisibleFaceLimits::new(0, 1_000, 1_000, 1_000_000, 1_000, 10_000);
+    let error = registry
+        .audit(&VisibleFaceRequest::new(&meshes, view(), tight), &options())
+        .expect_err("too many meshes");
+    assert_eq!(error.mesh, None);
+    assert_eq!(
+        error.error,
+        GeomError::BudgetExceeded {
+            resource: "visible-face meshes"
+        }
+    );
+    let request = VisibleFaceRequest::new(&meshes, view(), limits());
+    let error = registry
+        .audit(&request, &options().with_memory_budget(0))
+        .expect_err("no memory for the audit");
+    assert_eq!(
+        (error.mesh, error.error),
+        (None, GeomError::BudgetExceeded { resource: "memory" })
+    );
+    let token = CancellationToken::new();
+    token.cancel();
+    let error = registry
+        .audit(&request, &options().with_cancellation(token))
+        .expect_err("cancelled");
+    assert_eq!(error.error, GeomError::Cancelled);
+}
+
 const G0: FaceSource = FaceSource::Group(FaceGroup(0));
 
 fn behind(mesh: u64, source: FaceSource, layer: u32) -> BehindSurface {

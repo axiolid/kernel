@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `MeshVisibleFacesRegistry::audit` lists every mesh `visible_faces` would
+  refuse, in request order and with the same refusals, without searching (#488).
+
 ## [0.3.14] - 2026-11-14
 
 ### Added

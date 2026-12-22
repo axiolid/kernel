@@ -37,8 +37,8 @@ MUTANTS = [
     ('audit skips the last mesh', R, LOOP, LOOP.replace('request.meshes {', 'request.meshes.iter().rev().skip(1).rev() {'), TESTS),
     ('audit names the wrong mesh', R, 'refused.push(RefusedMesh::new(entry.id, error))', 'refused.push(RefusedMesh::new(request.meshes[0].id, error))', TESTS),
     ('audit lists every mesh', R, 'if let Some(error) = mesh_verdict(entry, groups, options)? {\n                refused', 'if let Some(error) = mesh_verdict(entry, groups, options)?.or(Some(GeomError::Cancelled)) {\n                refused', TESTS),
-    ('audit skips the shape check', R, '        validate_request_shape(request, options)?;\n        if let Some(budget)', '        if let Some(budget)', TESTS),
-    ('audit ignores the memory budget', R, '            if !fits {', '            if false && !fits {', TESTS),
+    ('audit skips the shape check', R, '        validate_request_shape(request, options)?;\n        admit_audit', '        admit_audit', TESTS),
+    ('audit ignores the memory budget', V, '    if fits {\n        Ok(())', '    if true || fits {\n        Ok(())', TESTS),
     ('audit reversed', R, '        Ok(refused)', '        refused.reverse();\n        Ok(refused)', TESTS),
 ]
 

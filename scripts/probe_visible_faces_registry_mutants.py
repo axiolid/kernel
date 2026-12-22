@@ -50,6 +50,12 @@ MUTANTS = [
     ('cap count unchecked', R, '        || evidence.cap_regions != caps\n', '', TESTS),
     ('refusal naming a foreign mesh accepted', R, '                if !request.meshes.iter().any(|entry| entry.id == *id) {', '                if false && !request.meshes.iter().any(|entry| entry.id == *id) {', TESTS),
     ('fallback on any error', R, '                Err(error) => return Err(error),', '                Err(error) => {\n                    last_retryable = Some(error);\n                }', TESTS),
+    # The audit (#488).
+    ('the audit does not read mixed groups', R, '                None => mixed_group(entry)?,', '                None => None,', TESTS),
+    ('the audit does not read group lengths', R, '            let verdict = match mesh_verdict(entry, Some(LABEL), options)? {', '            let verdict = match mesh_verdict(entry, None, options)? {', TESTS),
+    ('the audit stops at the first refusal', R, '                refused.push(RefusedMesh::new(entry.id, error));', '                refused.push(RefusedMesh::new(entry.id, error));\n                break;', TESTS),
+    ('the audit refuses the request for one mesh', R, '        validate_request(request, options)?;\n        admit_audit', '        validate_request_shape(request, options)?;\n        admit_audit', TESTS),
+    ('the audit ignores the memory budget', V, '    if fits {\n        Ok(())', '    if true || fits {\n        Ok(())', TESTS),
 ]
 
 probe_lib.main(MUTANTS, timeout=1800, reject_uncompiled=True)

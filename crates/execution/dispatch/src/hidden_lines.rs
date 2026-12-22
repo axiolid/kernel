@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use axiolid_contracts::{BackendId, ExecutionOptions, GeomError, Operation};
-use axiolid_mesh::audit_mesh_scratch_bytes;
 use axiolid_mesh_hidden_lines_contract::{
     conformance::{
         perspective::{
@@ -20,9 +19,9 @@ use axiolid_mesh_hidden_lines_contract::{
 
 use crate::device::matches_device;
 use crate::view_checks::{
-    has_see_through, invalid, mesh_verdict, scratch_fits, see_through_triangles, source_totals,
-    validate_meshes, validate_occlusion_lengths, validate_region, validate_topology, validate_view,
-    SharedLimits,
+    admit_audit, has_see_through, invalid, mesh_verdict, scratch_fits, see_through_triangles,
+    source_totals, validate_meshes, validate_occlusion_lengths, validate_region, validate_topology,
+    validate_view, SharedLimits,
 };
 
 #[derive(Debug, Clone)]
@@ -167,15 +166,7 @@ impl MeshHiddenLinesRegistry {
     ) -> Result<Vec<RefusedMesh>, HiddenLineError> {
         options.check_cancelled()?;
         validate_request_shape(request, options)?;
-        if let Some(budget) = options.memory_budget_bytes() {
-            let fits = request.meshes.iter().all(|entry| {
-                audit_mesh_scratch_bytes(entry.mesh.triangle_count())
-                    .is_some_and(|bytes| bytes <= budget)
-            });
-            if !fits {
-                return Err(GeomError::BudgetExceeded { resource: "memory" }.into());
-            }
-        }
+        admit_audit(request.meshes, options)?;
         let groups = request.edges.group_boundary.then_some(LABEL);
         let mut refused = Vec::new();
         for entry in request.meshes {

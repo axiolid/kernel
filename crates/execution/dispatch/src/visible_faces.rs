@@ -21,14 +21,15 @@ use axiolid_mesh_hidden_lines_contract::{
         see_through::SeeThroughConformanceSuite,
     },
     BehindSurface, FaceGroup, FaceGroups, FaceSource, HiddenLineError, HiddenLineMesh, MeshId,
-    MeshRole, MeshVisibleFaces, Occlusion, TriangleOcclusion, ViewProjection, VisibleFaceOutcome,
-    VisibleFaceRequest, VisibleRegion,
+    MeshRole, MeshVisibleFaces, Occlusion, RefusedMesh, TriangleOcclusion, ViewProjection,
+    VisibleFaceOutcome, VisibleFaceRequest, VisibleRegion,
 };
 
 use crate::device::matches_device;
 use crate::view_checks::{
-    has_see_through, scratch_fits, see_through_triangles, validate_group_lengths, validate_meshes,
-    validate_region, validate_topology, validate_view, SharedLimits,
+    admit_audit, has_see_through, mesh_verdict, scratch_fits, see_through_triangles,
+    validate_group_lengths, validate_meshes, validate_region, validate_topology, validate_view,
+    SharedLimits,
 };
 
 const LABEL: &str = "visible-face";
@@ -151,6 +152,39 @@ impl MeshVisibleFacesRegistry {
         self.providers.iter().map(|entry| entry.provider.as_ref())
     }
 
+    /// Every input mesh that [`visible_faces`](Self::visible_faces) would
+    /// refuse, in request order, without searching (#488).
+    ///
+    /// Runs only the per-mesh checks of `visible_faces`, through the same code:
+    /// the length of its group and occlusion slices, its shape and topology, and
+    /// face groups that mix see-through and opaque triangles. A mesh is listed
+    /// exactly when `visible_faces` would refuse a request holding it, so a
+    /// caller that leaves the listed ones out draws the rest; a provider can
+    /// still refuse. A refusal of the whole request (limits, frame, memory,
+    /// cancellation, an empty request, a duplicate id or a mesh without
+    /// triangles) is returned as `Err`, as it is by `visible_faces`.
+    pub fn audit(
+        &self,
+        request: &VisibleFaceRequest<'_>,
+        options: &ExecutionOptions,
+    ) -> Result<Vec<RefusedMesh>, HiddenLineError> {
+        options.check_cancelled()?;
+        validate_request(request, options)?;
+        admit_audit(request.meshes, options)?;
+        let mut refused = Vec::new();
+        for entry in request.meshes {
+            options.check_cancelled()?;
+            let verdict = match mesh_verdict(entry, Some(LABEL), options)? {
+                None => mixed_group(entry)?,
+                refusal => refusal,
+            };
+            if let Some(error) = verdict {
+                refused.push(RefusedMesh::new(entry.id, error));
+            }
+        }
+        Ok(refused)
+    }
+
     /// Validate and execute one visible-face request.
     pub fn visible_faces(
         &self,
@@ -253,6 +287,16 @@ fn validate_request_shape(
     request: &VisibleFaceRequest<'_>,
     options: &ExecutionOptions,
 ) -> Result<(), HiddenLineError> {
+    validate_request(request, options)?;
+    validate_group_lengths(request.meshes, LABEL)
+}
+
+/// The checks of the request as a whole, none of which blames one mesh for its
+/// contents.
+fn validate_request(
+    request: &VisibleFaceRequest<'_>,
+    options: &ExecutionOptions,
+) -> Result<(), HiddenLineError> {
     let limits = request.limits;
     validate_meshes(
         request.meshes,
@@ -267,9 +311,7 @@ fn validate_request_shape(
         },
     )?;
     validate_view(&request.view, options.tolerance().angular(), LABEL)?;
-    validate_region(request.region, LABEL)?;
-    validate_group_lengths(request.meshes, LABEL)?;
-    Ok(())
+    validate_region(request.region, LABEL)
 }
 
 /// Bytes per triangle of the pairs `validate_uniform_groups` sorts.
@@ -293,46 +335,48 @@ const _: () = assert!(matches!(
 /// `(group, see-through)` pair per triangle of one mesh at a time, within the
 /// audit scratch already admitted (see `UNIFORM_PAIR_BYTES`).
 fn validate_uniform_groups(meshes: &[HiddenLineMesh<'_>]) -> Result<(), HiddenLineError> {
-    let mixed = |entry: &HiddenLineMesh<'_>, group: FaceGroup| {
-        HiddenLineError::mesh(
-            entry.id,
-            GeomError::InvalidInput(format!(
-                "face group {} mixes see-through and opaque triangles",
-                group.0
-            )),
-        )
-    };
     for entry in meshes {
-        let TriangleOcclusion::PerTriangle(flags) = entry.occlusion else {
-            continue;
-        };
-        if !entry.occlusion.has_see_through() {
-            continue;
-        }
-        match entry.groups {
-            FaceGroups::Single => {
-                if flags.contains(&Occlusion::Opaque) {
-                    return Err(mixed(entry, FaceGroup(0)));
-                }
-            }
-            FaceGroups::PerTriangle(_) => {
-                let mut pairs = Vec::new();
-                pairs
-                    .try_reserve_exact(flags.len())
-                    .map_err(|_| GeomError::BudgetExceeded { resource: "memory" })?;
-                pairs.extend(flags.iter().enumerate().map(|(triangle, &flag)| {
-                    (entry.groups.of(triangle), flag == Occlusion::SeeThrough)
-                }));
-                pairs.sort_unstable();
-                pairs.dedup();
-                if let Some(pair) = pairs.windows(2).find(|pair| pair[0].0 == pair[1].0) {
-                    return Err(mixed(entry, pair[0].0));
-                }
-            }
-            _ => {}
+        if let Some(error) = mixed_group(entry)? {
+            return Err(HiddenLineError::mesh(entry.id, error));
         }
     }
     Ok(())
+}
+
+/// The first face group of `entry` that mixes see-through and opaque
+/// triangles, as a refusal, or `None` when each is all of one kind.
+fn mixed_group(entry: &HiddenLineMesh<'_>) -> Result<Option<GeomError>, HiddenLineError> {
+    let mixed = |group: FaceGroup| {
+        Some(GeomError::InvalidInput(format!(
+            "face group {} mixes see-through and opaque triangles",
+            group.0
+        )))
+    };
+    let TriangleOcclusion::PerTriangle(flags) = entry.occlusion else {
+        return Ok(None);
+    };
+    if !entry.occlusion.has_see_through() {
+        return Ok(None);
+    }
+    Ok(match entry.groups {
+        FaceGroups::Single if flags.contains(&Occlusion::Opaque) => mixed(FaceGroup(0)),
+        FaceGroups::PerTriangle(_) => {
+            let mut pairs = Vec::new();
+            pairs
+                .try_reserve_exact(flags.len())
+                .map_err(|_| GeomError::BudgetExceeded { resource: "memory" })?;
+            pairs.extend(flags.iter().enumerate().map(|(triangle, &flag)| {
+                (entry.groups.of(triangle), flag == Occlusion::SeeThrough)
+            }));
+            pairs.sort_unstable();
+            pairs.dedup();
+            pairs
+                .windows(2)
+                .find(|pair| pair[0].0 == pair[1].0)
+                .and_then(|pair| mixed(pair[0].0))
+        }
+        _ => None,
+    })
 }
 
 fn point_order(a: &Point2, b: &Point2) -> Ordering {
