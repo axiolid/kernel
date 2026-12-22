@@ -281,7 +281,7 @@ a pinch by name.
   refuses.
 - *Pairing counter-clockwise, then splitting.* The same for two touching
   corners, but a hole touching its outer ring twice becomes one region whose
-  inside is disconnected (#467).
+  inside is disconnected (#467 has since written it as its pieces).
 - *Weakly simple rings, as ADR 0093 uses for in-plane regions.* This breaks
   the cut contract and the outer/hole and contact logic of `ring_nesting`.
 

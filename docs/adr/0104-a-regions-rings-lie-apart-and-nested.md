@@ -121,12 +121,31 @@ decided exactly on one arrangement of all its rings (`src/nesting.rs`).**
 **Follow-ups / risks to watch**
 
 - Contacts that cut a polygon's inside apart (`DisconnectedInterior` in ADR
-  0095) are accepted (follow-up #467), so `component_count` can count one polygon whose
-  inside is in pieces.
+  0095) were accepted as they stood; see the amendment.
 - Outputs are not snap-rounded (ADR 0100 covers another crate): a rounding
   that turns a contact into a crossing of an ulp would make an output fail
   this check when fed back. None was found; a failure is a refusal, not a
   wrong answer.
+
+## Amendment: a polygon cut apart is written as its pieces (#467, 2026-12-22)
+
+A hole touching its outer ring twice, or a chain of holes from one side of it to
+the other, is no overlap, but it cuts the polygon's inside into pieces that
+`component_count` counted as one. `Region::new` and `Region::translate` now write
+such a polygon as its pieces, one polygon each, and leave out a polygon its holes
+cover.
+
+The check already has the arrangement. It names the polygons whose own rings meet
+at two vertices or more, without which nothing is cut, and only those are united
+with nothing by the exact overlay, whose results are the arrangement's connected
+faces. The pieces' corners are corners of the given rings, so nothing is rounded.
+A polygon that is not cut keeps the rings it was given, also where a hole shares
+a stretch with its outer ring.
+
+| Option | Why not |
+| --- | --- |
+| Refuse it by name, as `check_arc_polygon` does (ADR 0095) | There the caller asks whether a profile is well formed. A region is a point set, and this one has a clear reading; every boolean already returns it in pieces, so refusing it would refuse a set the crate itself can write. |
+| Count the pieces in `component_count` only | The count would disagree with `polygons()`, and two regions of one point set would compare unequal. |
 
 ## Relation to existing code
 

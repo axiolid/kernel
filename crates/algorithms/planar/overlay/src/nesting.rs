@@ -27,8 +27,13 @@
 //! operation reads as the point set they bound. A ring whose vertices all
 //! lie on one line encloses nothing and is left out (#219); a hole of an
 //! outer ring on one line lies outside it. When a set has several defects,
-//! one of them is named, the same one for the same input. Polygons whose
-//! contacts cut a polygon's inside apart are not refused.
+//! one of them is named, the same one for the same input.
+//!
+//! Contacts that cut a polygon's inside apart, a hole touching its outer ring
+//! twice, are no defect either, but the polygon is then several components
+//! written as one. [`check`] names the polygons whose own rings meet at two
+//! points or more, which cutting takes, and `Region` writes each that is cut as
+//! its pieces (#467).
 //!
 //! # How
 //!
@@ -74,9 +79,12 @@ struct Role {
 /// Refuse `polygons` unless every hole lies inside its own outer ring and
 /// in no other of its holes, and no point lies in two polygons (module
 /// docs). Every ring must already pass [`crate::validate_ring`].
-pub(crate) fn check(polygons: &[Polygon]) -> Result<(), OverlayError> {
+///
+/// Answers the polygons, ascending, whose own rings meet at two points or
+/// more, so that they may cut its inside apart.
+pub(crate) fn check(polygons: &[Polygon]) -> Result<Vec<usize>, OverlayError> {
     if polygons.iter().map(|p| 1 + p.holes.len()).sum::<usize>() < 2 {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut rings: Vec<Vec<Point2>> = Vec::new();
     let mut roles: Vec<Role> = Vec::new();
@@ -111,7 +119,7 @@ pub(crate) fn check(polygons: &[Polygon]) -> Result<(), OverlayError> {
         return Err(OverlayError::HoleOutsideOuter);
     }
     if rings.len() < 2 {
-        return Ok(());
+        return Ok(Vec::new());
     }
     // A crossing names its defect by the rings' roles alone when it is a
     // hole's with its own outer ring or another of its polygon's holes, or
@@ -205,7 +213,7 @@ fn sides(
     rings: &[Vec<Point2>],
     roles: &[Role],
     outer_of: &[Option<usize>],
-) -> Result<(), OverlayError> {
+) -> Result<Vec<usize>, OverlayError> {
     #[cfg(test)]
     tests::ARRANGED.with(|count| count.set(count.get() + 1));
     let arcs: Vec<ArcRing> = rings.iter().map(|r| ArcRing::from_points(r)).collect();
@@ -242,8 +250,35 @@ fn sides(
     } else if overlap {
         Err(OverlayError::PolygonsOverlap)
     } else {
-        Ok(())
+        Ok(meeting_twice(&raw, roles))
     }
+}
+
+/// The polygons, ascending, two of whose own rings run through one vertex at
+/// two vertices or more.
+fn meeting_twice(raw: &arrangement::Raw, roles: &[Role]) -> Vec<usize> {
+    let mut at: Vec<(usize, usize, usize)> = raw
+        .edges
+        .iter()
+        .flat_map(|edge| {
+            edge.sources.iter().flat_map(move |s| {
+                [edge.from, edge.to].map(|vertex| (roles[s.0].polygon, vertex, s.0))
+            })
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    let mut met: Vec<usize> = at
+        .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+        .filter(|rings| rings.len() > 1)
+        .map(|rings| rings[0].0)
+        .collect();
+    met = met
+        .chunk_by(|a, b| a == b)
+        .filter(|meetings| meetings.len() > 1)
+        .map(|meetings| meetings[0])
+        .collect();
+    met
 }
 
 #[cfg(test)]
@@ -282,7 +317,7 @@ mod tests {
             &[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)],
             &[&[(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]],
         );
-        assert_eq!(check(&[ring]), Ok(()));
+        assert_eq!(check(&[ring]), Ok(Vec::new()));
         assert_eq!(arranged(), before + 1);
     }
 }
