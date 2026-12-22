@@ -548,7 +548,9 @@ def main() -> int:
     profile = "debug" if args.build_type == "Debug" else "release"
     try:
         with tempfile.TemporaryDirectory(prefix="axiolid-cmake-") as temporary:
-            work = Path(temporary)
+            # Resolved: Windows hands out the 8.3 form (RUNNER~1), and MSBuild
+            # mixes it with the long form of the same directory.
+            work = Path(temporary).resolve()
             env = os.environ.copy()
             cargo_target = Path(
                 env.get("CARGO_TARGET_DIR", work / "cargo-target")

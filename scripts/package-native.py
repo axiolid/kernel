@@ -180,6 +180,7 @@ def build(target: str, profile: str, target_dir: Path) -> Path:
         # decompression-bomb guard on untrusted input, not a packaging
         # preference. Raising it to fit our own artifact would weaken a
         # security control to avoid an unnecessary 70 MB of debug records.
+        # `compress_debug_sections` keeps the staged Linux archive within it.
         env["CARGO_PROFILE_DEV_DEBUG"] = "line-tables-only"
         env["CARGO_PROFILE_DEV_CODEGEN_UNITS"] = "1"
         env["CARGO_PROFILE_DEV_INCREMENTAL"] = "false"
@@ -211,7 +212,37 @@ def render_targets(values: dict[str, str]) -> str:
     return template
 
 
-def copy_payload(stage: Path, artifact_dir: Path, values: dict[str, str]) -> None:
+def compress_debug_sections(archive: Path, target: str) -> None:
+    """Compress the debug records of a packaged ELF static library.
+
+    The workspace outgrew one codegen unit per crate too: 143.0 MB where #431
+    measured 119.6 MB. The records are repetitive text, so the ELF format's own
+    `SHF_COMPRESSED` takes that to about 100 MB and loses nothing: linkers
+    decompress them, and `addr2line` reads the linked program as before. Only
+    the staged copy is rewritten, never cargo's output.
+    """
+    cross = f"{target.split('-')[0]}-linux-gnu-objcopy"
+    tool = os.environ.get("OBJCOPY") or shutil.which(cross) or shutil.which("objcopy")
+    if tool is None:
+        raise SystemExit(
+            "packaging a debug Linux archive needs binutils' objcopy "
+            f"({cross} or objcopy on PATH, or OBJCOPY)"
+        )
+    run(
+        tool,
+        "--enable-deterministic-archives",
+        "--compress-debug-sections=zlib",
+        str(archive),
+    )
+
+
+def copy_payload(
+    stage: Path,
+    artifact_dir: Path,
+    values: dict[str, str],
+    target: str,
+    profile: str,
+) -> None:
     (stage / "include").mkdir(parents=True)
     (stage / "lib/cmake/Axiolid").mkdir(parents=True)
     (stage / "bin").mkdir(parents=True)
@@ -224,7 +255,10 @@ def copy_payload(stage: Path, artifact_dir: Path, values: dict[str, str]) -> Non
     shared_destination = stage / values["shared_location"]
     shared_destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(artifact_dir / values["shared"], shared_destination)
-    shutil.copy2(artifact_dir / values["static"], stage / "lib" / values["static"])
+    static = stage / "lib" / values["static"]
+    shutil.copy2(artifact_dir / values["static"], static)
+    if profile == "debug" and values["system"] == "Linux":
+        compress_debug_sections(static, target)
     if values["implib"]:
         shutil.copy2(artifact_dir / values["implib"], stage / "lib" / values["implib"])
     cmake_dir = stage / "lib/cmake/Axiolid"
@@ -321,7 +355,7 @@ def package(args: argparse.Namespace) -> Path:
     with tempfile.TemporaryDirectory(prefix="axiolid-native-") as temporary:
         stage = Path(temporary) / stem
         stage.mkdir()
-        copy_payload(stage, artifact_dir, values)
+        copy_payload(stage, artifact_dir, values, target, args.profile)
         write_manifest(stage, target, args.profile, commit, dirty)
         if extension == "zip":
             zip_archive(stage, archive, epoch)
@@ -388,8 +422,8 @@ def assert_within_verification_budget(archive: Path) -> None:
                 f"{archive.name}: member {name} is "
                 f"{size / 1e6:.1f} MB, over the "
                 f"{max_member / 1e6:.0f} MB verification budget. "
-                "Debug builds use line-tables-only and one codegen unit for this reason; "
-                "check that the profile override still applies."
+                "Debug builds use line-tables-only, one codegen unit and (on Linux) "
+                "compressed debug sections for this reason; check that all still apply."
             )
     if total > max_total:
         raise SystemExit(
