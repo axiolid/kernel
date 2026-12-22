@@ -5163,6 +5163,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-compile
 
+### 0.3.51 - 2026-12-22
+
+### Added
+
+- `DeviationReport::two_sided` bounds the distance between the exact shape
+  and the mesh in both directions, so it also covers material the mesh has
+  and the exact shape lacks; `DeviationContribution::mesh_to_exact` is each
+  part's own other direction (#492, ADR 0080). `two_sided` is `None` where
+  one direction is not certified: a boolean whose exact result has a curved
+  face (#348), a tube along an ellipse, a B-spline or an elevated or banked
+  curve, and a corner mitred beside an arc. `bound` and `meets_requested()`
+  are unchanged. Around a B-rep face with edges that have no pcurve
+  `two_sided` can be larger than `bound`.
+
 ### 0.3.50 - 2026-11-16
 
 ### Changed

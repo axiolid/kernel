@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.51] - 2026-12-22
+
 ### Added
 
 - `DeviationReport::two_sided` bounds the distance between the exact shape
