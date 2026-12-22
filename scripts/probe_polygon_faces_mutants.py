@@ -184,7 +184,7 @@ MUTANTS = [
      "        Ok(value) => DeviationBound::Certified(widened(value, flattened)),",
      "        Ok(value) => DeviationBound::Certified(value),", W),
     ("budget not shared with the flattening (#266)", DB,
-     "    let left = if flattened < budget {\n        budget - flattened\n",
+     "    let left = if added < budget {\n        budget - added\n",
      "    let left = if flattened < budget {\n        budget\n", W),
     ("flattened boolean not named (#266)", DB,
      "    let detail = if flattened > 0.0 {",

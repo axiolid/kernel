@@ -93,6 +93,10 @@ MUTANTS = [
     ('components counted on the raw mesh', BOOL,
      '    axiolid_mesh::component_count(&TriMesh::new(positions, indices))',
      '    axiolid_mesh::component_count(&TriMesh::new(mesh.positions.clone(), mesh.indices.clone()))', [UNIT]),
+    # What is added after the search is left out of its budget (#469).
+    ('the readings are not left out of the search budget', BOOL,
+     '    let left = if added < budget {\n        budget - added\n',
+     '    let left = if flattened < budget {\n        budget - flattened\n', [MEASURED]),
 ]
 
 probe_lib.main(MUTANTS, timeout=1800)

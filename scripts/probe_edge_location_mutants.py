@@ -81,6 +81,10 @@ MUTANTS = [
     ("the located ends are limited by the chord budget", B,
      "                        end: state.endpoint_limit,\n",
      "                        end: ctx.chord_error,\n"),
+    # The mesh vertices a planar face's bound is measured at (#453).
+    ("a planar face's ends read from the topology", "crates/execution/compile/src/brep.rs",
+     "            let used = [placed(edge.start, start), placed(edge.end, end)];\n",
+     "            let _ = placed;\n            let used = [start, end];\n"),
 ]
 
 probe_lib.main(MUTANTS, tests=TARGETS, command=probe_lib.CARGO_TEST + ("--all-features",), timeout=1800)

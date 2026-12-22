@@ -1783,3 +1783,34 @@ fn a_box_joined_to_a_ball_is_certified() {
         false,
     );
 }
+/// What the report adds to the measured distance is left out of the budget the
+/// search may use (#469): a column standing 5 micrometres above a box is read
+/// as touching it, the reading widens the bound, and the search used to stop
+/// at 0.9987e-3 and report 1.0037e-3, over the budget it could have met.
+#[test]
+fn a_reading_does_not_push_a_bound_over_the_budget_it_could_meet() {
+    let options = ExecutionOptions::new(Tolerance::new(1e-5, 1e-9).unwrap())
+        .with_chord_error(1e-3)
+        .unwrap();
+    let gap = 5e-6;
+    for radius in [0.13, 0.17, 0.23] {
+        let (_, _, _, report, _) = compile(
+            |g| {
+                let base = g.extrusion(rect(2.0, 2.0), 0.5);
+                let column = g.extrusion(circle(radius), 1.0);
+                let above = Transform3::from_translation(Vec3::new(0.1, 0.0, 0.5 + gap));
+                let column = g.place(column, above);
+                g.boolean(base, column, BooleanOperator::Union)
+            },
+            &options,
+        );
+        let reading = report
+            .contributions
+            .iter()
+            .find(|c| c.detail == TOLERANCE_READINGS)
+            .and_then(|c| c.bound.value())
+            .expect("the contact is read within tolerance");
+        assert!(reading >= gap * (1.0 - 1e-9), "{reading:e}");
+        assert!(report.meets_requested(), "radius {radius}: {report:?}");
+    }
+}

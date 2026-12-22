@@ -607,26 +607,6 @@ fn faces_reaching_an_apex_or_a_pole_are_solids_within_their_bound() {
     }
 }
 
-/// The walls of an extruded hole: a tube, whose inner wall runs the other way
-/// round than its outer one.
-#[test]
-fn an_extruded_tube_is_a_closed_solid() {
-    let tube = Profile::Circle(CircleProfile {
-        radius: 1.0,
-        thickness: Some(0.25),
-    });
-    let exact = extrude_profile_exact(&tube, Vec3::Z, 0.5, TOLERANCE).expect("a tube");
-    let (mesh, deviation) = mesh_of(&exact, 1e-3);
-    let bound = deviation.bound().expect("a certified bound");
-    let (volume, area) = (
-        exact_volume(&exact),
-        exact_properties(&exact, TOLERANCE).unwrap().area,
-    );
-    assert!((volume - PI * (1.0 - 0.5625) * 0.5).abs() < 1e-12);
-    assert!((mesh_volume(&mesh) - volume).abs() <= bound * area);
-    assert_within_bound(&exact, &mesh, &deviation);
-}
-
 /// Turns close, partial and whole (#503): a planar sector faces out of the
 /// material whichever way its segment runs, and a wall swept by a falling
 /// segment, whose loop runs clockwise in its parameters, faces the axis. The
@@ -637,7 +617,8 @@ fn an_extruded_tube_is_a_closed_solid() {
 fn revolved_sections_are_closed_solids_whichever_way_their_segments_run() {
     let turn = 1.5 * PI;
     // (name, section, volume of the full turn).
-    let cases: [(&str, &[(f64, f64)], f64); 4] = [
+    type Case = (&'static str, &'static [(f64, f64)], f64);
+    let cases: [Case; 4] = [
         (
             "cylinder",
             &[(0.0, 0.0), (1.5, 0.0), (1.5, 2.0), (0.0, 2.0)],

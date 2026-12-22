@@ -11,6 +11,12 @@ caret rule for `0.x` versions.
 
 ### Fixed
 
+- A planar B-rep face's bound is measured at the mesh vertices its triangles
+  use. A vertex that a curved neighbour's pcurve had placed within its slack
+  was read where the topology has it, so the bound could be too small (#453).
+- A measured boolean's search leaves room for the readings and the rounding
+  floor its bound is widened by, so `meets_requested()` no longer fails by a
+  reading a finer search could have absorbed (#469).
 - An exact B-rep's curved face takes its side from the way its outer loop
   runs, as the topology audit and mass properties read it. A revolved section
   with a falling profile segment (a ring, a partial cylinder or cone) was

@@ -316,29 +316,31 @@ pub(crate) fn of_boolean(
         );
     }
     let budget = crate::compiler::chord_error(options);
-    // The flattening takes its share of the budget first (#266): the
-    // search settles once within what is left, so a boolean whose
-    // operands' slab widths fit the budget still reports within it. One
-    // that does not fit cannot meet it whatever the search finds, so it
-    // settles within the budget too rather than tightening further.
-    // The slab width is a deviation the report already carries: like a
-    // sampled one, it lets the budget settle an all-planar search (#314).
+    // What either direction is widened by after it is measured: the slab
+    // width of flattened operands (#266), the rounding floor and the furthest
+    // reading (#421). They take their share of the budget first, so a boolean
+    // that fits it still reports within it (#469): the searches settle once
+    // within what is left. One whose share alone does not fit cannot meet the
+    // budget whatever is found, so it settles within the budget rather than
+    // tightening further.
     let reading = closing_reading(&report, options);
-    let left = if flattened < budget {
-        budget - flattened
-    } else {
-        budget
-    };
-    // What the other direction is widened by whatever it measures (#329).
     let added = widened(
         widened(flattened, report.rounding_floor()),
         reading_distance(&report),
     );
+    let left = if added < budget {
+        budget - added
+    } else {
+        budget
+    };
     let mut reverse = None;
     let measured = if extra_shells(&exact, mesh) {
         Err(EXTRA_SHELLS)
     } else {
         exact_faces(&exact, left, reading).and_then(|faces| {
+            // The slab width is a deviation the report already carries: like a
+            // sampled one, it lets the budget settle an all-planar search
+            // (#314).
             let measured = measure_faces(&faces, mesh, left, left, flattened)?;
             if faces.iter().all(|f| f.domain.affine) {
                 reverse = Some(reverse::mesh_to_exact(

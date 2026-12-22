@@ -650,6 +650,7 @@ fn append_face(
             face,
             support.and_then(Support::atomic),
             cache,
+            welded,
             &mesh.positions,
         )?,
     );
@@ -2718,16 +2719,18 @@ pub(crate) fn surface_family(surface: &axiolid_surface::Surface) -> &'static str
     }
 }
 
-/// A planar face's bound: its vertices' distance off the declared plane,
-/// when every edge is straight (#232). An edge the edge pass sampled
-/// (#336) adds its interior samples' distance off the plane and, on top,
-/// their distance from the segment between the edge's vertices: the
-/// polygon's corners are within that of the exact face's boundary.
+/// A planar face's bound, when every edge is straight (#232): how far the
+/// mesh vertices its triangles use lie off the declared plane and, on top,
+/// off the segments between the topology's vertices, which bound the exact
+/// face. They are not the topology's own positions where another face made
+/// them first: a sampled edge's interior samples (#336), and an end that a
+/// curved face's pcurve placed within its slack of the vertex (#453).
 fn planar_face_bound(
     ctx: &FaceContext<'_>,
     face: &axiolid_topology::Face<Support<'_>>,
     support: Option<&axiolid_surface::Surface>,
     cache: &EdgeSamples,
+    welded: &std::collections::HashMap<axiolid_topology::VertexId, u32>,
     positions: &[Vec3],
 ) -> GeomResult<DeviationBound> {
     let mut off_plane: Scalar = 0.0;
@@ -2780,11 +2783,19 @@ fn planar_face_bound(
                     .collect::<GeomResult<_>>()?,
                 None => Vec::new(),
             };
-            for &sample in &interior {
+            // A vertex no face has made yet is made where the topology says.
+            let placed = |vertex, position| {
+                welded
+                    .get(&vertex)
+                    .and_then(|&index: &u32| positions.get(index as usize).copied())
+                    .unwrap_or(position)
+            };
+            let used = [placed(edge.start, start), placed(edge.end, end)];
+            for &sample in used.iter().chain(&interior) {
                 off_edge = off_edge.max(segment_distance(sample, start, end));
             }
             if let Some((origin, normal)) = plane {
-                for point in [start, end].into_iter().chain(interior) {
+                for point in used.into_iter().chain(interior) {
                     off_plane = off_plane.max((point - origin).dot(normal).abs());
                 }
             }

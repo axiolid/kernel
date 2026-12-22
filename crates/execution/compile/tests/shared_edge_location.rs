@@ -503,3 +503,128 @@ fn a_bump_within_the_budget_is_admitted_and_reported() {
         "a rim 5e-4 off its cap widens the bound from {flat:e} to {bumped:e}"
     );
 }
+
+/// A flat triangle beside a curved wall that made their shared vertex first
+/// (#453): the wall's pcurves run up to 0.4 of the budget past the vertex, the
+/// mesh vertex stands there, and the triangle's own bound must say so. The
+/// lean is along the edge (`along`) or off the triangle's plane.
+#[test]
+fn a_planar_face_is_bounded_where_its_neighbour_placed_their_vertex() {
+    const OFF: Scalar = 0.4 * BUDGET;
+    for along in [true, false] {
+        let mut builder = GeometryGraphBuilder::new();
+        let mut brep: BRep<NodeId> = BRep::default();
+        // The quarter wall's corner at `u = 0`, `v = HEIGHT`, moved.
+        let corner = if along {
+            (0.0, HEIGHT + OFF)
+        } else {
+            (OFF / RADIUS, HEIGHT)
+        };
+        let quarter = 0.25 * TAU;
+        let sides = [
+            [(0.0, 0.0), (quarter, 0.0)],
+            [(quarter, 0.0), (quarter, HEIGHT)],
+            [(quarter, HEIGHT), corner],
+            [corner, (0.0, 0.0)],
+        ]
+        .map(|side| push_curve(&mut builder, polyline(&side)));
+        let wall = push_surface(
+            &mut builder,
+            Surface::Cylinder(Cylinder {
+                frame: frame_at(0.0),
+                radius: RADIUS,
+            }),
+        );
+        let flat = push_surface(
+            &mut builder,
+            Surface::Plane(Plane {
+                frame: Frame3 {
+                    origin: Point3::ZERO,
+                    x: Vec3::X,
+                    y: Vec3::Z,
+                    z: Vec3::NEG_Y,
+                },
+            }),
+        );
+        let [a, b, c, d, far] = [
+            Point3::new(RADIUS, 0.0, 0.0),
+            Point3::new(0.0, RADIUS, 0.0),
+            Point3::new(0.0, RADIUS, HEIGHT),
+            Point3::new(RADIUS, 0.0, HEIGHT),
+            Point3::new(1.0, 0.0, 0.0),
+        ]
+        .map(|position| brep.add_vertex(Vertex { position }));
+        let mut arc = |z| {
+            builder
+                .push(GeometryNode::Curve3(Curve3::Circle(Circle3 {
+                    frame: frame_at(z),
+                    radius: RADIUS,
+                })))
+                .unwrap()
+        };
+        let (low, high) = (arc(0.0), arc(HEIGHT));
+        let mut edge = |start, end, curve| brep.add_edge(Edge { start, end, curve });
+        let edges = [
+            edge(a, b, Some(low)),
+            edge(b, c, None),
+            edge(d, c, Some(high)),
+            edge(d, a, None),
+            edge(a, far, None),
+            edge(far, d, None),
+        ];
+        let wall_loop = brep.add_loop(Loop {
+            edges: (0..4)
+                .map(|k| EdgeUse {
+                    edge: edges[k],
+                    orientation: if k == 2 {
+                        Orientation::Reversed
+                    } else {
+                        Orientation::Forward
+                    },
+                    pcurve: Some(sides[k]),
+                })
+                .collect(),
+        });
+        let straight = |edge, orientation| EdgeUse {
+            edge,
+            orientation,
+            pcurve: None,
+        };
+        let flat_loop = brep.add_loop(Loop {
+            edges: vec![
+                straight(edges[4], Orientation::Forward),
+                straight(edges[5], Orientation::Forward),
+                straight(edges[3], Orientation::Forward),
+            ],
+        });
+        for (surface, loop_id) in [(wall, wall_loop), (flat, flat_loop)] {
+            brep.add_face(Face {
+                surface: Some(surface),
+                bounds: vec![FaceBound {
+                    loop_id,
+                    orientation: Orientation::Forward,
+                    outer: true,
+                }],
+                orientation: Orientation::Forward,
+            });
+        }
+        let root = builder.push(GeometryNode::BRep(brep)).unwrap();
+        let graph = builder.finish(vec![root]).unwrap();
+        let (outcome, report) = ReferenceMeshCompiler::new(BoolmeshBoolean::new())
+            .compile_mesh_with_deviation(&graph, root, &options())
+            .unwrap_or_else(|error| panic!("along {along}: {error}"));
+        let moved = outcome
+            .mesh
+            .positions
+            .iter()
+            .any(|p| (p.distance(Point3::new(RADIUS, 0.0, HEIGHT)) - OFF).abs() < 1e-6);
+        assert!(moved, "along {along}: the wall made the vertex");
+        let plane = report
+            .contributions
+            .iter()
+            .find(|c| c.detail == "plane")
+            .and_then(|c| c.bound.value())
+            .expect("a bounded planar face");
+        assert!(plane >= 0.999 * OFF, "along {along}: {plane:e}");
+    }
+}
