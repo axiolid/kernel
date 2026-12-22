@@ -1,5 +1,4 @@
-//! A skin in a difference's or intersection's result, thinner than rounding
-//! (#400).
+//! A skin in a boolean's result, thinner than rounding (#400).
 //!
 //! The snap ([`crate::snap`]) closes a skin or sliver a rounding residue
 //! thick only where the faces are axis-aligned; a clip turned by a placement
@@ -13,15 +12,16 @@
 //!
 //! A skin above the rounding but below the tolerance stays authored (ADR 0096,
 //! D7): the guard reads the rounding reach of [`crate::snap::reach`], never
-//! the tolerance. A union is not guarded here (#434).
+//! the tolerance. In a union it is a crack between faces that should have fused,
+//! in a body held together elsewhere (#434).
 
 use axiolid_contracts::GeomError;
 use axiolid_core::{BooleanOperator, Scalar};
 use axiolid_inspect::ThinSheet;
 use axiolid_mesh::TriMesh;
 
-/// The start of the `GeomError::Degenerate` message a difference or
-/// intersection is refused with when its result holds a skin thinner than
+/// The start of the `GeomError::Degenerate` message a boolean is refused with
+/// when its result holds a skin thinner than
 /// its coordinates' rounding (#400): two faces face each other on one plane,
 /// closer than the snap's reach.
 pub const SKIN_WITHIN_ROUNDING: &str = "boolean result holds a skin thinner than its coordinates' rounding: two of its faces face each other on one plane";

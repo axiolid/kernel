@@ -20,6 +20,10 @@ caret rule for `0.x` versions.
 
 ### Changed
 
+- A union whose result holds a crack thinner than its coordinates' rounding,
+  between faces that should have fused, is decided by the exact compiler or
+  refused as `SKIN_WITHIN_ROUNDING`, as a difference is. It was returned as a
+  Solid where the exact compiler refused (#434).
 - A rectangular trim's grid runs along the surface's creases (a B-spline's knot
   of full multiplicity, a corner of a swept curve), so a creased patch is
   certified instead of unbounded by name. A trim past a surface's parameter

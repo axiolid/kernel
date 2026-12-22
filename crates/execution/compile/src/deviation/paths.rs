@@ -1003,8 +1003,9 @@ mod tests {
     }
 
     /// A tube wall over an elevated harmonic chain plan (a straight 20 m, then
-    /// `k = 0.01 sin 50 s`) reads the chain table's centre: the evaluator's
-    /// point is 1.4e-2 off at 116.5 (#438).
+    /// `k = 0.01 sin 50 s`) reads the chain table's centre, whose error is
+    /// known, and not the evaluator's point, which was once 1.4e-2 off at 116.5
+    /// (#438, #480).
     #[test]
     fn a_tube_wall_over_a_harmonic_chain_plan_reads_certified_points() {
         use axiolid_curve::{Chain2, ChainPiece2, CurvatureLaw, Elevated3};
@@ -1041,11 +1042,8 @@ mod tests {
         let read = wall.jet(116.5, 0.0).unwrap().0;
         assert_eq!(read, table.point3(116.5).unwrap().0);
         let evaluated = axiolid_reference::curve::evaluate3(&curve, 116.5).unwrap();
-        assert!(
-            read.distance(evaluated) > 1e-2,
-            "{}",
-            read.distance(evaluated)
-        );
+        assert_ne!(read, evaluated);
+        assert!(read.distance(evaluated) < 1e-6);
     }
 
     /// `y = a x^3` by its binomial series: arc length from 0 to `x`.

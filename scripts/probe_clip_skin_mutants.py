@@ -26,12 +26,6 @@ L = ["-p", "axiolid-mesh-compile", "--lib"]
 F = ["-p", "axiolid-mesh-compile", "--test", "flush_through_cut"]
 S = ["-p", "axiolid-inspect", "--test", "sheet"]
 
-GUARD_HEAD = (
-    "            axiolid_core::BooleanOperator::Difference | axiolid_core::BooleanOperator::Intersection\n"
-    "        ) {\n"
-    "            axiolid_inspect::thin_sheet("
-)
-
 MUTANTS = [
     ("clips left out of the subject's frame", COMPILER,
      "        let Some(clip) = clip_of(graph, regions, (left, right), operator)? else {\n            return Ok(None);",
@@ -46,11 +40,15 @@ MUTANTS = [
      "        return Some(Transform3::from_translation(-offset));",
      [T, L]),
     ("the skin guard reads unions only", COMPILER,
-     GUARD_HEAD,
-     GUARD_HEAD.replace(
-         "axiolid_core::BooleanOperator::Difference | axiolid_core::BooleanOperator::Intersection",
-         "axiolid_core::BooleanOperator::Union"),
+     "        let skin = axiolid_inspect::thin_sheet(&outcome.mesh, reach).map(",
+     "        let skin = axiolid_inspect::thin_sheet(&outcome.mesh, reach)\n"
+     "            .filter(|_| operator == axiolid_core::BooleanOperator::Union)\n            .map(",
      [T, F]),
+    ("the skin guard leaves unions out", COMPILER,
+     "        let skin = axiolid_inspect::thin_sheet(&outcome.mesh, reach).map(",
+     "        let skin = axiolid_inspect::thin_sheet(&outcome.mesh, reach)\n"
+     "            .filter(|_| operator != axiolid_core::BooleanOperator::Union)\n            .map(",
+     [["-p", "axiolid-mesh-compile", "--test", "exact_union_referee", "crack"]]),
     ("the skin guard reads the tolerance, not the rounding reach", COMPILER,
      "axiolid_inspect::thin_sheet(&outcome.mesh, reach)",
      "axiolid_inspect::thin_sheet(&outcome.mesh, crate::snap::contact_reach(options.tolerance()))",

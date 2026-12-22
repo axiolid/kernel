@@ -43,7 +43,7 @@ MUTANTS = [
     ('tube reaching the axis accepted', P, '                if radius >= centre.x.abs() - Scalar::EPSILON {', '                if false {', TESTS),
     ('turn beyond a full turn not named', X, '    if angle.abs() > TAU + tolerance.linear() {', '    if false {', TESTS),
     ('an outward sector keeps its clockwise loop', P, '        if clockwise {\n            uses.reverse();', '        if false {\n            uses.reverse();', TESTS),
-    ('partial turn built as a full turn', X, '        return revolve_partial(profile, &frame, angle, tolerance);', '        let _ = revolve_partial;', TESTS),
+    ('partial turn built as a full turn', X, '        return revolve_partial(profile, frame, angle, tolerance);', '        let _ = revolve_partial;', TESTS),
     # Residues of rounding, read and reported (#465).
     ('a residue above rounding read', X, 'const ROUNDING: Scalar = 64.0 * Scalar::EPSILON;', 'const ROUNDING: Scalar = 1e-9;', TESTS),
     ('a lifted axis moves nothing', X, '2.0 * (self.lift + self.tilt * reach)', '2.0 * (0.0 * self.lift + self.tilt * reach)', TESTS),
