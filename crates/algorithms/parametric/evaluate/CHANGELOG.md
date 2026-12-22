@@ -13,6 +13,14 @@ caret rule for `0.x` versions.
 
 ### Fixed
 
+- `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law
+  that oscillates fast with a small amplitude. The panels were counted from the
+  turning alone, so `k(s) = 0.01 sin(50 s)` was integrated on panels of two
+  hundred periods each, 1.4e-2 off and discontinuous in `s`. The phase every
+  harmonic runs through is counted as well, and the panel limit is 65,536 (#480).
+
+### Fixed
+
 - Derivative and chord bounds of a B-spline curve or surface over a box that ends
   exactly on a knot no longer take in the piece beyond it, and a derivative's
   bound takes only the control points that act on it. Where the knot is a corner

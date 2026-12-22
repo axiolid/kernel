@@ -669,8 +669,8 @@ fn harmonic_world(local: Vec2) -> Point2 {
 
 #[test]
 fn a_chain_chord_bound_covers_its_evaluated_ends() {
-    // Main gave 1.95e-5 here: the chord of the evaluated ends is 2.8e-3 from
-    // the exact arc, because the evaluated ends are 1.7e-3 and 2.8e-3 off.
+    // The arc bends 5.8e-6 off its chord. The evaluated ends were once up to
+    // 2.8e-3 off (#480), and the bound has to cover them whatever they are.
     let chain = harmonic();
     let (a, b) = (116.4375, 116.5625);
     let bound = chord_bound2(&Curve2::Chain(chain.clone()), a, b).unwrap();
@@ -690,17 +690,22 @@ fn a_chain_chord_bound_covers_its_evaluated_ends() {
         }
         worst = worst.max(segment_distance(harmonic_world(local), pa, pb));
     }
-    assert!(worst > 2.8e-3, "the exact arc lies {worst} from the chord");
+    assert!(worst > 5e-6, "the exact arc lies {worst} from the chord");
     assert!(bound >= worst, "bound {bound} under {worst}");
-    assert!(bound <= 2.9e-3, "bound {bound} is loose");
+    assert!(bound <= 2.2e-5, "bound {bound} is loose");
 }
 
 #[test]
 fn a_chain_point_is_charged_the_distance_of_its_evaluated_point() {
-    let curve = Curve2::Chain(harmonic());
-    let bound = chord_bound2(&curve, 116.5, 116.5).unwrap();
-    // The evaluated point is 1.4e-2 off the exact one.
-    assert!((1.39e-2..=1.5e-2).contains(&bound), "{bound}");
+    let chain = harmonic();
+    let bound = chord_bound2(&Curve2::Chain(chain.clone()), 116.5, 116.5).unwrap();
+    let exact = harmonic_world(harmonic_exact(0.0, Vec2::ZERO, 116.5));
+    let off = exact.distance(chain_point(&chain, 116.5).unwrap());
+    // A bound at a point is what is known of the evaluated point: its
+    // distance from the certified one and that one's own error, never zero.
+    // The plain Simpson sum of the reference is good to 1e-10 itself.
+    assert!(bound > 0.0 && bound + 1e-10 >= off, "{bound} under {off}");
+    assert!(bound <= 1e-5, "{bound}");
 }
 
 #[test]
@@ -807,22 +812,13 @@ fn a_stretched_chain_keeps_a_bound_and_flattens_within_it() {
             }
             worst = worst.max(segment_distance(stretched_world(&chain, local), pa, pb));
         }
-        assert!(worst > k * 2.8e-3, "stretch {k}: the arc lies {worst} off");
+        assert!(worst > k * 5e-6, "stretch {k}: the arc lies {worst} off");
         assert!(bound >= worst, "stretch {k}: {bound} under {worst}");
 
-        // The evaluated ends are centimetres off, so a millimetre tolerance
-        // cannot be met: flattening refuses rather than accept the span.
+        // Every point of the exact curve is within the tolerance of the
+        // polyline.
         let domain = Interval::new(0.0, 120.0);
-        assert!(
-            matches!(
-                flatten2(&curve, domain, 3e-3 * k, 30),
-                Err(GeomError::BudgetExceeded { .. })
-            ),
-            "stretch {k}"
-        );
-        // Above the ends' gap every point of the exact curve is within the
-        // tolerance of the polyline.
-        let tolerance = 0.05 * k;
+        let tolerance = 1e-4 * k;
         let points =
             flatten2(&curve, domain, tolerance, 30).unwrap_or_else(|e| panic!("stretch {k}: {e}"));
         let mut local = Vec2::ZERO;
@@ -846,16 +842,16 @@ fn a_stretched_chain_keeps_a_bound_and_flattens_within_it() {
 
 #[test]
 fn a_point_domain_of_a_chain_is_refused_not_returned_as_a_chord() {
-    // The evaluated point at 116.5 is 1.4e-2 off the exact one: a zero-width
-    // domain cannot be bisected, and the claimed chain's bound there (1.4e-2)
-    // exceeds the tolerance, so it must not come back as `[p, p]`.
+    // A zero-width domain cannot be bisected, and the claimed chain's bound at
+    // a point is not zero: under a tolerance below it, it must not come back
+    // as `[p, p]`.
     let curve = Curve2::Chain(harmonic());
     let domain = Interval::new(116.5, 116.5);
-    let result = flatten2(&curve, domain, 1e-3, 30);
+    let result = flatten2(&curve, domain, 1e-16, 30);
     assert!(
         matches!(result, Err(GeomError::Degenerate(_))),
         "{result:?}"
     );
-    // A tolerance above the point's gap accepts it.
-    assert!(flatten2(&curve, domain, 0.05, 30).is_ok());
+    // A tolerance above the point's bound accepts it.
+    assert!(flatten2(&curve, domain, 1e-3, 30).is_ok());
 }

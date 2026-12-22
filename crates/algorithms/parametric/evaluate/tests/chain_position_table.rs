@@ -398,12 +398,9 @@ fn a_fast_harmonic_piece_is_read_to_its_error() {
             "s={s}: {} vs {error}",
             dist(point, exact)
         );
-        // The table is the exact chain: the evaluator is the one that is
-        // off, by more than the table's own error.
-        if s == 116.5 {
-            let read = chain_point(&chain, s).unwrap();
-            assert!(dist(read, exact) > 1e-3 && dist(read, exact) > 100.0 * error);
-        }
+        // The evaluator, by its own quadrature, agrees (#480).
+        let read = chain_point(&chain, s).unwrap();
+        assert!(dist(read, exact) <= 1e-10, "s={s}: {}", dist(read, exact));
     }
 }
 
@@ -575,7 +572,6 @@ fn a_shared_reader_reads_as_the_one_off_functions_do() {
     ] {
         let reader = ChordReader2::new(&curve, Interval::new(0.0, end), tolerance);
         let mut bounded = 0;
-        let mut off: Scalar = 0.0;
         for k in 0..960 {
             let (a, b) = (
                 end * Scalar::from(k) / 960.0,
@@ -611,15 +607,9 @@ fn a_shared_reader_reads_as_the_one_off_functions_do() {
             .map_or(0.0, |(exact, error)| {
                 dist(exact, evaluate2(&curve, b).expect("a point")) - error
             });
-            off = off.max(gap);
             assert!(shared >= gap, "{name} [{a}, {b}]: {shared:e} below {gap:e}");
         }
         assert!(bounded > 900, "{name}: {bounded} bounded spans");
-        // The harmonic's evaluated points are off by far more than a table
-        // error, so the reader did charge them.
-        if name != "layout" {
-            assert!(off > 1e-3, "{name}: the reference moved: {off:e}");
-        }
     }
 }
 

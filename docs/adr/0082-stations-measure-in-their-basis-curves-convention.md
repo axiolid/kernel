@@ -1884,7 +1884,12 @@ with no error at all (`Certified(9.999e-4)`).
   also owns `chord_bound3` over them); intrinsic profiles need certified
   heights (`TODO(#481)`). Both were certified before, which #361 (item 4)
   had meant to keep refused or unbounded by name.
-- **Resolution of the estimate itself** is `TODO(#480)`.
+- **Resolution of the estimate itself** (#480). The evaluator counted its
+  panels from the heading's variation alone, so a ripple of small amplitude and
+  high frequency got a few panels of many periods each. It now counts the phase
+  every harmonic runs through too, and refuses a law past its panel limit. The
+  certificates above do not rely on that: they still read the table and charge
+  the evaluated point's distance from it.
 
 | Option | Why not |
 | --- | --- |
