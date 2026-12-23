@@ -31,12 +31,11 @@ use axiolid_core::Scalar;
 pub(crate) const MAX_CONTACT_ORDER: usize = 8;
 /// The orders that must be signed at a split point.
 pub(crate) const GENERIC_ORDER: usize = 2;
-/// Enclosures one isolation may ask before it refuses: the most any decided
-/// case of the section, boolean and compile suites needed was 3124, and this
-/// is the first power of two above sixteen times that. The ignored test
-/// `implicit_ops::tests::peak_enclosures_of_decided_cases` prints the peak of
-/// the section cases; a refusal spends the whole budget (about 20 us per
-/// enclosure on the curve tower).
+/// Enclosures one isolation may ask before it refuses. A contact of any order up
+/// to the cap takes about a thousand, which the ignored test
+/// `implicit_ops::tests::peak_enclosures_of_decided_cases` prints; a displaced one
+/// next to its crossings took up to 11,200 (`tests/contact_gaps.rs`). A refusal
+/// spends the whole budget, about 60 us per enclosure on the curve tower.
 pub(crate) const ROOT_BUDGET: usize = 1 << 16;
 /// Enclosures one leaf's chain may ask before the leaf is split instead.
 const CHAIN_EVALS: usize = 8000;
@@ -172,6 +171,71 @@ pub(crate) trait Tower {
 
     /// Preferred split points strictly inside `(t0, t1)`, ascending.
     fn joins(&self, t0: Scalar, t1: Scalar) -> Vec<Scalar>;
+}
+
+/// `H_0, H_1, ...` over a stretch by their Taylor polynomials about a point of it.
+///
+/// `at[j]` holds the Taylor coefficients of `H_j` at the point and `over[j]` the
+/// same enclosed over the stretch, `over[j][m]` that of order `m`; `reach` holds
+/// the stretch less the point. With the last order known, `M`, as the remainder,
+/// `H_j` lies in `sum_{m < M} at[j][m] x^m + over[j][M] x^M`, which is off by the
+/// width of the stretch to the power `M + 1`, where `over[j][0]` is off by the width
+/// itself: next to a root of high order the first is small and the second is not
+/// (#451).
+pub(crate) fn centred(at: &[Vec<I>], over: &[Vec<I>], reach: I) -> Vec<I> {
+    let levels = at.iter().zip(over);
+    levels
+        .map(|(at, over)| {
+            let last = over.len() - 1;
+            let mut power = I::point(1.0);
+            for _ in 0..last {
+                power = power.mul(reach);
+            }
+            // The stretch holds the point: an even power of `x` reaches down to 0 only.
+            if last > 0 && last.is_multiple_of(2) {
+                power.lo = 0.0;
+            }
+            let rest = over[last].mul(power);
+            match last {
+                0 => over[0],
+                _ => polynomial_range(&at[..last], reach).add(rest).both(over[0]),
+            }
+        })
+        .collect()
+}
+
+/// The range of `sum c[m] x^m` over `x`: the hull of its Bernstein coefficients
+/// there, which touch its values at the ends.
+fn polynomial_range(c: &[I], x: I) -> I {
+    let degree = c.len() - 1;
+    // In `s` from 0 to 1 with `x = lo + (hi - lo) s`: shifted to `lo`, then scaled.
+    let mut a = c.to_vec();
+    let (low, width) = (I::point(x.lo), I::point(x.hi).sub(I::point(x.lo)));
+    for from in 0..degree {
+        for k in (from..degree).rev() {
+            a[k] = a[k].add(a[k + 1].mul(low));
+        }
+    }
+    let mut power = I::point(1.0);
+    for value in &mut a {
+        *value = value.mul(power);
+        power = power.mul(width);
+    }
+    // `b_k = sum_{m <= k} C(k, m) / C(degree, m) a_m`.
+    let mut range: Option<I> = None;
+    for k in 0..=degree {
+        let mut b = I::point(0.0);
+        let mut ratio = I::point(1.0);
+        for (m, &value) in a.iter().enumerate().take(k + 1) {
+            b = b.add(value.mul(ratio));
+            if m < k {
+                let (over, under) = ((k - m) as Scalar, (degree - m) as Scalar);
+                ratio = ratio.mul(I::new(over / under, over / under));
+            }
+        }
+        range = Some(range.map_or(b, |r| r.hull(b)));
+    }
+    range.unwrap_or(c[0])
 }
 
 /// The most enclosures any decided isolation has asked in this process
@@ -613,6 +677,25 @@ mod tests {
             }
         }
 
+        /// The derivatives of orders `0..=last` over `x`, by interval Horner.
+        fn derivatives(&self, x: I, last: usize) -> Vec<I> {
+            let mut c = self.coeffs.clone();
+            let mut out = Vec::new();
+            for _ in 0..=last {
+                let mut acc = I::point(0.0);
+                for &k in c.iter().rev() {
+                    acc = acc.mul(x).add(I::point(k));
+                }
+                out.push(acc);
+                let next = c.iter().enumerate().skip(1);
+                c = next.map(|(i, k)| k * i as Scalar).collect();
+                if c.is_empty() {
+                    c = vec![0.0];
+                }
+            }
+            out
+        }
+
         /// Without the error: every value is certified wherever it is not
         /// zero to the last bit.
         fn exact(coeffs: Vec<Scalar>) -> Self {
@@ -641,26 +724,29 @@ mod tests {
 
     impl Tower for PolyTower {
         fn enclose(&self, t0: Scalar, t1: Scalar, order: usize) -> Option<Vec<I>> {
-            let x = I::new(t0, t1);
-            let mut c = self.coeffs.clone();
-            let mut out = Vec::new();
-            for _ in 0..=order {
-                let mut acc = I::point(0.0);
-                for &k in c.iter().rev() {
-                    acc = acc.mul(x).add(I::point(k));
-                }
-                out.push(I::new(acc.lo - self.error, acc.hi + self.error));
-                c = c
-                    .iter()
-                    .enumerate()
-                    .skip(1)
-                    .map(|(i, k)| k * i as Scalar)
-                    .collect();
-                if c.is_empty() {
-                    c = vec![0.0];
-                }
-            }
-            Some(out)
+            let last = order + 1;
+            let over = self.derivatives(I::new(t0, t1), last);
+            let bare = if t0 == t1 {
+                over[..=order].to_vec()
+            } else {
+                // As the towers along curves do.
+                let middle = 0.5 * (t0 + t1);
+                let taylor = |d: &[I]| -> Vec<Vec<I>> {
+                    let order_m = |j: usize, m: usize| {
+                        let factorial: Scalar = (1..=m).map(|k| k as Scalar).product();
+                        d[j + m].scale(1.0 / factorial)
+                    };
+                    let level = |j: usize| (0..=last - j).map(|m| order_m(j, m)).collect();
+                    (0..=order).map(level).collect()
+                };
+                let at = self.derivatives(I::point(middle), last);
+                let reach = I::new(t0 - middle, t1 - middle);
+                centred(&taylor(&at), &taylor(&over), reach)
+            };
+            let widened = bare
+                .iter()
+                .map(|x| I::new(x.lo - self.error, x.hi + self.error));
+            Some(widened.collect())
         }
 
         fn joins(&self, t0: Scalar, t1: Scalar) -> Vec<Scalar> {
@@ -676,6 +762,61 @@ mod tests {
         let mut budget = Budget::new(ROOT_BUDGET);
         isolate(tower, t0, t1, [End::Inner, End::Inner], &mut budget)
             .map(|z| z.into_iter().map(|z| (z.at, z.m)).collect())
+    }
+
+    /// The range of a polynomial over an interval holds its values and, for one with
+    /// its extreme values at the ends, is spanned by them.
+    #[test]
+    fn a_polynomial_s_range_holds_its_values_and_no_more_than_it_must() {
+        let c: Vec<I> = [1.0, -2.0, 0.5, 3.0].map(I::point).to_vec();
+        let at = |x: Scalar| 1.0 - 2.0 * x + 0.5 * x * x + 3.0 * x * x * x;
+        for (lo, hi) in [(-0.5, 0.75), (0.25, 2.0), (-3.0, -1.0)] {
+            let range = polynomial_range(&c, I { lo, hi });
+            let values = (0..=1000).map(|i| at(lo + (hi - lo) * f64::from(i) / 1000.0));
+            let (mut least, mut most) = (Scalar::INFINITY, Scalar::NEG_INFINITY);
+            for value in values {
+                assert!(
+                    range.lo <= value && value <= range.hi,
+                    "{value} in {range:?}"
+                );
+                (least, most) = (least.min(value), most.max(value));
+            }
+            let slack = most - least;
+            assert!(
+                range.lo >= least - slack && range.hi <= most + slack,
+                "{range:?}"
+            );
+        }
+        // Rising all the way: nothing is given away but rounding.
+        let range = polynomial_range(&c, I { lo: 1.0, hi: 2.0 });
+        assert!((range.lo - at(1.0)).abs() < 1e-12 && (range.hi - at(2.0)).abs() < 1e-12);
+    }
+
+    /// The remainder is what the stretch says of the last order: `t^3` known to order 2
+    /// about `1/2`, its third derivative not known better than `[0, 12]`.
+    #[test]
+    fn a_taylor_form_holds_the_function_its_remainder_allows() {
+        let at = vec![[0.125, 0.75, 1.5, 1.0].map(I::point).to_vec()];
+        let over = vec![[
+            I::new(-9.0, 9.0),
+            I::new(-9.0, 9.0),
+            I::new(-9.0, 9.0),
+            I::new(0.0, 2.0),
+        ]
+        .to_vec()];
+        let form = centred(&at, &over, I::new(-0.5, 0.5))[0];
+        assert!(form.lo <= -0.125 && form.hi >= 1.0 + 0.125, "{form:?}");
+        assert!(form.lo > -0.8 && form.hi < 1.2, "{form:?}");
+        // Never worse than the enclosure over the stretch.
+        let tight = vec![[
+            I::new(0.0, 1.0),
+            I::new(-9.0, 9.0),
+            I::new(-9.0, 9.0),
+            I::new(0.0, 2.0),
+        ]
+        .to_vec()];
+        let form = centred(&at, &tight, I::new(-0.5, 0.5))[0];
+        assert!(form.lo >= -1e-12 && form.hi <= 1.0 + 1e-12, "{form:?}");
     }
 
     #[test]
@@ -871,22 +1012,26 @@ mod tests {
     #[test]
     fn random_exact_polynomials_lose_no_crossing_and_invent_no_root() {
         let mut rng = Lcg(99_537_959);
-        let (mut decided, mut refused) = (0, 0);
+        let mut refused = 0;
         for case in 0..600 {
             // Roots at multiples of 1/64 with multiplicities, a positive
             // factor, and a displacement of the constant term.
             let mut p = vec![1.0];
             let mut degree = 0;
+            let mut truth = std::collections::BTreeMap::<i64, usize>::new();
             while degree < 8 && (degree == 0 || rng.next(4) != 0) {
                 let m = (1 + rng.next(3) as usize).min(8 - degree);
-                let r = (rng.next(81) as f64 - 40.0) / 64.0;
+                let at = rng.next(81) as i64 - 40;
+                *truth.entry(at).or_default() += m;
+                let r = at as f64 / 64.0;
                 for _ in 0..m {
                     p = mul(&p, &[-r, 1.0]);
                 }
                 degree += m;
             }
             let k = 12 + rng.next(29) as i32;
-            match rng.next(3) {
+            let displaced = rng.next(3);
+            match displaced {
                 0 => p[0] += 2f64.powi(-k),
                 1 => p[0] -= 2f64.powi(-k),
                 _ => {}
@@ -902,7 +1047,18 @@ mod tests {
                 continue;
             };
             let roots: Vec<(Scalar, usize)> = roots_zones.iter().map(|z| (z.at, z.m)).collect();
-            decided += 1;
+            // Undisplaced, the roots and their multiplicities are the factors'.
+            if displaced == 2 {
+                let found: Vec<usize> = roots.iter().map(|r| r.1).collect();
+                let wanted: Vec<usize> = truth.values().copied().collect();
+                assert_eq!(found, wanted, "case {case}: {roots:?} of {truth:?}");
+                for ((t, _), at) in roots.iter().zip(truth.keys()) {
+                    assert!(
+                        (t - *at as f64 / 64.0).abs() < 1e-3,
+                        "case {case}: {roots:?}"
+                    );
+                }
+            }
             // No invented root: the value is nil there to rounding.
             for (t, m) in &roots {
                 let at = tower.enclose(*t, *t, 0).unwrap()[0];
@@ -934,7 +1090,8 @@ mod tests {
                 }
             }
         }
-        assert!(decided > 400, "{decided} decided, {refused} refused");
+        // One in twenty before the enclosures were Taylor forms (#451).
+        assert!(refused <= 1, "{refused} refused");
     }
 
     #[test]
@@ -975,8 +1132,7 @@ mod tests {
     #[test]
     fn a_flat_contact_lifted_off_zero_reports_no_root() {
         // ((8 t + 3)^8 + 1) / 2^24: a contact of order eight lifted off
-        // zero, so no root. The enclosures cannot show it over the flat
-        // stretch, so the answer may be a refusal, but never a root.
+        // zero, so no root, which only a Taylor form shows over the flat stretch.
         let mut p = vec![1.0];
         for _ in 0..8 {
             p = mul(&p, &[3.0, 8.0]);
@@ -985,10 +1141,8 @@ mod tests {
         let p = p.iter().map(|c| c / 16_777_216.0).collect();
         let tower = PolyTower::new(p);
         let mut budget = Budget::new(ROOT_BUDGET);
-        match isolate(&tower, -1.1, 1.05, [End::Inner, End::Inner], &mut budget) {
-            Ok(zones) => assert!(zones.is_empty(), "{zones:?}"),
-            Err(refusal) => assert_eq!(refusal, RootRefusal::Budget),
-        }
+        let zones = isolate(&tower, -1.1, 1.05, [End::Inner, End::Inner], &mut budget);
+        assert_eq!(zones, Ok(Vec::new()));
     }
 
     #[test]
@@ -1000,7 +1154,7 @@ mod tests {
             &[(-6.0 / 11.0, 3), (-0.5, 4), (0.2, 1)],
             &[(0.6, 4), (2.0 / 3.0, 4)],
         ];
-        for (index, factors) in cases.into_iter().enumerate() {
+        for factors in cases {
             let mut p = vec![-1.0];
             for &(r, m) in factors {
                 for _ in 0..m {
@@ -1010,11 +1164,7 @@ mod tests {
             let tower = PolyTower::new(p);
             let mut budget = Budget::new(ROOT_BUDGET);
             let found = isolate(&tower, -1.1, 1.05, [End::Inner, End::Inner], &mut budget);
-            let Ok(zones) = found else {
-                // Only the first case is pinned as decided.
-                assert!(index > 0, "{factors:?}: {found:?}");
-                continue;
-            };
+            let zones = found.expect("decided");
             assert_eq!(zones.len(), factors.len(), "{factors:?}: {zones:?}");
             for (zone, &(r, m)) in zones.iter().zip(factors) {
                 assert!((zone.at - r).abs() < 1e-2, "{factors:?}: {zones:?}");
@@ -1038,11 +1188,10 @@ mod tests {
         let tower = PolyTower::new(p);
         let mut budget = Budget::new(ROOT_BUDGET);
         let found = isolate(&tower, -1.0, 1.0, [End::Curve, End::Curve], &mut budget);
-        if let Ok(zones) = found {
-            assert_eq!(zones.len(), 1, "{zones:?}");
-            assert_eq!(zones[0].m, 4, "{zones:?}");
-            assert!((zones[0].at - 1.0).abs() < 1e-9, "{zones:?}");
-        }
+        let zones = found.expect("decided");
+        assert_eq!(zones.len(), 1, "{zones:?}");
+        assert_eq!(zones[0].m, 4, "{zones:?}");
+        assert!((zones[0].at - 1.0).abs() < 1e-9, "{zones:?}");
     }
 
     #[test]
@@ -1076,9 +1225,8 @@ mod tests {
         for p in [one, a] {
             let tower = PolyTower::new(p.clone());
             let mut budget = Budget::new(ROOT_BUDGET);
-            if let Ok(zones) = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget) {
-                assert!(zones.is_empty(), "{p:?}: {zones:?}");
-            }
+            let zones = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget);
+            assert_eq!(zones, Ok(Vec::new()), "{p:?}");
         }
     }
 

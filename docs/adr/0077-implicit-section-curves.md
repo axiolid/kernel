@@ -417,8 +417,8 @@ Soundness:
    is wider than the contact's flat region, the width below which rounding
    hides it. Otherwise the result is `Undecided`.
 
-A flat stretch of the second field next to crossings, below what the
-enclosures resolve, is refused as `Undecided`, never reported as a root
+(Until #451, see the last amendment.) A flat stretch of the second field next to crossings,
+below what the enclosures resolve, is refused as `Undecided`, never reported as a root
 (the box enclosure of `H` over a wide extent overestimates by the extent's
 width, so a displacement of a high-order contact by 1e-6 is already beyond
 it). Orders 7 and 8 on trigonometric fields and circles are likewise often
@@ -694,3 +694,28 @@ curve turns.
   8.9 s and 12.8 s before, 18, 173, 35 and 27 ms after, with the same results: the
   volumes agree to their last bits, and the boolean at 1e-9 is refused by its assembly in both.
 - **Not covered:** a quadric's section by a second quadric or torus keeps the chain.
+
+## Amendment 2026-12-23: a stretch by its Taylor form (#451)
+
+A flat stretch next to a crossing, a contact of order 8 lifted a little off zero, and
+contacts of orders 7 and 8 on trigonometric fields were refused after the whole budget: an
+enclosure over a stretch is off by its width, and the values there are far smaller.
+
+- **Decision.** The enclosure of `H_j` over a stretch of one cell is met with its Taylor form
+  about the middle in the free parameter. The coefficients at the middle come from the same
+  recursion on a point, those over the stretch give the remainder,
+  `sum_{m < M} H_j^(m)(c) x^m + H_j^(M)(stretch) x^M`; the polynomial's range is the hull of its
+  Bernstein coefficients. `M` reaches one order past the last the chain asks for, and three
+  at the cap: there `H_8` has to be signed over a stretch wide enough that the eighth power
+  of its width is above rounding.
+- **This is the Taylor model** the table above put off. It needs no facility of its own: the
+  tower already composes the coefficients. Completeness is argued as before, since only the
+  enclosures are tighter.
+- **Effect.** Of 6,000 random polynomials of degree up to 8 with displaced multiple roots the
+  chain refused 296 and now 1; another 6,000 were all decided, and their 15,005 roots and
+  multiplicities agree with Sturm sequences in rational arithmetic. The three displaced
+  contacts of the issue are decided in 60 to 670 ms, where a refusal took 2 s, and
+  `(cos u - 1/2)^m` up to `m = 8`. The boolean suite takes 145 s of processor time instead of
+  192; the cuts past a cone's axis take a sixth to a half of what they did, a plain crossing
+  up to twice (3 to 6 ms).
+- **Still refused:** a contact above order eight, and one that rounding hides.

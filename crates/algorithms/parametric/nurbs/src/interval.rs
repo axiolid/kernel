@@ -89,6 +89,17 @@ impl I {
         }
     }
 
+    /// What two enclosures of one value have in common; `self` where rounding
+    /// leaves them nothing.
+    pub(crate) fn both(self, o: Self) -> Self {
+        let (lo, hi) = (self.lo.max(o.lo), self.hi.min(o.hi));
+        if lo <= hi {
+            Self { lo, hi }
+        } else {
+            self
+        }
+    }
+
     pub(crate) fn meets(self, o: Self) -> bool {
         self.lo <= o.hi && o.lo <= self.hi
     }
