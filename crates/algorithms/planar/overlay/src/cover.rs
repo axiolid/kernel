@@ -50,8 +50,10 @@
 //! Proposals are a choice only, so they may reach further without
 //! weakening the proof. [`Reach`] lets [`proposals`] pass `depth` over a
 //! needle no wider than `Reach::needle` whose spanned vertices project
-//! onto the chord, or over a vertex exactly on it (#428). [`crate::fill`]
-//! sets it; [`chords`] reaches none, so the exact route is unchanged.
+//! onto the chord, or over a vertex exactly on it (#428) or within
+//! `Reach::join` of it, as all it was joined over before are (#483).
+//! [`crate::fill`] sets them; [`chords`] reaches none, so the exact route is
+//! unchanged.
 //!
 //! The trimmed hulls and the chord hulls are rounded exactly as the edge
 //! hulls were: each vertex a vertex sum, rounded once, and containment in
@@ -164,7 +166,7 @@ pub(crate) struct Chord {
 
 /// The distance from `p` to the line through `a` and `b`; infinite when
 /// they coincide.
-fn off_line(p: Point2, a: Point2, b: Point2) -> f64 {
+pub(crate) fn off_line(p: Point2, a: Point2, b: Point2) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = dx.hypot(dy);
     if len == 0.0 {
@@ -200,12 +202,19 @@ pub(crate) struct Reach {
     /// when the vertex it is extended over lies exactly on it, between its
     /// ends. Zero proposes none.
     pub(crate) needle: f64,
+    /// Past `depth`, how far off the chord the vertices it was extended over,
+    /// a wall's valleys, may lie (#483).
+    pub(crate) join: f64,
 }
 
 impl Reach {
     /// Chords within `depth` of the vertices they span, and no needle.
     pub(crate) const fn within(depth: f64) -> Self {
-        Self { depth, needle: 0.0 }
+        Self {
+            depth,
+            needle: 0.0,
+            join: 0.0,
+        }
     }
 }
 
@@ -258,11 +267,23 @@ impl Along {
     }
 }
 
+/// How far a needle may lean past its mouth for its depth and still be proposed
+/// (#483): the mouth of one 0.2 mm wide, written to a micrometre, is turned this
+/// much from the wall. Along the wall's own chord the needle need not lean at all.
+const LEAN: f64 = 0.01;
+
+/// Whether `w` projects strictly between `u` and `v` onto their line.
+pub(crate) fn projects_inside(u: Point2, w: Point2, v: Point2) -> bool {
+    let (dx, dy) = (v.x - u.x, v.y - u.y);
+    let at = (w.x - u.x) * dx + (w.y - u.y) * dy;
+    at > 0.0 && at < dx * dx + dy * dy
+}
+
 /// Whether the chord `u v`, deeper than `reach.depth`, is still proposed
 /// over `w` (#428): `w` lies exactly on it between its ends, or it is at
 /// most `reach.needle` long and `spans`, the extent of what it spans,
-/// lies on it.
-fn needle(reach: Reach, u: Point2, w: Point2, v: Point2, spans: Along) -> bool {
+/// lies on it, give or take [`LEAN`] of `depth`, how far it is over it.
+fn needle(reach: Reach, (u, w, v): (Point2, Point2, Point2), spans: Along, depth: f64) -> bool {
     if reach.needle.is_nan() || reach.needle <= 0.0 {
         return false;
     }
@@ -270,7 +291,8 @@ fn needle(reach: Reach, u: Point2, w: Point2, v: Point2, spans: Along) -> bool {
         return true;
     }
     let len = (v.x - u.x).hypot(v.y - u.y);
-    len <= reach.needle && spans.lo >= 0.0 && spans.hi <= len
+    let lean = if reach.join > 0.0 { LEAN * depth } else { 0.0 };
+    len <= reach.needle && spans.lo >= -lean && spans.hi <= len + lean
 }
 
 /// The chords [`chords`] proposes, before their proof.
@@ -287,30 +309,37 @@ pub(crate) fn proposals(boundary: &Boundary, side: Sign, reach: Reach) -> Vec<Ch
     let start = (0..n).find(|&i| turn(i) == away).unwrap_or(0);
     let at = |t: usize| p[(start + t) % n];
     // Positions along the ring from `start`, with a bound on how far the
-    // chord ending at each lies from the vertices it spans, and their
-    // extent along it.
-    let mut stack: Vec<(usize, f64, Along)> = vec![(0, 0.0, Along::NONE)];
+    // chord ending at each lies from the vertices it spans, their extent
+    // along it, and a bound on how far it lies from the valleys it was joined
+    // over.
+    let mut stack: Vec<(usize, f64, Along, f64)> = vec![(0, 0.0, Along::NONE, 0.0)];
     for t in 1..=n {
         let v = at(t);
         let mut bound = 0.0_f64;
         let mut along = Along::NONE;
+        let mut joined = 0.0_f64;
         while stack.len() >= 2 {
-            let (u, _, _) = stack[stack.len() - 2];
-            let (w, below, before) = stack[stack.len() - 1];
+            let (u, ..) = stack[stack.len() - 2];
+            let (w, below, before, under) = stack[stack.len() - 1];
             if orient(at(u), at(w), v) == away {
                 break;
             }
-            let wider = below.max(bound) + off_line(at(w), at(u), v);
+            let off = off_line(at(w), at(u), v);
+            let wider = below.max(bound) + off;
             let spans = Along::merged(at(u), at(w), v, (before, below), (along, bound));
             let within = !wider.is_nan() && wider <= depth;
-            if !(within || needle(reach, at(u), at(w), v, spans)) {
+            let over = under.max(joined) + off;
+            let join = over <= reach.join && projects_inside(at(u), at(w), v);
+            if !(within || join || needle(reach, (at(u), at(w), v), spans, wider)) {
                 break;
             }
             stack.pop();
+            // A tip is what the chord is over, not what it was joined at.
+            joined = if join { over } else { 0.0 };
             bound = wider;
             along = spans;
         }
-        stack.push((t, bound, along));
+        stack.push((t, bound, along, joined));
     }
     stack
         .windows(2)
@@ -718,10 +747,18 @@ mod tests {
     /// The proposals for a disc of `0.2`, reaching needles up to `needle`
     /// wide, the set inside the room (chords outside it).
     fn reached(ring: &[Point2], needle: f64) -> Vec<(usize, usize)> {
-        proposals(&merged(ring), Sign::Negative, Reach { depth: 0.2, needle })
-            .iter()
-            .map(|c| (c.from, c.span))
-            .collect()
+        proposals(
+            &merged(ring),
+            Sign::Negative,
+            Reach {
+                depth: 0.2,
+                needle,
+                join: 0.0,
+            },
+        )
+        .iter()
+        .map(|c| (c.from, c.span))
+        .collect()
     }
 
     #[test]
@@ -797,6 +834,7 @@ mod tests {
                 Reach {
                     depth: 0.2,
                     needle: 0.04,
+                    join: 0.0,
                 },
             ) {
                 let (a, b) = (p[chord.from], p[(chord.from + chord.span) % n]);

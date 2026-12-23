@@ -73,6 +73,7 @@ A join across a valley needs a vertex exactly on the chord. A wall rotated
 by 30 degrees has valleys collinear only up to rounding: each needle is
 filled alone, but the valleys stay. 2,500 needles gave 385 to 456 corners
 against 68 axis-aligned, with the side checks passing.
+(Joined since #483; ADR 0087's last amendment has the numbers.)
 Cutting at vertices within a small distance of the chord, with the strip
 between bounded by the outside gap bound plus `sqrt(delta^2 + g^2 / 4)`, is
 the sound extension; it is #483.

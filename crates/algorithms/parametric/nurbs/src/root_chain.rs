@@ -666,6 +666,9 @@ mod tests {
         joins: Vec<Scalar>,
         /// The absolute error added to every enclosure.
         error: Scalar,
+        /// Whether a stretch is read by Horner's rule over it alone, which is off by
+        /// its width: the chain has to doubt such enclosures too.
+        loose: bool,
     }
 
     impl PolyTower {
@@ -674,6 +677,7 @@ mod tests {
                 coeffs,
                 joins: Vec::new(),
                 error: ABSOLUTE_ERROR,
+                loose: false,
             }
         }
 
@@ -694,6 +698,13 @@ mod tests {
                 }
             }
             out
+        }
+
+        fn loose(coeffs: Vec<Scalar>) -> Self {
+            Self {
+                loose: true,
+                ..Self::new(coeffs)
+            }
         }
 
         /// Without the error: every value is certified wherever it is not
@@ -726,7 +737,7 @@ mod tests {
         fn enclose(&self, t0: Scalar, t1: Scalar, order: usize) -> Option<Vec<I>> {
             let last = order + 1;
             let over = self.derivatives(I::new(t0, t1), last);
-            let bare = if t0 == t1 {
+            let bare = if t0 == t1 || self.loose {
                 over[..=order].to_vec()
             } else {
                 // As the towers along curves do.
@@ -1011,6 +1022,15 @@ mod tests {
 
     #[test]
     fn random_exact_polynomials_lose_no_crossing_and_invent_no_root() {
+        // One in twenty before the enclosures were Taylor forms (#451), which are
+        // refused still, and not answered wrongly.
+        assert!(refused_of_random_polynomials(PolyTower::new) <= 1);
+        let loose = refused_of_random_polynomials(PolyTower::loose);
+        assert!((10..60).contains(&loose), "{loose}");
+    }
+
+    /// How many of 600 random polynomials are refused; the others are right.
+    fn refused_of_random_polynomials(tower_of: fn(Vec<Scalar>) -> PolyTower) -> usize {
         let mut rng = Lcg(99_537_959);
         let mut refused = 0;
         for case in 0..600 {
@@ -1039,7 +1059,7 @@ mod tests {
             if rng.next(2) == 0 {
                 p = p.iter().map(|c| -c).collect();
             }
-            let tower = PolyTower::new(p.clone());
+            let tower = tower_of(p.clone());
             let mut budget = Budget::new(ROOT_BUDGET);
             let Ok(roots_zones) = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget)
             else {
@@ -1090,8 +1110,7 @@ mod tests {
                 }
             }
         }
-        // One in twenty before the enclosures were Taylor forms (#451).
-        assert!(refused <= 1, "{refused} refused");
+        refused
     }
 
     #[test]
@@ -1201,14 +1220,13 @@ mod tests {
         // near miss at 0.3 as a root.
         let q = vec![0.09 + 2f64.powi(-20), -0.6, 1.0];
         let p = mul(&mul(&q, &q), &[0.5, 1.0]);
-        let tower = PolyTower::new(p);
-        for share in (30..130).step_by(5) {
-            let mut budget = Budget::new(ROOT_BUDGET).with_chain_share(share);
-            if let Ok(zones) = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget) {
-                assert!(
-                    zones.iter().all(|z| (z.at + 0.5).abs() < 1e-6),
-                    "share {share}: {zones:?}"
-                );
+        for tower in [PolyTower::new(p.clone()), PolyTower::loose(p)] {
+            for share in (5..130).step_by(5) {
+                let mut budget = Budget::new(ROOT_BUDGET).with_chain_share(share);
+                let zones = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget);
+                for z in zones.unwrap_or_default() {
+                    assert!((z.at + 0.5).abs() < 1e-6, "share {share}: {z:?}");
+                }
             }
         }
     }
@@ -1227,6 +1245,10 @@ mod tests {
             let mut budget = Budget::new(ROOT_BUDGET);
             let zones = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget);
             assert_eq!(zones, Ok(Vec::new()), "{p:?}");
+            let tower = PolyTower::loose(p.clone());
+            let mut budget = Budget::new(ROOT_BUDGET);
+            let zones = isolate(&tower, -1.0, 1.0, [End::Inner, End::Inner], &mut budget);
+            assert_eq!(zones.unwrap_or_default(), Vec::new(), "{p:?}");
         }
     }
 
