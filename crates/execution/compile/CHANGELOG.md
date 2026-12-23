@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
+  and the exact solid can disagree about a point. It needs no exact result, so
+  booleans the exact compiler refuses and ones with elliptical or B-spline faces
+  have it too (#513).
+
 ## [0.3.55] - 2026-12-23
 
 ### Added

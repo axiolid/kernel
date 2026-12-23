@@ -23,11 +23,32 @@ use crate::deviation::Deviation;
 /// ([`crate::deviation::placement_rounding`] of the source's positions,
 /// #295); every deviation bound grows by it.
 pub(crate) fn transform(built: &Built, transform: Transform3, rounding: Scalar) -> Built {
-    moved(
-        built,
-        transform,
-        built.deviation.transformed(transform, rounding),
-    )
+    Built {
+        operands: built
+            .operands
+            .as_ref()
+            .map(|operands| std::sync::Arc::new(operands.transformed(transform))),
+        ..moved(
+            built,
+            transform,
+            built.deviation.transformed(transform, rounding),
+        )
+    }
+}
+
+/// `source`'s positions and triangles moved by `transform`, outward as they
+/// were.
+pub(crate) fn moved_mesh(source: &TriMesh, transform: Transform3) -> TriMesh {
+    let positions = source
+        .positions
+        .iter()
+        .map(|&p| transform.transform_point3(p))
+        .collect();
+    let mut mesh = TriMesh::new(positions, source.indices.clone());
+    if transform.matrix3.determinant() < 0.0 {
+        swap_corners(&mut mesh.indices);
+    }
+    mesh
 }
 
 /// [`transform`] for a node placed at a station whose frame lies within
@@ -53,12 +74,7 @@ pub(crate) fn transform_within(
 /// `built`'s mesh moved by `transform`, with `deviation` its report.
 fn moved(built: &Built, transform: Transform3, deviation: Deviation) -> Built {
     let source = &built.mesh;
-    let positions = source
-        .positions
-        .iter()
-        .map(|&p| transform.transform_point3(p))
-        .collect();
-    let mut mesh = TriMesh::new(positions, source.indices.clone());
+    let mut mesh = moved_mesh(source, transform);
     mesh.attributes = source.attributes.clone();
 
     if let Some(normals) = &source.normals {
@@ -74,7 +90,6 @@ fn moved(built: &Built, transform: Transform3, deviation: Deviation) -> Built {
     }
 
     if transform.matrix3.determinant() < 0.0 {
-        swap_corners(&mut mesh.indices);
         for channel in &mut mesh.attributes {
             if let Some(corners) = channel.corner_indices.as_mut() {
                 swap_corners(corners);
@@ -93,6 +108,7 @@ fn moved(built: &Built, transform: Transform3, deviation: Deviation) -> Built {
         local: None,
         pending_skin: None,
         pending_flush: false,
+        operands: None,
     }
 }
 

@@ -16,6 +16,7 @@ use axiolid_mesh_compile_contract::{
 };
 use axiolid_model::{GeometryGraph, GeometryNode, NodeId, SolidOperation};
 
+use crate::deviation::Operands;
 use crate::half_space_boundary::PrismAxis;
 use crate::section_angle::Factors;
 
@@ -951,21 +952,38 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                     budget,
                     (cache, regions, root),
                 )?;
-                Ok(match measure {
-                    // The exact compiler's own result states its bound
-                    // (#391): measuring it against itself would be circular.
-                    Measure::Deviation(_) | Measure::Skip if decided == Decided::Referee => built,
+                let Measure::Deviation(emitted) = measure else {
+                    return Ok(built);
+                };
+                // What the mesh was cut from, for the boolean above or the
+                // comparison here (#513).
+                let operands = self.operands_of(
+                    graph,
+                    (*left, *right),
+                    (*operator, factors),
+                    budget,
+                    (cache, regions),
+                )?;
+                let disagreement = emitted
+                    .contains(&id)
+                    .then(|| operands.disagreement(&built.mesh, chord_error(options)))
+                    .flatten();
+                let mut built = if decided == Decided::Mesh && emitted.contains(&id) {
                     // Measured against the exact result only when a report
                     // asks for it: it compiles the exact boolean (#235).
                     // Operands snapped within tolerance stay reported (#276).
-                    Measure::Deviation(emitted) if emitted.contains(&id) => {
-                        let mut deviation =
-                            crate::deviation::of_boolean(graph, id, options, &built.mesh);
-                        deviation.carry_perturbations(&built.deviation);
-                        built.with_deviation(deviation)
-                    }
-                    Measure::Deviation(_) | Measure::Skip => built,
-                })
+                    let mut deviation =
+                        crate::deviation::of_boolean(graph, id, options, &built.mesh);
+                    deviation.carry_perturbations(&built.deviation);
+                    built.with_deviation(deviation)
+                } else {
+                    // The exact compiler's own result states its bound
+                    // (#391): measuring it against itself would be circular.
+                    built
+                };
+                built.deviation = built.deviation.with_disagreement(disagreement);
+                built.operands = Some(operands);
+                Ok(built)
             }
             GeometryNode::SolidOperation(operation) => {
                 let (mesh, deviation) = self.build_solid_within(graph, operation, options)?;
@@ -1202,6 +1220,48 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 .ok_or(error),
             Err(error) => Err(error),
         }
+    }
+
+    /// A boolean's operands as its mesh was cut from them (#513): what each was
+    /// itself cut from, and a clip's half-spaces as their planes.
+    fn operands_of(
+        &self,
+        graph: &GeometryGraph,
+        (left, right): (NodeId, NodeId),
+        (operator, factors): (axiolid_core::BooleanOperator, Factors),
+        budget: Budget,
+        (cache, regions): (&Cache, &Regions<'_>),
+    ) -> GeomResult<std::sync::Arc<Operands>> {
+        let built = |id: NodeId, factor: Scalar| {
+            self.cached(cache, id, budget.shrunk(factor))
+                .map(Operands::of)
+        };
+        let region = |clip: &Clip| {
+            Operands::region(clip.leaves.iter().map(|(tool, placement)| match tool {
+                ClipTool::Unbounded(half_space) => {
+                    let normal = half_space.boundary.normal;
+                    let outward = if half_space.agreement {
+                        -normal
+                    } else {
+                        normal
+                    };
+                    Some((
+                        placement.transform_point3(half_space.boundary.origin),
+                        placement.matrix3.inverse().transpose() * outward,
+                    ))
+                }
+                ClipTool::Bounded { .. } => None,
+            }))
+        };
+        let clip = clip_of(graph, regions, (left, right), operator)?;
+        let (left, right) = match &clip {
+            Some(clip) if clip.subject != left => (region(clip), built(right, factors.right)?),
+            Some(clip) => (built(left, factors.left)?, region(clip)),
+            None => (built(left, factors.left)?, built(right, factors.right)?),
+        };
+        Ok(std::sync::Arc::new(Operands::Boolean(
+            operator, left, right,
+        )))
     }
 
     /// [`Self::build_boolean`] by the mesh cut, the referee deciding what the

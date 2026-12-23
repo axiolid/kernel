@@ -74,6 +74,15 @@
 //! a corner mitred beside an arc ([`MITRE_BESIDE_AN_ARC`]), and a boolean
 //! whose exact result has an elliptical or B-spline face (#514).
 //!
+//! # Which points can be wrong (#513)
+//!
+//! [`DeviationReport::disagreement`] is about bodies, not surfaces: every point
+//! that is in the mesh and not in the exact solid, or the other way round, lies
+//! within it of a surface the solid is made of. A path certified both ways moves
+//! the boundary continuously by at most its bound, so the bound is that distance. A
+//! boolean's follows from its operands' and from a comparison of its mesh with
+//! theirs (the private `operands` module), and needs no exact result.
+//!
 //! # How each path is bounded
 //!
 //! - Authored meshes are their own exact surface: `0`. An authored polygon
@@ -317,10 +326,12 @@ use axiolid_core::{Point3, Scalar, Transform3};
 
 mod boolean;
 mod mitre;
+mod operands;
 mod paths;
 pub(crate) use boolean::{
     emitted_booleans, extra_shells, geometric_components, of_boolean, with_readings,
 };
+pub(crate) use operands::Operands;
 pub(crate) use paths::{
     of_curve_bounded, of_primitive, of_sectioned_surface, of_solid, stationed_spine,
 };
@@ -627,6 +638,20 @@ pub struct DeviationReport {
     /// widens a measurement
     /// of the mesh to enclose the exact shape's needs this one.
     pub two_sided: Option<Scalar>,
+    /// How far from the operands' surfaces the mesh and the exact shape can
+    /// disagree about a point, in world units (#513): every point in one and not
+    /// in the other lies within this of the exact boundary of a solid the shape is
+    /// made of, that is of a boolean's operands, down to the ones that are no
+    /// booleans.
+    ///
+    /// It is weaker than [`Self::two_sided`] and there for more booleans: it does
+    /// not say that the two surfaces are close, and it needs no exact result to
+    /// measure against. It bounds what volume and clearances read off the mesh
+    /// can be off by. `None` where nothing shows it: a solid certified in one
+    /// direction only (a tube along a B-spline), a clip by a bounded half-space, a
+    /// mesh that differs from the boolean of its operands. A sheet has no inside:
+    /// for one it says no more than [`Self::two_sided`].
+    pub disagreement: Option<Scalar>,
     /// Each path that contributed, with the worst bound it reached, in
     /// first-seen order.
     pub contributions: Vec<DeviationContribution>,
@@ -654,9 +679,9 @@ impl DeviationReport {
 }
 
 /// A node's deviation while the graph is compiled: its contributions,
-/// merged by path and detail.
+/// merged by path and detail, and [`DeviationReport::disagreement`].
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Deviation(Vec<DeviationContribution>);
+pub(crate) struct Deviation(Vec<DeviationContribution>, Option<Scalar>);
 
 impl Default for Deviation {
     /// Unreported: a path that never states its deviation must not read as
@@ -693,17 +718,32 @@ impl Deviation {
         bound: DeviationBound,
         mesh_to_exact: Option<Scalar>,
     ) -> Self {
-        Self(vec![DeviationContribution {
-            path,
-            detail,
-            bound,
-            mesh_to_exact,
-        }])
+        let mut one = Self::empty();
+        one.add_directed(path, detail, bound, mesh_to_exact);
+        one
     }
 
     /// No contribution yet; [`Self::add`] fills it.
     pub(crate) const fn empty() -> Self {
-        Self(Vec::new())
+        Self(Vec::new(), Some(0.0))
+    }
+
+    /// How far from the boundaries of the exact solids it is made of the mesh and
+    /// the exact shape can disagree about a point (#513), `None` where nothing
+    /// shows it.
+    ///
+    /// A bound certified both ways is one: every such path moves the boundary
+    /// continuously by at most that (the module's "Both directions"). A boolean's
+    /// is not read off its contributions but set ([`Self::with_disagreement`]).
+    pub(crate) fn disagreement(&self) -> Option<Scalar> {
+        self.1.filter(|_| !self.0.is_empty())
+    }
+
+    /// The same contributions with a boolean's own
+    /// [`DeviationReport::disagreement`].
+    pub(crate) fn with_disagreement(mut self, disagreement: Option<Scalar>) -> Self {
+        self.1 = disagreement;
+        self
     }
 
     /// Fold in a contribution certified in one direction only, keeping the
@@ -731,6 +771,10 @@ impl Deviation {
         bound: DeviationBound,
         mesh_to_exact: Option<Scalar>,
     ) {
+        self.1 = self
+            .1
+            .zip(bound.value().zip(mesh_to_exact))
+            .map(|(worst, (a, b))| worst.max(a).max(b));
         match self
             .0
             .iter_mut()
@@ -754,9 +798,11 @@ impl Deviation {
 
     /// Fold another node's contributions in.
     pub(crate) fn absorb(&mut self, other: &Self) {
+        let disagreement = self.1.zip(other.disagreement()).map(|(a, b)| a.max(b));
         for c in &other.0 {
             self.add_directed(c.path, c.detail, c.bound, c.mesh_to_exact);
         }
+        self.1 = disagreement;
     }
 
     /// Fold in `other`'s operand perturbations: its [`SNAPPED_OPERANDS`]
@@ -848,6 +894,7 @@ impl Deviation {
                     ..*c
                 })
                 .collect(),
+            self.1.map(|value| grown(value, factor, rounding + frame)),
         );
         if rounding > 0.0 {
             placed.add_both_ways(
@@ -914,6 +961,7 @@ impl Deviation {
                 .bound()
                 .zip(self.mesh_to_exact())
                 .map(|(a, b)| a.max(b)),
+            disagreement: self.disagreement(),
             contributions: self.0.clone(),
         }
     }
