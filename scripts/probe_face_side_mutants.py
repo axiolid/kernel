@@ -7,7 +7,7 @@ import probe_lib
 
 B = "crates/execution/compile/src/brep.rs"
 P = "crates/execution/compile/src/brep/pole.rs"
-TESTS = ["-p", "axiolid-mesh-compile", "--release", "--test", "reversed_faces", "--test", "pole_faces",
+TESTS = ["-p", "axiolid-mesh-compile", "--release", "--lib", "--test", "reversed_faces", "--test", "pole_faces",
          "--test", "brep_tessellation"]
 
 MUTANTS = [
