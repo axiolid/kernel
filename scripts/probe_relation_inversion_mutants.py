@@ -5,7 +5,8 @@ surface_relation/invert.rs` (the cover, its local speed and its work cap,
 uniqueness, the spread rule for folds and turning generators, the closed
 seam's span check, the pole and input refusals, the closed-form other
 parameter and its wrap, the revolved line's bracket), the tangents and open
-domain a relation hands the lens, the inverter's periods, or the span's
+domain a relation hands the lens, the lens across a tangent break (#498),
+the inverter's periods, or the span's
 local arc bound in `brep/trim.rs`. The module's unit tests,
 `tests/relation_edge_inversion.rs`, `tests/relation_faces.rs` or the
 tessellator's own tests must fail on it. A build error also counts as
@@ -47,6 +48,10 @@ T = "crates/execution/compile/src/brep/trim.rs"
 # The span's arc bound has its own unit test; the faces it sizes also mesh
 # without it, only dearer.
 TRIM = [["-p", "axiolid-mesh-compile", "--lib", "brep::trim"]]
+CORNER = [
+    ["-p", "axiolid-mesh-compile", "--lib", "corner"],
+    ["-p", "axiolid-mesh-compile", "--test", "relation_edge_inversion"],
+]
 TARGETS = [
     ["-p", "axiolid-mesh-compile", "--lib", "surface_relation"],
     ["-p", "axiolid-mesh-compile", "--test", "relation_edge_inversion"],
@@ -217,6 +222,29 @@ MUTANTS = [
     ("a span's local arc drops its acceleration term", T,
      "            (speed.length() * h + 0.25 * bounds.second * h * h)\n",
      "            (speed.length() * h)\n", TRIM),
+    # The lens across a tangent break (#498).
+    ("a corner's least stretch is that of its sides", I,
+     "        const SAMPLES: u32 = 64;\n", "        const SAMPLES: u32 = 1;\n", CORNER),
+    ("the derivatives do not vary beside a corner", I,
+     "        least - apart / (2.0 * Scalar::from(SAMPLES)) - varies\n",
+     "        least - apart / (2.0 * Scalar::from(SAMPLES)) - 0.0 * varies\n", CORNER),
+    ("a corner has no jump", I,
+     "        0.125 * bend + 0.25 * jump * d[self.axis].abs()\n",
+     "        0.125 * bend + 0.0 * jump * d[self.axis].abs()\n", CORNER),
+    ("a corner's jump counts half", I,
+     "        0.125 * bend + 0.25 * jump * d[self.axis].abs()\n",
+     "        0.125 * bend + 0.125 * jump * d[self.axis].abs()\n", CORNER),
+    ("the pieces beside a corner do not bend", I,
+     "        0.125 * bend + 0.25 * jump * d[self.axis].abs()\n",
+     "        0.0 * bend + 0.25 * jump * d[self.axis].abs()\n", CORNER),
+    ("the lens at a corner is half as wide", I,
+     "                return Some(kink.stray(2.0 * near / sigma / scale));\n",
+     "                return Some(kink.stray(near / sigma / scale));\n", CORNER),
+    ("a fold has a stretch", I,
+     "            let sigma = kink.sigma(scale);\n            if sigma.is_nan() || sigma <= 0.0 {\n                return None;\n            }\n",
+     "            let sigma = kink.sigma(scale).max(0.01);\n", CORNER),
+    ("a box across a break has no lens", I,
+     "                return self.kinked_lens(a, b, arc, near);\n", "                return None;\n", CORNER),
 ]
 
 probe_lib.main(MUTANTS, tests=TARGETS, command=probe_lib.CARGO_TEST + ("--all-features",), timeout=1800)

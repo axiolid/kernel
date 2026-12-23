@@ -180,22 +180,15 @@ crate-private, as the relation evaluators do.
   centred on the axis is refused when the arc is stored as a full circle,
   because a relation carries no swept range. Adapters must lower trimmed
   arcs to B-spline arcs until #455.
-- A face without pcurves that touches a tangent break of its swept curve
-  (a kinked or degree-1 profile's corner, a ruled side's) meshes but is
-  unbounded by name ("the surface is not certifiably invertible along an
-  edge without a pcurve"): the lens's box across the break is not smooth,
-  and the lens does not bound the two sides apart (#498). A patch on the
-  fast side of a corner, stopping half a tolerance short of it, is
-  certified below 1e-15 in 258 triangles; one whose edge lies a
-  tenth of the tolerance past it is unbounded by that name.
+- A box of the lens with two tangent breaks in it is not read, so an edge along a
+  profile of very short pieces is sampled finer than they are long, or its face is
+  unbounded by name.
 - A full turn bounded by its two rims with no seam edge is not triangulated,
   on an atomic cylinder as on a relation.
 
 **Follow-ups / risks to watch**
 
 - #463: faces reaching a relation's pole.
-- #498: bound the lens on each side of a tangent break (`TODO(#498)` at
-  `FaceBound::lens`).
 - #497: grade B-rep edge sampling by local speed (`TODO(#497)` at
   `sample_edge`).
 - #455: a trimmed relation's range should restrict the bracket of `t`.
@@ -216,3 +209,30 @@ span's local arc bound). Tests: the module's unit tests,
 `tests/ruled_surface.rs`. Mutation probe:
 `scripts/probe_relation_inversion_mutants.py`. The ledger rows B5 and C8
 record the level.
+
+## Amendment 2026-12-23: the lens across a tangent break (#498)
+
+A face without pcurves that ended at, or crossed, a corner of its swept curve
+meshed and was reported unbounded: the lens needs the surface invertible over a
+box, and read a box across the break as not smooth. That is the layout of every
+wall extruded over a polyline.
+
+- **Decision.** `S(x) - S(y)` is `x - y` under the mean of the derivatives met
+  along the segment between them, smooth or not. Over a box that one break cuts in
+  two, each derivative is near its side's, so the mean is near `s D_1 + (1 - s)
+  D_0` for some `s` in `[0, 1]`, and `sigma` is the least singular value over `s`
+  less what the derivatives vary by. It is `1 / sqrt 2` at a square corner,
+  `cos(turn / 2)` for equal speeds, and comes to zero where the profile folds back.
+  The rest of the argument stands with it. A segment across the break strays from
+  its chord by a quarter of the tangent's jump more.
+- **Not bounded apart.** The issue proposed to certify each side by itself and
+  join them at the break. That needs the edge's preimage to stay on one side,
+  which is what is to be shown; the mean needs nothing of it.
+- **Unbounded still:** a fold, and a box with two breaks.
+- **Results.** Patches at and across corners turned by 0 to 126 degrees, flat and
+  curved, extruded straight and obliquely, are certified: flat ones to rounding.
+  A sphere turned from a B-spline half circle, whose seam crosses the double knot,
+  is certified without pcurves too.
+- **Tests and probe.** `brep/inversion.rs` holds `sigma` and the stray to sampled
+  pairs and segments, `tests/relation_edge_inversion.rs` the patches;
+  `scripts/probe_relation_inversion_mutants.py`.

@@ -13,6 +13,12 @@ caret rule for `0.x` versions.
 
 ### Added
 
+- Faces over swept and ruled surfaces whose edges carry no pcurves are certified
+  where they end at or cross a corner of the swept curve. They were unbounded by
+  name (#498, ADR 0110).
+
+### Added
+
 - `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
   and the exact solid can disagree about a point. It needs no exact result, so
   booleans the exact compiler refuses and ones with B-spline faces have it too

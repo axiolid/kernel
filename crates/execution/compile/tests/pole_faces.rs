@@ -318,23 +318,9 @@ fn a_sphere_with_one_seam_closes_at_both_poles() {
             };
             let name = format!("{name}, pcurves {pcurves}");
             let result = pole_solid(support, &sheet);
-            if family == REVOLUTION && !pcurves {
-                // The semicircle's knot at the equator is a tangent break of
-                // the profile, which the seam crosses: no span across it is
-                // bounded (#498), so the seam stays coarse and its spans
-                // into the poles cannot be shown regular. A solid, unbounded
-                // by name.
-                let (mesh, closure, report) = result.unwrap_or_else(|e| panic!("{name}: {e}"));
-                assert_eq!(closure, MeshClosure::Solid, "{name}");
-                assert_watertight(&name, &mesh);
-                assert!(
-                    report.contributions.iter().any(|c| matches!(c.bound,
-                        DeviationBound::Unbounded(reason) if reason.contains("into a pole")
-                            || reason.contains("not certifiably invertible"))),
-                    "{name}: {report:?}"
-                );
-                continue;
-            }
+            // Without pcurves the seam crosses the semicircle's knot at the equator,
+            // a break of the profile's tangent as far as its knots say: its spans
+            // are bounded on either side of it (#498).
             solid(&name, result, family, exact, &samples, pcurves);
         }
     }

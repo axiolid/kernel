@@ -613,8 +613,9 @@ fn honest(name: &str, result: GeomResult<Compiled>, samples: &[Point3], allowed:
                     "{name}: certified {bound:e}, measured {worst:e}, {} triangles",
                     mesh.indices.len() / 3
                 );
+                // The samples are rounded themselves: a bound of zero is met to that.
                 assert!(
-                    worst <= bound * (1.0 + 1e-9),
+                    worst <= bound * (1.0 + 1e-9) + 1e-14,
                     "{name}: certified {bound:e} below the measured {worst:e}"
                 );
                 assert!(
@@ -1275,22 +1276,18 @@ fn kinked_point(u: Scalar, v: Scalar) -> Point3 {
     Point3::new(10.0 * u, 0.0, v)
 }
 
-/// A short patch whose edge stops just before the corner certifies. One
-/// whose far edge lies a tenth of the tolerance past it, beside the slow
-/// piece, straddles the break, where the lens cannot show the surface
-/// invertible, and is unbounded by that name (#498). The samples there
-/// match generators over a wide stretch of the slow piece: their spread is
-/// bounded side by side of the break, the slow side at its own speed, so
-/// they are not refused as not unique.
+/// A short patch whose edge stops just before the corner certifies, and so does
+/// one whose far edge lies a tenth of the tolerance past it, beside the slow
+/// piece: its box straddles the break, and is read on either side of it (#498).
+/// The samples there match generators over a wide stretch of the slow piece:
+/// their spread is bounded side by side of the break, the slow side at its own
+/// speed, so they are not refused as not unique.
 #[test]
-fn a_patch_reaching_a_profile_s_corner_is_certified_or_unbounded_by_name() {
+fn a_patch_reaching_a_profile_s_corner_is_certified() {
     for degree in [1, 2] {
         let support =
             move |b: &mut GeometryGraphBuilder| extrusion(b, kinked(degree, 0.3), Vec3::Z);
-        for (x1, outcome) in [
-            (2.9995, Outcome::Certified),
-            (3.0001, Outcome::Unbounded(LENS)),
-        ] {
+        for x1 in [2.9995, 3.0, 3.0001] {
             let sheet = Sheet {
                 u: (0.299, x1 / 10.0),
                 v: (0.0, 0.02),
@@ -1304,8 +1301,149 @@ fn a_patch_reaching_a_profile_s_corner_is_certified_or_unbounded_by_name() {
                 &format!("degree {degree}, x up to {x1}"),
                 open_sheet(&support, &sheet),
                 &sheet_samples(&sheet),
-                &[outcome],
+                &[Outcome::Certified],
             );
         }
     }
+}
+
+/// Where the corner of [`bent`] lies in its parameter.
+const CORNER: Scalar = 0.4;
+
+/// Two pieces, of length about 1 and 0.8, that meet at the origin with their
+/// tangents turned by `turn`, each bulging by `bulge`: its control points.
+fn bent(turn: Scalar, bulge: Scalar) -> [Point3; 5] {
+    let (s, c) = turn.sin_cos();
+    let along = Vec3::new(c, s, 0.0);
+    // The outer controls stay on the tangents at the corner.
+    [
+        Point3::new(-1.0, bulge, 0.0),
+        Point3::new(-0.5, 0.0, 0.0),
+        Point3::ZERO,
+        along * 0.4,
+        along * 0.8 + Vec3::new(-s, c, 0.0) * bulge,
+    ]
+}
+
+fn bent_curve(points: [Point3; 5]) -> Curve3 {
+    Curve3::BSpline(BSplineCurve3 {
+        degree: 2,
+        control_points: points.to_vec(),
+        knots: vec![0.0, CORNER, 1.0],
+        multiplicities: vec![3, 2, 3],
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    })
+}
+
+fn bent_point(p: &[Point3; 5], u: Scalar) -> Point3 {
+    let (t, [a, b, c]) = if u <= CORNER {
+        (u / CORNER, [p[0], p[1], p[2]])
+    } else {
+        ((u - CORNER) / (1.0 - CORNER), [p[2], p[3], p[4]])
+    };
+    a * (1.0 - t) * (1.0 - t) + b * 2.0 * t * (1.0 - t) + c * t * t
+}
+
+/// The profile over `(u0, u1)` as an edge's curve of its own.
+fn bent_edge(p: &[Point3; 5], (u0, u1): (Scalar, Scalar), lift: Vec3) -> Curve3 {
+    let piece = |a: Scalar, b: Scalar| {
+        let (pa, pb) = (bent_point(p, a), bent_point(p, b));
+        // The control between two points of a parabola's piece.
+        let m = bent_point(p, 0.5 * (a + b));
+        [pa, m * 2.0 - (pa + pb) * 0.5, pb]
+    };
+    let mut points = Vec::new();
+    let mut knots = vec![u0];
+    if u0 < CORNER && CORNER < u1 {
+        points.extend(piece(u0, CORNER));
+        points.extend(&piece(CORNER, u1)[1..]);
+        knots.push(CORNER);
+    } else {
+        points.extend(piece(u0, u1));
+    }
+    knots.push(u1);
+    let mut multiplicities = vec![2; knots.len()];
+    let last = multiplicities.len() - 1;
+    (multiplicities[0], multiplicities[last]) = (3, 3);
+    Curve3::BSpline(BSplineCurve3 {
+        degree: 2,
+        control_points: points.into_iter().map(|q| q + lift).collect(),
+        knots,
+        multiplicities,
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    })
+}
+
+/// Patches that end at a profile's corner, from either side, and that cross it
+/// with the profile for an edge, flat and curved, at every turn from a smooth
+/// joint to a sharp one, extruded straight and obliquely (#498). A patch across a
+/// profile that folds back on itself is not certified.
+#[test]
+fn patches_at_and_across_a_corner_are_certified_without_pcurves() {
+    for direction in [Vec3::Z, Vec3::new(0.2, 0.3, 1.0)] {
+        for turn in [0.0, 0.4, FRAC_PI_2, 2.2] {
+            for bulge in [0.0, 0.15] {
+                let points = bent(turn, bulge);
+                let support =
+                    move |b: &mut GeometryGraphBuilder| extrusion(b, bent_curve(points), direction);
+                let point = move |u: Scalar, v: Scalar| bent_point(&points, u) + direction * v;
+                for u in [(0.1, CORNER), (CORNER, 0.9), (0.1, 0.9), (0.35, 0.45)] {
+                    let top = 0.5;
+                    let sheet = Sheet {
+                        u,
+                        v: (0.0, top),
+                        point: &point,
+                        curves: [
+                            Some(bent_edge(&points, u, Vec3::ZERO)),
+                            None,
+                            Some(bent_edge(&points, u, direction * top)),
+                            None,
+                        ],
+                        pcurves: [false; 4],
+                        hole: None,
+                        window: None,
+                    };
+                    let name = format!("turn {turn}, bulge {bulge}, u {u:?}, {direction:?}");
+                    let result = open_sheet(&support, &sheet);
+                    if let Ok((_, _, report)) = &result {
+                        assert!(
+                            report.bound.is_none_or(|b| b <= INVERTED_CEILING * BUDGET),
+                            "{name}: {report:?}"
+                        );
+                    }
+                    honest(&name, result, &sheet_samples(&sheet), &[Outcome::Certified]);
+                }
+            }
+        }
+    }
+    let points = bent(PI, 0.0);
+    let support = move |b: &mut GeometryGraphBuilder| extrusion(b, bent_curve(points), Vec3::Z);
+    let point = move |u: Scalar, v: Scalar| bent_point(&points, u) + Vec3::Z * v;
+    let u = (0.35, 0.45);
+    let sheet = Sheet {
+        u,
+        v: (0.0, 0.5),
+        point: &point,
+        curves: [
+            Some(bent_edge(&points, u, Vec3::ZERO)),
+            None,
+            Some(bent_edge(&points, u, Vec3::Z * 0.5)),
+            None,
+        ],
+        pcurves: [false; 4],
+        hole: None,
+        window: None,
+    };
+    honest(
+        "a fold",
+        open_sheet(&support, &sheet),
+        &sheet_samples(&sheet),
+        &[Outcome::Unbounded(LENS), Outcome::Refused(NOT_UNIQUE)],
+    );
 }
