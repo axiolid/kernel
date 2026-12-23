@@ -114,10 +114,14 @@
 //! (a cut, a vertex, a point on an edge) compares `f64` evaluations of exact curves, so a
 //! residue up to `2^-40` of the operands' extent (about four thousand units
 //! in the last place) is the rounding of one exact point, read without the
-//! tolerance; only a larger residue is a decision within tolerance. The
+//! tolerance; only a larger residue is a decision within tolerance. Where a
+//! finer tolerance is asked for, that room narrows to it, down to the 64 units
+//! in the last place an evaluation does lose (#461), so features the caller
+//! tells apart are not read as one. No parameter's share of its own size
+//! reaches further along a curve than that either. The
 //! widening that covers such unrecorded residues is
-//! [`BooleanReport::rounding_floor`] (#244): [`ROUNDING_FACTOR`] times
-//! [`BooleanReport::extent`], which defines the extent exactly, plus the
+//! [`BooleanReport::rounding_floor`] (#244): that room, [`ROUNDING_FACTOR`] times
+//! [`BooleanReport::extent`] unless narrowed, plus the
 //! move of an angular residue of that factor (radians) over the same
 //! extent. It is not the threshold for a decision.
 //!
@@ -365,11 +369,11 @@ fn solve(
     };
     // Finer where the tolerance's readings fail (#332): see
     // [`FINER_FACTOR`]. Nothing is retried where nothing is left, at a
-    // tolerance with a zero part, or at or below the rounding floor.
+    // tolerance with a zero part, or finer than the coordinates are known.
     let finer = Tolerance::new(tolerance.linear() * FINER_FACTOR, tolerance.angular());
     if let Ok(finer) = finer {
         if refused != BooleanError::EmptyResult
-            && finer.linear() > report::rounding()
+            && finer.linear() > report::least_rounding()
             && finer.angular() > 0.0
             && session.retry_at(finer)
         {
@@ -382,7 +386,7 @@ fn solve(
     // ends on is extended to it (#409): at the caller's tolerance, so the
     // exact finer cut above is preferred where it succeeds.
     if refused != BooleanError::EmptyResult
-        && tolerance.linear() > report::rounding()
+        && tolerance.linear() > report::least_rounding()
         && session.retry_extending(tolerance)
     {
         // Not `attempt`: its fallback to ends merged only within the

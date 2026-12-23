@@ -46,6 +46,7 @@ MUTANTS = [
      "        SESSION.with(|s| {\n"
      "            if let Some(s) = s.borrow_mut().as_mut() {\n"
      "                s.tolerance = tolerance;\n"
+     "                s.rounding = floor(s.extent, tolerance);\n"
      "                s.report = BooleanReport::default();",
      "    pub(crate) fn retry_at(&self, tolerance: Tolerance) -> bool {\n"
      "        if !self.owner {\n"
@@ -53,7 +54,8 @@ MUTANTS = [
      "        }\n"
      "        SESSION.with(|s| {\n"
      "            if let Some(s) = s.borrow_mut().as_mut() {\n"
-     "                s.tolerance = tolerance;"),
+     "                s.tolerance = tolerance;\n"
+     "                s.rounding = floor(s.extent, tolerance);"),
     ("a finer result not flagged", R,
      "                s.finer = true;",
      "                s.finer = false;"),

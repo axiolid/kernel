@@ -201,10 +201,29 @@ enum Cover {
     Misses,
     /// The half-space holds the whole envelope.
     Holds,
-    /// The finite prism standing in for the half-space over the envelope,
-    /// with what building it read within tolerance, when that took a
-    /// boolean.
-    Cuts(Box<ExactBRep>, Option<BooleanReport>),
+    /// It cuts the envelope.
+    Cuts(StandIn),
+}
+
+/// The finite solid standing in for a region over an envelope.
+struct StandIn {
+    solid: Box<ExactBRep>,
+    /// What building it read within tolerance, when that took a boolean.
+    report: Option<BooleanReport>,
+    /// Whether the tolerance reads it away: it is there only at zero
+    /// tolerance, a sliver between two of its half-spaces (#457).
+    sliver: bool,
+}
+
+impl StandIn {
+    /// One built without a boolean.
+    fn built(solid: ExactBRep) -> Self {
+        Self {
+            solid: Box::new(solid),
+            report: None,
+            sliver: false,
+        }
+    }
 }
 
 /// Why the stand-in of a half-space is refused where it meets the subject's
@@ -406,16 +425,17 @@ impl ExactCompilation<'_> {
         // thinner than the tolerance is no solid the cut can be asked to
         // sew, and need not be (#326).
         let cover = match self.region_cover(&region, envelope)? {
-            Cover::Cuts(solid, _) if lies_apart(&solid, envelope) => Cover::Misses,
+            Cover::Cuts(tool) if lies_apart(&tool.solid, envelope) => Cover::Misses,
             cover => cover,
         };
-        let (solid, tool_report) = match cover {
+        let tool = match cover {
             Cover::Misses if keeps => return Ok(Body::Empty(CLIP_EMPTIED)),
             Cover::Misses => return Ok(Body::Solid(subject)),
             Cover::Holds if keeps => return Ok(Body::Solid(subject)),
             Cover::Holds => return Ok(Body::Empty(CLIP_EMPTIED)),
-            Cover::Cuts(solid, report) => (solid, report),
+            Cover::Cuts(tool) => tool,
         };
+        let solid = tool.solid;
         let (body, report) = match boolean_with_report(&subject, &solid, operator, tolerance) {
             Ok(done) => done,
             Err(BooleanError::EmptyResult) => {
@@ -427,11 +447,18 @@ impl ExactCompilation<'_> {
                     Err(GeomError::Degenerate(CLIP_EMPTIED.to_owned()))
                 };
             }
+            // A sliver the tolerance reads away and yet cannot cut with: as it
+            // was built, so it cuts, at zero tolerance.
+            Err(_) if tool.sliver => match at_zero_tolerance(&subject, &solid, operator) {
+                Ok(done) => done,
+                Err(BooleanError::EmptyResult) => return Ok(Body::Empty(CLIP_EMPTIED)),
+                Err(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),
+            },
             Err(error) => return Err(remap_boolean_error(error)),
         };
         // What it read within tolerance, for the compiler's report (#236),
         // building the tool included.
-        let report = match tool_report {
+        let report = match tool.report {
             Some(tool) => tool.merged(&report),
             None => report,
         };
@@ -451,22 +478,23 @@ impl ExactCompilation<'_> {
     /// the one so far in nothing, leaves nothing of the region.
     fn region_cover(&self, region: &Region, envelope: Envelope) -> GeomResult<Cover> {
         let tolerance = self.options.tolerance();
-        let mut tool: Option<(ExactBRep, Option<BooleanReport>)> = None;
+        let mut tool: Option<StandIn> = None;
         for leaf in &region.leaves {
             let around = match &tool {
                 None => envelope,
-                Some((stand_in, _)) => edge_box(stand_in)?,
+                Some(stand_in) => edge_box(&stand_in.solid)?,
             };
             match self.leaf_cover(leaf, around)? {
                 Cover::Misses => return Ok(Cover::Misses),
                 Cover::Holds => {}
-                Cover::Cuts(side, side_report) => {
+                Cover::Cuts(side) => {
                     tool = Some(match tool.take() {
-                        None => (*side, side_report),
-                        Some((stand_in, report)) => {
+                        None => side,
+                        Some(stand_in) => {
+                            let mut sliver = stand_in.sliver || side.sliver;
                             let (both, both_report) = match boolean_with_report(
-                                &stand_in,
-                                &side,
+                                &stand_in.solid,
+                                &side.solid,
                                 BooleanOperator::Intersection,
                                 tolerance,
                             ) {
@@ -478,11 +506,14 @@ impl ExactCompilation<'_> {
                                 // which reads nothing, is the one to take.
                                 Err(BooleanError::EmptyResult) => {
                                     match at_zero_tolerance(
-                                        &stand_in,
-                                        &side,
+                                        &stand_in.solid,
+                                        &side.solid,
                                         BooleanOperator::Intersection,
                                     ) {
-                                        Ok(done) => done,
+                                        Ok(done) => {
+                                            sliver = true;
+                                            done
+                                        }
                                         Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),
                                         Err(_) => {
                                             return Err(unsupported(STAND_IN_WITHIN_TOLERANCE))
@@ -491,11 +522,15 @@ impl ExactCompilation<'_> {
                                 }
                                 Err(error) => return Err(remap_boolean_error(error)),
                             };
-                            let merged = [report, side_report, Some(both_report)]
+                            let report = [stand_in.report, side.report, Some(both_report)]
                                 .into_iter()
                                 .flatten()
                                 .reduce(|a, b| a.merged(&b));
-                            (both, merged)
+                            StandIn {
+                                solid: Box::new(both),
+                                report,
+                                sliver,
+                            }
                         }
                     });
                 }
@@ -503,7 +538,7 @@ impl ExactCompilation<'_> {
         }
         Ok(match tool {
             None => Cover::Holds,
-            Some((solid, report)) => Cover::Cuts(Box::new(solid), report),
+            Some(tool) => Cover::Cuts(tool),
         })
     }
 
@@ -702,7 +737,7 @@ impl ExactCompilation<'_> {
         };
         prism
             .transformed(&(*placement * turned))
-            .map(|solid| Cover::Cuts(Box::new(solid), None))
+            .map(|solid| Cover::Cuts(StandIn::built(solid)))
             .map_err(transform_error)
     }
 
@@ -792,25 +827,25 @@ impl ExactCompilation<'_> {
         // The side of the plane over the same envelope, unless it holds the
         // envelope whole.
         let side = match self.clip_solid(half_space, None, &Transform3::IDENTITY, local)? {
-            Cover::Cuts(side, _) => side,
+            Cover::Cuts(side) => side.solid,
             Cover::Holds => {
                 return long
                     .transformed(placement)
-                    .map(|solid| Cover::Cuts(Box::new(solid), None))
+                    .map(|solid| Cover::Cuts(StandIn::built(solid)))
                     .map_err(transform_error)
             }
             miss @ Cover::Misses => return Ok(miss),
         };
-        let (tool, report) =
+        let (tool, report, sliver) =
             match boolean_with_report(&long, &side, BooleanOperator::Intersection, tolerance) {
-                Ok(tool) => tool,
+                Ok((tool, report)) => (tool, report, false),
                 // The prism misses the plane's side over the envelope, or
                 // only within the tolerance, which for these constructed
                 // stand-ins is a margin touch and no cavity: the result at
                 // zero tolerance is the one to take (#326).
                 Err(BooleanError::EmptyResult) => {
                     match at_zero_tolerance(&long, &side, BooleanOperator::Intersection) {
-                        Ok(done) => done,
+                        Ok((tool, report)) => (tool, report, true),
                         Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),
                         Err(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),
                     }
@@ -818,7 +853,13 @@ impl ExactCompilation<'_> {
                 Err(error) => return Err(remap_boolean_error(error)),
             };
         tool.transformed(placement)
-            .map(|solid| Cover::Cuts(Box::new(solid), Some(report)))
+            .map(|solid| {
+                Cover::Cuts(StandIn {
+                    solid: Box::new(solid),
+                    report: Some(report),
+                    sliver,
+                })
+            })
             .map_err(transform_error)
     }
 

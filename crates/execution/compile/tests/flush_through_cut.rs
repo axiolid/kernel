@@ -19,6 +19,7 @@
 //! given.
 
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axiolid_contracts::{ExecutionOptions, GeomError};
 use axiolid_core::{BooleanOperator, Interval, Point2, Scalar, Tolerance, Transform3, Vec3};
@@ -27,7 +28,9 @@ use axiolid_inspect::{enclosed_volume, thin_sheet, VolumeInterval};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::deviation::SNAPPED_OPERANDS;
-use axiolid_mesh_compile::{DeviationBound, DeviationReport, ReferenceMeshCompiler};
+use axiolid_mesh_compile::{
+    DeviationBound, DeviationReport, ReferenceExactCompiler, ReferenceMeshCompiler,
+};
 use axiolid_mesh_compile_contract::MeshCompiler;
 use axiolid_model::{
     GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
@@ -372,10 +375,9 @@ fn lidded(mesh: &TriMesh, placement: Option<Transform3>) -> Vec<usize> {
 /// The slab's bottom face tilts by the rounded sine of the half turn,
 /// `1.22e-16`, and the openings' bottoms sit at `z = 0`: in exact arithmetic
 /// every opening keeps a lid up to `8.6e-15` thick across the slab's bottom.
-/// The mesh cut in the world returned all of them lidded, and the exact referee
-/// cannot decide it (#457): the round trip through world coordinates also moved
-/// the openings' sides by `2^-30`, `9.3e-10`, authored at the slab's scale, and
-/// the exact compiler cannot classify below that. Cut in the slab's frame
+/// The mesh cut in the world returned all of them lidded; the round trip through
+/// world coordinates also moved the openings' sides by `2^-30`, `9.3e-10`,
+/// authored at the slab's scale (#457). Cut in the slab's frame
 /// (#458) the openings' bottoms land on its bottom and every one is open.
 #[test]
 fn a_slab_under_a_rounded_half_turn_with_round_tripped_openings_opens_every_one() {
@@ -579,23 +581,23 @@ fn near_flush_openings_far_from_the_origin_are_never_refused_after_the_snap() {
     // The wall's surface area, its openings' included.
     let area = 2.0 * (lx * ly + lx * lz + ly * lz) + 4.0 * 2.0 * (1.2 + 3.0) * ly;
     let mut rng = Rng(0x2910_5EED_0BAD_CAFE);
-    let (mut compiled, mut snaps, mut kept) = (0, 0, 0);
-    for case in 0..160 {
-        let cuts = cuts(&mut rng);
+    let drawn: Vec<Vec<Cut>> = (0..160).map(|_| cuts(&mut rng)).collect();
+    // The cases compiled as given, the snapped ones and the openings kept apart, for one case.
+    let run = |case: usize| -> (usize, usize, usize) {
+        let cuts = &drawn[case];
         let axis_aligned = case % 4 != 3;
         let placement = if axis_aligned { moved_only } else { turned };
-        let (graph, root) = wall(&cuts, placement);
+        let (graph, root) = wall(cuts, placement);
         let what = format!("case {case}");
         // Cut as given: nothing moves at zero tolerance.
         let Ok((_, given_report)) = compile(&graph, root, Tolerance::ZERO) else {
-            continue;
+            return (0, 0, 0);
         };
         assert_eq!(snapped(&given_report), None, "{what}");
-        compiled += 1;
         let (mesh, report) = compile(&graph, root, Tolerance::MILLIMETRE)
             .unwrap_or_else(|e| panic!("{what}: cut as given, refused after the snap: {e}"));
         if !axis_aligned {
-            continue;
+            return (1, 0, 0);
         }
         let moved = snapped(&report);
         let residues = cuts.iter().any(|c| c.given != c.closed);
@@ -613,8 +615,7 @@ fn near_flush_openings_far_from_the_origin_are_never_refused_after_the_snap() {
             moved.is_none_or(|m| m <= 16.0 * ulp(FAR.y)),
             "{what}: {report:?}"
         );
-        snaps += usize::from(moved.is_some());
-        kept += cuts
+        let kept = cuts
             .iter()
             .filter(|c| c.closed[2] != -ly / 2.0 || c.closed[3] != ly / 2.0)
             .count();
@@ -623,8 +624,87 @@ fn near_flush_openings_far_from_the_origin_are_never_refused_after_the_snap() {
         let volume = enclosed_volume(&mesh).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let slack = area * (moved.unwrap_or(0.0) + 4.0 * ulp(FAR.y));
         assert_volume(volume, expected, slack, &what);
-    }
+        (1, usize::from(moved.is_some()), kept)
+    };
+    // Each case measures its mesh against its exact result: seconds, and independent.
+    let next = AtomicUsize::new(0);
+    let counts: Vec<(usize, usize, usize)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut sum = (0, 0, 0);
+                    loop {
+                        let case = next.fetch_add(1, Ordering::Relaxed);
+                        if case >= drawn.len() {
+                            return sum;
+                        }
+                        let (a, b, c) = run(case);
+                        sum = (sum.0 + a, sum.1 + b, sum.2 + c);
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    let compiled: usize = counts.iter().map(|c| c.0).sum();
+    let snaps: usize = counts.iter().map(|c| c.1).sum();
+    let kept: usize = counts.iter().map(|c| c.2).sum();
     // The property was exercised, not vacuously met.
     assert!(compiled >= 120, "{compiled} of 160 compiled as given");
     assert!(snaps >= 20 && kept >= 20, "{snaps} snapped, {kept} kept");
 }
+
+/// The same slab through the exact compiler, at tolerances either side of the
+/// `2^-30` by which the round trip moved the openings' sides: above it they are
+/// read as flush, below it they are the slivers they are, and the lids of
+/// `8.6e-15` are one plane with the slab's bottom throughout (#457).
+#[test]
+fn the_exact_compiler_cuts_the_round_tripped_slab_at_every_tolerance() {
+    let openings = Openings {
+        frame: Frame::HalfTurn,
+        storey: false,
+        round_trip: true,
+    };
+    let (graph, root) = slab(Frame::RoundedHalfTurn, openings, None);
+    let moved = 1.0 / (1u64 << 30) as Scalar;
+    for linear in [
+        1e-3, 1e-8, 2e-9, 9.4e-10, 4.66e-10, 1e-10, 1e-11, REACH, 1e-13,
+    ] {
+        let what = format!("at {linear:e}");
+        let tolerance = Tolerance::new(linear, linear.min(1e-9)).expect("a tolerance");
+        let (solid, report) = ReferenceExactCompiler::new()
+            .compile_exact_with_report(&graph, root, &options(tolerance))
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(report.linear() <= linear, "{what}: {report:?}");
+        assert_eq!(
+            report.linear() >= moved,
+            linear > moved,
+            "{what}: {report:?}"
+        );
+        let topology = solid.topology();
+        assert_eq!((topology.solids().len(), topology.shells().len()), (1, 1));
+        let health = axiolid_topology::audit_brep(topology);
+        assert!(health.is_closed_manifold(), "{what}: {health:?}");
+        let volume = axiolid_measure::exact_properties(&solid, tolerance)
+            .unwrap_or_else(|e| panic!("{what}: {e}"))
+            .signed_volume;
+        assert!(
+            (volume - net()).abs() <= SLAB_AREA * 1e-9,
+            "{what}: off by {:e}",
+            volume - net()
+        );
+        // A lid would be two faces of the slab's top and bottom over an opening: with
+        // none, the faces turned up and down hold the slab's area twice, less the openings.
+        let flat = solid.topology().faces().len();
+        assert!(
+            flat <= OUTLINE.len() + 2 + 4 * OPENINGS.len(),
+            "{what}: {flat} faces"
+        );
+    }
+}
+
+/// The exact referee's reach on this slab: `16 eps` of its largest coordinate.
+const REACH: Scalar = 16.0 * Scalar::EPSILON * 133.4;

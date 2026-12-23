@@ -446,14 +446,17 @@ fn close_poles(
             evaluate2(&uses[i].pcurve, uses[i].pspan.end).map_err(|_| BooleanError::Evaluation)?;
         let b = evaluate2(&next.pcurve, next.pspan.start).map_err(|_| BooleanError::Evaluation)?;
         out.push(uses[i].clone());
-        let slack = 1e-7 * (1.0 + a.x.abs().max(a.y.abs()));
-        if (a - b).length() <= slack {
-            continue;
-        }
         let pa = axiolid_evaluate::surface::evaluate(surface, a.x, a.y)
             .map_err(|_| BooleanError::Evaluation)?;
         let pb = axiolid_evaluate::surface::evaluate(surface, b.x, b.y)
             .map_err(|_| BooleanError::Evaluation)?;
+        // Ends beside each other in the parameters and in space: a share of the parameters
+        // alone is half a metre on a plane charted from 5.6e6 away (#461).
+        let slack = 1e-7 * (1.0 + a.x.abs().max(a.y.abs()));
+        let reach = report::floored(tolerance).linear();
+        if (a - b).length() <= slack && (pa - pb).length() <= reach {
+            continue;
+        }
         let (su, sv) = axiolid_evaluate::surface::partials(surface, a.x, a.y)
             .map_err(|_| BooleanError::Evaluation)?;
         let scale = 1.0 + sv.length();
@@ -1155,6 +1158,7 @@ fn split_use(
         piece.span.start.max(piece.span.end),
     );
     let slack = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
+    let near = |t: Scalar| crate::section::slack_at(&piece.curve, t, slack, tolerance);
     // A cut within tolerance of the piece's own ends, or of a cut already
     // taken, is that point: splitting there would leave a sliver whose
     // ends weld into one vertex (#228). The cut moves by at most the
@@ -1177,9 +1181,9 @@ fn split_use(
         let t = if matches!(piece.curve, Curve3::Circle(_) | Curve3::Ellipse(_)) {
             [t - TAU, t, t + TAU, t + 2.0 * TAU]
                 .into_iter()
-                .find(|c| *c > lo + slack && *c < hi - slack)
+                .find(|c| *c > lo + near(lo) && *c < hi - near(hi))
         } else {
-            (t > lo + slack && t < hi - slack).then_some(t)
+            (t > lo + near(lo) && t < hi - near(hi)).then_some(t)
         };
         let Some(t) = t else { continue };
         let on = evaluate3(&piece.curve, t).map_err(|_| BooleanError::Evaluation)?;
@@ -1240,7 +1244,7 @@ fn split_use(
             }
         }
         let p = found.ok_or(BooleanError::Evaluation)?;
-        if !cuts.iter().any(|(c, _)| (c - t).abs() <= slack) {
+        if !cuts.iter().any(|(c, _)| (c - t).abs() <= near(t)) {
             cuts.push((t, p));
             taken.push(on);
         }
@@ -1651,13 +1655,22 @@ fn trace(
             (hi - lo).length()
         };
         let left = Vec2::new(-d.y, d.x).normalize_or_zero();
-        let probe = at + left * (1e-6 * size.max(1e-9));
-        let owner = outers
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, _, outer))| inside_polygon(outer, probe))
-            .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
-            .map(|(index, _)| index)
+        // As near it as its rounding allows, then farther: the strip between a hole and the
+        // boundary round it can be a sliver, and what lies across it is another region (#457).
+        // `at` is a corner of the hole's polygon, so the nearest probe is on its outer side.
+        let rounded = 64.0 * Scalar::EPSILON * at.abs().max_element();
+        let steps = [1e-12, 1e-9, 1e-6].map(|share| rounded.max(share * size.max(1e-9)));
+        let owner = steps
+            .into_iter()
+            .find_map(|step| {
+                let probe = at + left * step;
+                outers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (_, _, outer))| inside_polygon(outer, probe))
+                    .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+                    .map(|(index, _)| index)
+            })
             .ok_or(BooleanError::UnclosedSplit)?;
         regions[owner].holes.push(hole);
     }

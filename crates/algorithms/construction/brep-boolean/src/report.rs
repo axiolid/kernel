@@ -101,9 +101,9 @@ pub struct ToleranceDecision {
 /// [`Self::angular`], both within the caller's tolerance.
 ///
 /// Either way, constructed points closer than [`ROUNDING_FACTOR`] times
-/// [`Self::extent`] were read as one point without a decision, and are not
-/// reported (#244); [`Self::rounding_floor`] covers that residue and the
-/// move of an unrecorded angular one.
+/// [`Self::extent`], or than a finer tolerance (#461), were read as one point
+/// without a decision, and are not reported (#244); [`Self::rounding_floor`]
+/// covers that residue and the move of an unrecorded angular one.
 ///
 /// A boolean the caller's tolerance left refused is cut again at
 /// [`FINER_FACTOR`] times it (#332); its readings then lie within that
@@ -113,6 +113,8 @@ pub struct BooleanReport {
     decisions: Vec<ToleranceDecision>,
     /// The operands' extent the rounding floor was scaled from (#244).
     extent: Scalar,
+    /// The linear rounding floor that applied ([`floor`], #461).
+    rounding: Scalar,
     /// Whether the boolean was cut at the finer tolerance (#332).
     finer: bool,
 }
@@ -168,14 +170,18 @@ impl BooleanReport {
     }
 
     /// The absolute rounding floor that applied to this result (#244), in
-    /// the operands' length unit: [`ROUNDING_FACTOR`] times
-    /// [`Self::extent`], plus what an angular residue of that factor
-    /// (radians, read without a decision) moves a point of the operands by,
-    /// at most `2 sqrt(3)` times [`Self::extent`] (a turn about any point
-    /// of the operands' box).
+    /// the operands' length unit: the linear floor, plus what an angular
+    /// residue of [`ROUNDING_FACTOR`] (radians, read without a decision)
+    /// moves a point of the operands by, at most `2 sqrt(3)` times
+    /// [`Self::extent`] (a turn about any point of the operands' box).
+    ///
+    /// The linear floor is [`ROUNDING_FACTOR`] times [`Self::extent`]. Where
+    /// that is wider than the tolerance the boolean was cut at, it is that
+    /// tolerance, but never less than the coordinates themselves round to, 64
+    /// units in the last place of the extent (#461).
     ///
     /// A residue between constructed points (cuts, vertices, a point on an
-    /// edge) up to [`ROUNDING_FACTOR`] times [`Self::extent`] was read as one
+    /// edge) up to the linear floor was read as one
     /// exact point evaluated twice, without the tolerance, and is in no
     /// [`ToleranceDecision`]; only a larger one is a decision within
     /// tolerance. This floor is the widening that covers those unrecorded
@@ -187,10 +193,10 @@ impl BooleanReport {
     /// report (the default report).
     #[must_use]
     pub fn rounding_floor(&self) -> Scalar {
-        ROUNDING_FACTOR * self.extent * (1.0 + 2.0 * 3.0_f64.sqrt())
+        self.rounding + ROUNDING_FACTOR * self.extent * 2.0 * 3.0_f64.sqrt()
     }
 
-    /// The extent [`Self::rounding_floor`] was scaled from (#244): the
+    /// The extent [`Self::rounding_floor`] is scaled from (#244): the
     /// largest coordinate magnitude of the operands as given to the
     /// boolean, the larger of the two operands' readings, each the largest
     /// of
@@ -215,8 +221,8 @@ impl BooleanReport {
     /// This report and `other` together: what a chain of booleans read
     /// (each kind once, with the worst magnitude of either).
     ///
-    /// The merged rounding floor is the larger of the two
-    /// ([`Self::extent`] is the larger extent), sound for every boolean of
+    /// The merged linear floor and [`Self::extent`] are each the larger of
+    /// the two, sound for every boolean of
     /// the chain: each one's floor is at most it. A rigid placement of a
     /// result leaves distances between its points unchanged, so a report
     /// carried through one keeps its floor as is (#244).
@@ -228,6 +234,7 @@ impl BooleanReport {
             self.add(d.kind, d.linear, d.angular);
         }
         self.extent = self.extent.max(other.extent);
+        self.rounding = self.rounding.max(other.rounding);
         self.finer |= other.finer;
         self
     }
@@ -267,7 +274,8 @@ impl BooleanReport {
 /// #244).
 ///
 /// The absolute linear floor of a boolean is this factor times the
-/// operands' extent; [`BooleanReport::rounding_floor`] returns it, with
+/// operands' extent, or a tolerance finer than that (#461);
+/// [`BooleanReport::rounding_floor`] returns it, with
 /// what the angular floor adds, and [`BooleanReport::extent`] defines the
 /// extent. Angular residues have a floor of this factor itself, in
 /// radians, unscaled.
@@ -290,19 +298,21 @@ pub const FINER_FACTOR: Scalar = 1.0 / 1024.0;
 /// The relative rounding floor ([`ROUNDING_FACTOR`]).
 pub(crate) const ROUNDING: Scalar = ROUNDING_FACTOR;
 
+/// The least the relative rounding floor narrows to: `2^-46`, 64 units in the
+/// last place.
+const LEAST_ROUNDING: Scalar = 1.0 / 70_368_744_177_664.0;
+
 struct Session {
-    /// The tolerance the caller asked for, which no retry changes: the
-    /// bound of the exit check ([`caller`], #445).
-    caller: Tolerance,
-    /// The caller's tolerance: every recorded decision lies within it, and
-    /// at [`Tolerance::ZERO`] none may be recorded (#251).
+    /// The tolerance of this cut, the caller's or a retry's finer one: every
+    /// recorded decision lies within it, at [`Tolerance::ZERO`] none may be
+    /// recorded (#251), and the exit check bounds a vertex by it (#461).
     tolerance: Tolerance,
     /// Whether a decision the tolerance does not admit was asked for: the
     /// entry point refuses ([`BooleanError::ToleranceExceeded`]).
     exceeded: bool,
     /// The operands' extent ([`BooleanReport::extent`]).
     extent: Scalar,
-    /// The linear rounding floor: [`ROUNDING`] times the operands' extent.
+    /// The linear rounding floor of this cut ([`floor`]).
     rounding: Scalar,
     report: BooleanReport,
     /// Whether a cut near an imprinted edge's end merges into it within the
@@ -351,6 +361,7 @@ impl Guard {
                     }
                     Ok(BooleanReport {
                         extent: s.extent,
+                        rounding: s.rounding,
                         finer: s.finer,
                         ..std::mem::take(&mut s.report)
                     })
@@ -398,6 +409,7 @@ impl Guard {
         SESSION.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
                 s.tolerance = tolerance;
+                s.rounding = floor(s.extent, tolerance);
                 s.report = BooleanReport::default();
                 s.exceeded = false;
                 s.ends_within_tolerance = true;
@@ -438,6 +450,7 @@ impl Guard {
         SESSION.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
                 s.tolerance = tolerance;
+                s.rounding = floor(s.extent, tolerance);
                 s.report = BooleanReport::default();
                 s.exceeded = false;
                 s.ends_within_tolerance = true;
@@ -458,6 +471,7 @@ impl Guard {
         SESSION.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
                 s.tolerance = tolerance;
+                s.rounding = floor(s.extent, tolerance);
                 s.report = BooleanReport::default();
                 s.exceeded = false;
                 s.ends_within_tolerance = true;
@@ -528,11 +542,10 @@ pub(crate) fn open(operands: &[&ExactBRep], tolerance: Tolerance) -> Guard {
         let extent = operands.iter().map(|b| extent(b)).fold(0.0, Scalar::max);
         SESSION.with(|s| {
             *s.borrow_mut() = Some(Session {
-                caller: tolerance,
                 tolerance,
                 exceeded: false,
                 extent,
-                rounding: ROUNDING * extent,
+                rounding: floor(extent, tolerance),
                 report: BooleanReport::default(),
                 ends_within_tolerance: true,
                 merged_an_end: false,
@@ -543,6 +556,22 @@ pub(crate) fn open(operands: &[&ExactBRep], tolerance: Tolerance) -> Guard {
         });
     }
     Guard { owner }
+}
+
+/// The linear rounding floor of operands of `extent` cut at `tolerance`: [`ROUNDING`] times the
+/// extent, but no more than the tolerance where the coordinates are known better (#461).
+///
+/// The factor leaves room for thousands of units in the last place, which a construction hardly
+/// ever loses. Where that room is wider than the tolerance asked for, two points the caller tells
+/// apart would be one unrecorded, so it narrows to [`LEAST_ROUNDING`], what an evaluation does
+/// lose. At a tolerance without a linear part nothing is read within it, and the room stays.
+fn floor(extent: Scalar, tolerance: Tolerance) -> Scalar {
+    let (room, needed) = (ROUNDING * extent, LEAST_ROUNDING * extent);
+    if tolerance.linear() > 0.0 {
+        room.min(tolerance.linear()).max(needed)
+    } else {
+        room
+    }
 }
 
 /// The largest coordinate magnitude of a B-rep: its vertices, and each
@@ -571,15 +600,24 @@ fn extent(brep: &ExactBRep) -> Scalar {
     }
 }
 
+/// The least the rounding floor of the open session can narrow to for a finer cut.
+pub(crate) fn least_rounding() -> Scalar {
+    SESSION.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map_or(0.0, |s| LEAST_ROUNDING * s.extent)
+    })
+}
+
 /// The linear rounding floor of the open session (zero without one).
 pub(crate) fn rounding() -> Scalar {
     SESSION.with(|s| s.borrow().as_ref().map_or(0.0, |s| s.rounding))
 }
 
-/// The tolerance the caller opened the session with, whatever a retry has
-/// since cut at (`None` without a session).
-pub(crate) fn caller() -> Option<Tolerance> {
-    SESSION.with(|s| s.borrow().as_ref().map(|s| s.caller))
+/// The tolerance the open session cuts at: the caller's, or the finer one of
+/// the retry under way (`None` without a session).
+pub(crate) fn cut_at() -> Option<Tolerance> {
+    SESSION.with(|s| s.borrow().as_ref().map(|s| s.tolerance))
 }
 
 /// Whether no decision has been recorded in the open session so far (`true`
@@ -737,10 +775,12 @@ mod tests {
     fn merged_reports_keep_the_larger_rounding_floor() {
         let small = BooleanReport {
             extent: 3.0,
+            rounding: ROUNDING_FACTOR * 3.0,
             ..BooleanReport::default()
         };
         let large = BooleanReport {
             extent: 10.0,
+            rounding: ROUNDING_FACTOR * 10.0,
             ..BooleanReport::default()
         };
         for merged in [small.clone().merged(&large), large.clone().merged(&small)] {
@@ -764,19 +804,51 @@ mod tests {
     }
 
     #[test]
-    fn the_caller_tolerance_survives_every_retry() {
+    fn a_session_is_bounded_by_the_tolerance_of_the_cut_under_way() {
         let tol = Tolerance::METRE;
         let guard = open(&[], tol);
-        assert_eq!(caller(), Some(tol));
+        assert_eq!(cut_at(), Some(tol));
         let finer = Tolerance::new(tol.linear() / 1024.0, tol.angular()).expect("a tolerance");
         assert!(guard.retry_at(finer));
-        assert_eq!(caller(), Some(tol));
+        assert_eq!(cut_at(), Some(finer));
         assert!(guard.retry_extending(tol));
-        assert_eq!(caller(), Some(tol));
-        assert!(guard.restart(tol));
-        assert_eq!(caller(), Some(tol));
+        assert_eq!(cut_at(), Some(tol));
+        assert!(guard.retry_at(finer) && guard.restart(tol));
+        assert_eq!(cut_at(), Some(tol));
         drop(guard);
-        assert_eq!(caller(), None);
+        assert_eq!(cut_at(), None);
+    }
+
+    #[test]
+    fn the_floor_is_no_wider_than_the_tolerance_unless_the_coordinates_are() {
+        let at = |linear: Scalar| Tolerance::new(linear, 1e-9).expect("a tolerance");
+        // Wide enough apart, the floor is the factor's, as at a zero tolerance.
+        assert_eq!(floor(100.0, at(1e-6)), ROUNDING_FACTOR * 100.0);
+        assert_eq!(floor(100.0, Tolerance::ZERO), ROUNDING_FACTOR * 100.0);
+        // At 5.6e6 the factor's is 5.1e-6, over the micrometre asked for.
+        assert_eq!(floor(5.6e6, at(1e-6)), 1e-6);
+        // And below 64 units in the last place no tolerance reaches.
+        assert_eq!(floor(5.6e6, at(1e-9)), 5.6e6 * 64.0 * Scalar::EPSILON);
+    }
+
+    #[test]
+    fn a_retry_applies_and_reports_its_own_floor() {
+        let guard = open(&[], at_metre());
+        SESSION.with(|s| s.borrow_mut().as_mut().expect("open").extent = 5.6e6);
+        assert!(guard.restart(at_metre()));
+        assert_eq!(rounding(), 1e-6);
+        let finer = Tolerance::new(1e-7, 1e-9).expect("a tolerance");
+        assert!(guard.retry_at(finer));
+        assert_eq!(rounding(), least_rounding().max(1e-7));
+        assert!(guard.retry_extending(at_metre()));
+        assert_eq!(rounding(), 1e-6);
+        let report = guard.finish().expect("nothing recorded");
+        let turned = ROUNDING_FACTOR * 5.6e6 * 2.0 * 3.0_f64.sqrt();
+        assert_eq!(report.rounding_floor(), 1e-6 + turned);
+    }
+
+    fn at_metre() -> Tolerance {
+        Tolerance::METRE
     }
 
     #[test]

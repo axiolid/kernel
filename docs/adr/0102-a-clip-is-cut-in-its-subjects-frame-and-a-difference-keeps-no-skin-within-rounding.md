@@ -116,7 +116,8 @@ as the next subject pinches the next opening.
 **Follow-ups / risks to watch**
 
 - Whether the guard applies to unions: #434.
-- The exact compiler classifying below a feature it would read as one: #457.
+- The exact compiler classifying below a feature it would read as one: #457
+  (done, see the amendment of 2026-12-23).
 
 ## Tests
 
@@ -153,3 +154,10 @@ region of one leaf is the single clip of D1, unchanged. Without it a region
 of two half-spaces on a turned wall is cut in the world frame, and its mesh
 is not the whole's cut in its own frame, placed (it is, bit for bit, with
 it: `tests/half_space_region.rs`, five angles from 0.3 to 2.5 rad).
+
+## Amendment 2026-12-23: the exact compiler decides the round-tripped slab (#457)
+
+The refusal recorded under "Negative / costs", a residue skin beside a feature above the
+reach but below the tolerance, no longer stands: the exact compiler cuts that slab at the
+reach, keeping the `9.3e-10` slivers and fusing the residue lids. What it read within
+slacks of its own is now read within the tolerance (ADR 0080, amendment of the same day).

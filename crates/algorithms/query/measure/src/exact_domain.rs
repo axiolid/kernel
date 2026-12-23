@@ -371,6 +371,7 @@ pub(crate) struct Domain<'a> {
     pole: Option<(Scalar, i64)>,
     /// The boundary's size along each (possibly swapped) coordinate.
     extent: Vec2,
+    slack: Slack,
     /// Box of the domain, in unswapped `(u, v)`.
     pub(crate) min: Point2,
     pub(crate) max: Point2,
@@ -478,16 +479,51 @@ fn scanned_turns(curve: &Curve2, lo: Scalar, hi: Scalar) -> Option<Vec<Scalar>> 
     Some(out)
 }
 
-/// How far two coordinates near `value` may differ and be one, in a domain
-/// `extent` wide along that axis.
+/// How far two coordinates near a value may differ and be one, in a domain.
 ///
 /// The domain's own size sets how well its trims are known; where it sits only
 /// adds the rounding of its coordinates, a few units in the last place of
 /// them. Read off the coordinate alone the slack was millimetres on a face
 /// charted in site coordinates, and every point that near a trim undecided
 /// (#440).
-fn slack(value: Scalar, extent: Scalar) -> Scalar {
-    1e-9 * (1.0 + extent) + 64.0 * Scalar::EPSILON * value.abs()
+///
+/// A plane trimmed by straight lines is known to the rounding of its points in
+/// space alone (#457): its trims are evaluated, not solved for, and so are a
+/// point's parameters on it.
+#[derive(Debug, Clone, Copy)]
+struct Slack {
+    /// The rounding of the domain's points, where that is all there is.
+    straight: Option<Scalar>,
+}
+
+impl Slack {
+    fn at(self, value: Scalar, extent: Scalar) -> Scalar {
+        let rounded = 64.0 * Scalar::EPSILON * value.abs();
+        rounded + self.straight.unwrap_or(1e-9 * (1.0 + extent))
+    }
+}
+
+/// How far a point of a plane trimmed by straight lines alone is rounded in its
+/// parameters: 64 units in the last place of the largest coordinate in space its
+/// boundary or its frame has. `None` on any other face.
+fn straight_rounding(
+    surface: &Surface,
+    boundary: &Boundary<'_>,
+) -> Result<Option<Scalar>, ExactMeasureError> {
+    let Surface::Plane(plane) = surface else {
+        return Ok(None);
+    };
+    let mut largest = plane.frame.origin.abs().max_element();
+    for piece in &boundary.pieces {
+        if let Piece::Curve { curve, .. } = piece {
+            if !matches!(curve, Curve2::Line(_) | Curve2::Polyline(_)) {
+                return Ok(None);
+            }
+        }
+        let end = point(surface, piece.end_point()?)?;
+        largest = largest.max(end.abs().max_element());
+    }
+    Ok(Some(64.0 * Scalar::EPSILON * largest))
 }
 
 impl<'a> Domain<'a> {
@@ -555,6 +591,9 @@ impl<'a> Domain<'a> {
             |(lo, hi), arc| (lo.min(arc.a.min(arc.b)), hi.max(arc.a.max(arc.b))),
         );
         let extent = most - least;
+        let slack = Slack {
+            straight: straight_rounding(surface, &boundary)?,
+        };
         // Where two pieces meet, their ends are the same vertex evaluated
         // twice and may differ in the last bits. One value per vertex keeps
         // the ray test's left/right decision at that vertex the same for
@@ -562,8 +601,8 @@ impl<'a> Domain<'a> {
         let mut vertices: Vec<Point2> = Vec::new();
         let mut snap = |p: Point2| -> Point2 {
             let near = |q: &Point2| {
-                (q.x - p.x).abs() <= slack(p.x, extent.x)
-                    && (q.y - p.y).abs() <= slack(p.y, extent.y)
+                (q.x - p.x).abs() <= slack.at(p.x, extent.x)
+                    && (q.y - p.y).abs() <= slack.at(p.y, extent.y)
             };
             if let Some(q) = vertices.iter().find(|q| near(q)) {
                 return *q;
@@ -609,6 +648,7 @@ impl<'a> Domain<'a> {
             across,
             pole,
             extent,
+            slack,
             min,
             max,
         }))
@@ -672,8 +712,8 @@ impl<'a> Domain<'a> {
     ) -> Result<bool, ExactMeasureError> {
         let (a_lo, a_hi) = (arc.a.min(arc.b), arc.a.max(arc.b));
         let (sx, sy) = (
-            slack(a_hi.x.abs().max(a_lo.x.abs()), self.extent.x),
-            slack(a_hi.y.abs().max(a_lo.y.abs()), self.extent.y),
+            self.slack.at(a_hi.x.abs().max(a_lo.x.abs()), self.extent.x),
+            self.slack.at(a_hi.y.abs().max(a_lo.y.abs()), self.extent.y),
         );
         if a_lo.x - sx > hi.x || a_hi.x + sx < lo.x || a_lo.y - sy > hi.y || a_hi.y + sy < lo.y {
             return Ok(false);
@@ -730,7 +770,9 @@ impl<'a> Domain<'a> {
                 let k = ((0.5 * (lo + hi) - q.y) / period).round();
                 let moved = q.y + k * period;
                 let extent = self.extent.y;
-                if moved >= lo - slack(lo, extent) && moved <= hi + slack(hi, extent) {
+                if moved >= lo - self.slack.at(lo, extent)
+                    && moved <= hi + self.slack.at(hi, extent)
+                {
                     self.swap(Point2::new(q.x, moved))
                 } else {
                     p
@@ -743,7 +785,7 @@ impl<'a> Domain<'a> {
         // own edge could not decide.
         let extent = self.swap(self.extent);
         let beyond = |value: Scalar, lo: Scalar, hi: Scalar, extent: Scalar| {
-            value < lo - slack(lo, extent) || value > hi + slack(hi, extent)
+            value < lo - self.slack.at(lo, extent) || value > hi + self.slack.at(hi, extent)
         };
         let (u_wraps, v_wraps) = if self.transpose {
             (false, self.period.is_some())
@@ -766,7 +808,7 @@ impl<'a> Domain<'a> {
             }
         }
         if let Some((pole, winding)) = self.pole {
-            if (pole - q.y).abs() <= slack(pole, self.extent.y) {
+            if (pole - q.y).abs() <= self.slack.at(pole, self.extent.y) {
                 return Ok(None);
             }
             if pole > q.y {
@@ -806,7 +848,7 @@ impl<'a> Domain<'a> {
             return Ok(Some(0));
         }
         let weight = if b.x < a.x { 1 } else { -1 };
-        let dy = slack(y0, self.extent.y);
+        let dy = self.slack.at(y0, self.extent.y);
         if a.y.min(b.y) > y0 + dy {
             return Ok(Some(weight));
         }

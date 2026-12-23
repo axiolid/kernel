@@ -9,6 +9,24 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `BooleanReport::rounding_floor` is the floor the cut applied: `2^-40` of the extent, or the
+  tolerance where that is smaller, but no less than 64 units in the last place of the extent.
+  Far from the origin points further apart than the tolerance were read as one, unreported (#461).
+- A result cut again at the finer tolerance is checked against that tolerance, not the caller's
+  (#461).
+
+### Fixed
+
+- Parameter slacks reach no further along a curve than the tolerance. They were shares of the
+  parameter, so features the tolerance tells apart were read as one where the curve is charted
+  from far away: a slab whose openings a round trip through world coordinates moved by 9.3e-10
+  was refused at tolerances from 1e-8 down and is cut at each (#457). Far from the origin, round
+  holes within a few tolerances of touching a wall's face are cut where they were refused
+  (`Undecided`, `VertexOffCurve`; #461).
+- A hole beside a sliver of its own region finds that region (#457).
+
 ## [0.1.18] - 2026-12-23
 
 ### Fixed
