@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `simplify`: edge collapse ordered and placed by quadric error, to a deviation between the two
+  surfaces that is certified on the result, and optionally a triangle budget
+  (#207). `SimplifyOptions` pins an open boundary where it is and keeps edges sharper than an angle
+  on their lines and their corners in place (#208).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added

@@ -763,8 +763,8 @@ id = "D8"
 area = "mesh"
 name = "simplification / decimation"
 level = "implemented"
-summary = "Edge-collapse decimation with caller bound on deviation; rejects collapses that would invert a triangle, create non-manifold edges, or open the boundary."
-evidence = ["crates/algorithms/discrete/decimate/src/collapse.rs::decimate", "crates/algorithms/discrete/decimate/tests/decimation.rs::decimation_reduces_and_reports_its_deviation", "crates/algorithms/discrete/decimate/tests/decimation.rs::a_collapse_that_would_flip_a_normal_is_refused"]
+summary = "Edge-collapse decimation with caller bound on deviation; rejects collapses that would invert a triangle, create non-manifold edges, or open the boundary. axiolid-decimate::simplify orders and places collapses by quadric error (Garland-Heckbert) on the halfedge mesh, to a triangle budget and to a two-sided Hausdorff distance that is certified on the result, with the open boundary pinned and feature edges above an angle kept on their lines on request."
+evidence = ["crates/algorithms/discrete/decimate/src/simplify.rs::simplify", "crates/algorithms/discrete/decimate/tests/simplify.rs::quadrics_spend_less_deviation_than_middles_at_the_same_budget", "scripts/probe_simplify_mutants.py", "crates/algorithms/discrete/decimate/src/collapse.rs::decimate", "crates/algorithms/discrete/decimate/tests/decimation.rs::decimation_reduces_and_reports_its_deviation", "crates/algorithms/discrete/decimate/tests/decimation.rs::a_collapse_that_would_flip_a_normal_is_refused"]
 occt = []
 cgal = ["Surface_mesh_simplification"]
 
