@@ -1275,20 +1275,206 @@ impl SplineNets {
         let smooth = inside
             && !breaks_inside(&self.u_breaks, cu0, cu1)
             && !breaks_inside(&self.v_breaks, cv0, cv1);
+        let whole = [
+            su,
+            sv,
+            suu,
+            suv,
+            svv,
+            (auu + radius * wuu) / w_min,
+            (auv + radius * wuv) / w_min,
+            (avv + radius * wvv) / w_min,
+        ];
+        // The spans' own nets reach over all of them; the box's reaches over the box.
+        let local = self
+            .on_pieces((cu0, cu1), (cv0, cv1), (su0, su1), (sv0, sv1), centre)
+            .unwrap_or(whole);
+        let [du, dv, duu, duv, dvv, iuu, iuv, ivv] = core::array::from_fn(|k| {
+            if local[k] < whole[k] {
+                local[k]
+            } else {
+                whole[k]
+            }
+        });
         Some(SurfaceBounds {
-            du: su,
-            dv: sv,
-            duu: suu,
-            duv: suv,
-            dvv: svv,
+            du,
+            dv,
+            duu,
+            duv,
+            dvv,
             smooth,
-            interpolation: [
-                (auu + radius * wuu) / w_min,
-                (auv + radius * wuv) / w_min,
-                (avv + radius * wvv) / w_min,
-            ],
+            interpolation: [iuu, iuv, ivv],
         })
     }
+
+    /// [`Self::bounds`]' eight numbers from the box's own control net, one per pair of knot
+    /// spans it meets and the largest of each; `None` for more than [`MAX_PIECES`] of them or a
+    /// box without width.
+    fn on_pieces(
+        &self,
+        (u0, u1): (Scalar, Scalar),
+        (v0, v1): (Scalar, Scalar),
+        (su0, su1): (usize, usize),
+        (sv0, sv1): (usize, usize),
+        centre: [Scalar; 3],
+    ) -> Option<[Scalar; 8]> {
+        let pieces = |knots: &[Scalar], spans: (usize, usize), (lo, hi): (Scalar, Scalar)| {
+            (spans.0..=spans.1)
+                .map(|k| (k, lo.max(knots[k]), hi.min(knots[k + 1])))
+                .filter(|(_, a, b)| b > a)
+                .collect::<Vec<_>>()
+        };
+        if su1 - su0 >= MAX_PIECES || sv1 - sv0 >= MAX_PIECES {
+            return None;
+        }
+        let us = pieces(&self.u_knots, (su0, su1), (u0, u1));
+        let vs = pieces(&self.v_knots, (sv0, sv1), (v0, v1));
+        if us.is_empty() || vs.is_empty() || us.len() * vs.len() > MAX_PIECES {
+            return None;
+        }
+        let mut worst = [0.0; 8];
+        for &(su, a, b) in &us {
+            for &(sv, c, d) in &vs {
+                let piece = self.on_box((su, a, b), (sv, c, d), centre)?;
+                for (slot, x) in worst.iter_mut().zip(piece) {
+                    *slot = x.max(*slot);
+                }
+            }
+        }
+        Some(worst)
+    }
+
+    /// The bounds over a box inside one knot span each way, from the Bezier net of the surface
+    /// over the box itself.
+    ///
+    /// That net is the span's polar form at the box's ends: convex combinations of the span's
+    /// points, so each is off by a few units in the last place of the largest of them, and its
+    /// differences by that over the box's width. The bounds grow by as much, which is what
+    /// makes them worthless on a box of hardly any width.
+    fn on_box(
+        &self,
+        (su, u0, u1): (usize, Scalar, Scalar),
+        (sv, v0, v1): (usize, Scalar, Scalar),
+        centre: [Scalar; 3],
+    ) -> Option<[Scalar; 8]> {
+        let (p, q) = (self.p, self.q);
+        let mut size = [0.0_f64; 2];
+        // Along `v` first: one row of the box's net per row of the span's.
+        let mut rows: Vec<Vec<[Scalar; 4]>> = Vec::with_capacity(p + 1);
+        for i in su - p..=su {
+            let row: Vec<[Scalar; 4]> = (sv - q..=sv)
+                .map(|j| {
+                    let (at, w) = (self.points[i][j], self.weights[i][j]);
+                    let d: [Scalar; 3] = core::array::from_fn(|k| (at[k] - centre[k]) * w);
+                    size = [size[0].max(norm(&d)), size[1].max(w)];
+                    [d[0], d[1], d[2], w]
+                })
+                .collect();
+            rows.push(restricted(&row, &self.v_knots, sv, (v0, v1)));
+        }
+        let mut net = vec![vec![[0.0; 4]; q + 1]; p + 1];
+        for j in 0..=q {
+            let column: Vec<[Scalar; 4]> = rows.iter().map(|row| row[j]).collect();
+            let column = restricted(&column, &self.u_knots, su, (u0, u1));
+            for (row, point) in net.iter_mut().zip(column) {
+                row[j] = point;
+            }
+        }
+        // About a point of the box, so that the quotient rule's `S` is as small as the box.
+        let middle = net[p / 2][q / 2];
+        let about: [Scalar; 3] = core::array::from_fn(|k| middle[k] / middle[3]);
+        let mut radius: Scalar = 0.0;
+        let mut w_min = Scalar::INFINITY;
+        for point in net.iter_mut().flatten() {
+            let w = point[3];
+            for (x, c) in point.iter_mut().zip(about) {
+                *x -= c * w;
+            }
+            radius = radius.max(norm(&[point[0], point[1], point[2]]) / w);
+            w_min = w_min.min(w);
+        }
+        if !(w_min.is_finite() && w_min > 0.0) {
+            return None;
+        }
+        let (hu, hv) = (u1 - u0, v1 - v0);
+        let ulps = 16.0 * (p + q + 2) as Scalar * Scalar::EPSILON;
+        let off = [ulps * (size[0] + norm(&about) * size[1]), ulps * size[1]];
+        let sup = |points: &mut dyn Iterator<Item = [Scalar; 4]>, f: Scalar, halvings: i32| {
+            let (mut a, mut w) = (0.0_f64, 0.0_f64);
+            for x in points {
+                a = a.max(norm(&[x[0], x[1], x[2]]));
+                w = w.max(x[3].abs());
+            }
+            let noise = Scalar::from(halvings);
+            ((a + noise * off[0]) * f, (w + noise * off[1]) * f)
+        };
+        let diff = |a: [Scalar; 4], b: [Scalar; 4]| core::array::from_fn(|k| b[k] - a[k]);
+        let (net, fp, fq) = (&net, p as Scalar, q as Scalar);
+        let along_u = |i: usize, j: usize| diff(net[i][j], net[i + 1][j]);
+        let along_v = |i: usize, j: usize| diff(net[i][j], net[i][j + 1]);
+        let grid = |m: usize, n: usize| (0..m).flat_map(move |i| (0..n).map(move |j| (i, j)));
+        let (au, wu) = sup(&mut grid(p, q + 1).map(|(i, j)| along_u(i, j)), fp / hu, 2);
+        let (av, wv) = sup(&mut grid(p + 1, q).map(|(i, j)| along_v(i, j)), fq / hv, 2);
+        let (auu, wuu) = sup(
+            &mut grid(p.saturating_sub(1), q + 1)
+                .map(|(i, j)| diff(along_u(i, j), along_u(i + 1, j))),
+            fp * (fp - 1.0).max(0.0) / (hu * hu),
+            4,
+        );
+        let (avv, wvv) = sup(
+            &mut grid(p + 1, q.saturating_sub(1))
+                .map(|(i, j)| diff(along_v(i, j), along_v(i, j + 1))),
+            fq * (fq - 1.0).max(0.0) / (hv * hv),
+            4,
+        );
+        let (auv, wuv) = sup(
+            &mut grid(p, q).map(|(i, j)| diff(along_v(i, j), along_v(i + 1, j))),
+            fp * fq / (hu * hv),
+            4,
+        );
+        let du = (au + wu * radius) / w_min;
+        let dv = (av + wv * radius) / w_min;
+        let out = [
+            du,
+            dv,
+            (auu + 2.0 * wu * du + wuu * radius) / w_min,
+            (auv + wu * dv + wv * du + wuv * radius) / w_min,
+            (avv + 2.0 * wv * dv + wvv * radius) / w_min,
+            (auu + radius * wuu) / w_min,
+            (auv + radius * wuv) / w_min,
+            (avv + radius * wvv) / w_min,
+        ];
+        out.iter().all(|x| x.is_finite()).then_some(out)
+    }
+}
+
+/// The pairs of knot spans a box may meet for its own nets to be read.
+const MAX_PIECES: usize = 4;
+
+/// The Bezier points over `[lo, hi]`, inside the knot span `span`, of a spline given by the
+/// `degree + 1` points that act there: its polar form at `lo` and `hi`.
+fn restricted(
+    points: &[[Scalar; 4]],
+    knots: &[Scalar],
+    span: usize,
+    (lo, hi): (Scalar, Scalar),
+) -> Vec<[Scalar; 4]> {
+    let degree = points.len() - 1;
+    (0..=degree)
+        .map(|high| {
+            let mut d = points.to_vec();
+            for step in 1..=degree {
+                let t = if step <= high { hi } else { lo };
+                for j in (step..=degree).rev() {
+                    let i = span - degree + j;
+                    let (a, b) = (knots[i], knots[i + degree + 1 - step]);
+                    let f = (t - a) / (b - a);
+                    d[j] = core::array::from_fn(|k| (1.0 - f) * d[j - 1][k] + f * d[j][k]);
+                }
+            }
+            d[degree]
+        })
+        .collect()
 }
 
 #[cfg(test)]

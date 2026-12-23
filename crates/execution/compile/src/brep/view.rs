@@ -25,14 +25,15 @@
 //! pcurve handles of the B-rep, so an edge shared by several uses keeps the
 //! pcurve of the smallest handle ([`super::edges`]).
 
+use super::exchange::Exchanged;
 use super::support::Support;
 use crate::surface_relation::RelationSurface;
-use axiolid_brep::{Curve2Id, ExactBRep};
+use axiolid_brep::{Curve2Id, ExactBRep, SurfaceId};
 use axiolid_contracts::{GeomError, GeomResult, Operation};
 use axiolid_core::Interval;
 use axiolid_curve::{Curve2, Curve3};
 use axiolid_model::{GeometryGraph, GeometryNode, NodeId, SurfaceRelation};
-use axiolid_topology::{BRep, Edge, EdgeUse, Face, Loop};
+use axiolid_topology::{BRep, Edge, EdgeUse, Face, Loop, Orientation};
 use std::collections::{BTreeSet, HashMap};
 
 /// A B-rep whose supports are borrowed values.
@@ -48,10 +49,34 @@ pub(crate) struct Pcurve<'a> {
     pub key: u32,
 }
 
-/// Resolve `brep`'s handles in `graph`.
+/// The faces of a graph B-rep read with their parameters exchanged, for [`from_graph`].
+pub(crate) fn exchanged_in_graph(brep: &BRep<NodeId>, graph: &GeometryGraph) -> Exchanged<NodeId> {
+    let surface = |id| match graph.get(id) {
+        Some(GeometryNode::Surface(surface)) => Some(surface),
+        _ => None,
+    };
+    let pcurve = |id| match graph.get(id) {
+        Some(GeometryNode::Curve2(curve)) => Some(curve),
+        _ => None,
+    };
+    Exchanged::of(brep, surface, pcurve)
+}
+
+/// The faces of an exact B-rep read with their parameters exchanged, for [`from_exact`].
+pub(crate) fn exchanged_in_exact(exact: &ExactBRep) -> Exchanged<SurfaceId> {
+    Exchanged::of(
+        exact.topology(),
+        |id| exact.surfaces().get(id.index()),
+        |id| exact.curves2().get(id.index()),
+    )
+}
+
+/// Resolve `brep`'s handles in `graph`, reading the faces of `exchanged` on
+/// their exchanged surfaces.
 pub(crate) fn from_graph<'a>(
     brep: &'a BRep<NodeId>,
     graph: &'a GeometryGraph,
+    exchanged: &'a Exchanged<NodeId>,
 ) -> GeomResult<ResolvedBRep<'a>> {
     let handles: BTreeSet<NodeId> = brep
         .loops()
@@ -76,15 +101,17 @@ pub(crate) fn from_graph<'a>(
             curve,
         });
     }
-    for wire in brep.loops() {
+    for (index, wire) in brep.loops().iter().enumerate() {
         let edges = wire
             .edges
             .iter()
-            .map(|use_| {
+            .enumerate()
+            .map(|(position, use_)| {
                 let pcurve = use_
                     .pcurve
                     .map(|id| {
                         let curve = use_pcurve(graph, id)?;
+                        let curve = exchanged.pcurve(index, position).unwrap_or(curve);
                         Ok(Pcurve {
                             curve,
                             span: axiolid_reference::curve::domain2(curve),
@@ -101,11 +128,20 @@ pub(crate) fn from_graph<'a>(
             .collect::<GeomResult<Vec<_>>>()?;
         view.add_loop(Loop { edges });
     }
-    for face in brep.faces() {
+    for (index, face) in brep.faces().iter().enumerate() {
+        let other = face.surface.and_then(|id| exchanged.surface(index, id));
         view.add_face(Face {
-            surface: face_surface(graph, face)?,
+            surface: match other {
+                Some(surface) => Some(Support::Surface(surface)),
+                None => face_surface(graph, face)?,
+            },
             bounds: face.bounds.clone(),
-            orientation: face.orientation,
+            // The exchanged surface's normal is the other way round.
+            orientation: match (other, face.orientation) {
+                (None, side) => side,
+                (Some(_), Orientation::Forward) => Orientation::Reversed,
+                (Some(_), Orientation::Reversed) => Orientation::Forward,
+            },
         });
     }
     for shell in brep.shells() {
@@ -118,7 +154,13 @@ pub(crate) fn from_graph<'a>(
 }
 
 /// Resolve `exact`'s handles in its own catalogs.
-pub(crate) fn from_exact(exact: &ExactBRep) -> GeomResult<ResolvedBRep<'_>> {
+///
+/// A face read exchanged keeps its flag: its side is read from its loop, which
+/// runs the other way round in the exchanged parameters as the normal does.
+pub(crate) fn from_exact<'a>(
+    exact: &'a ExactBRep,
+    exchanged: &'a Exchanged<SurfaceId>,
+) -> GeomResult<ResolvedBRep<'a>> {
     let brep = exact.topology();
     let handles: BTreeSet<Curve2Id> = brep
         .loops()
@@ -167,6 +209,7 @@ pub(crate) fn from_exact(exact: &ExactBRep) -> GeomResult<ResolvedBRep<'_>> {
                             .curves2()
                             .get(id.index())
                             .ok_or_else(|| missing("pcurve"))?;
+                        let curve = exchanged.pcurve(index, position).unwrap_or(curve);
                         let span = exact
                             .pcurve_interval(loop_id, position)
                             .ok_or_else(|| missing("pcurve interval"))?;
@@ -186,13 +229,13 @@ pub(crate) fn from_exact(exact: &ExactBRep) -> GeomResult<ResolvedBRep<'_>> {
             .collect::<GeomResult<Vec<_>>>()?;
         view.add_loop(Loop { edges });
     }
-    for face in brep.faces() {
+    for (index, face) in brep.faces().iter().enumerate() {
         let surface = face
             .surface
             .map(|id| {
-                exact
-                    .surfaces()
-                    .get(id.index())
+                exchanged
+                    .surface(index, id)
+                    .or_else(|| exact.surfaces().get(id.index()))
                     .map(Support::Surface)
                     .ok_or_else(|| missing("face surface"))
             })
@@ -408,7 +451,8 @@ mod tests {
     #[test]
     fn the_view_keeps_every_id_and_order_of_the_source() {
         let f = fixture(|pcurves, _| pcurves[0]);
-        let view = from_graph(&f.brep, &f.graph).unwrap();
+        let exchanged = exchanged_in_graph(&f.brep, &f.graph);
+        let view = from_graph(&f.brep, &f.graph, &exchanged).unwrap();
         assert_eq!(view.vertices(), f.brep.vertices());
         assert_eq!(view.shells(), f.brep.shells());
         assert_eq!(view.solids(), f.brep.solids());
@@ -438,7 +482,8 @@ mod tests {
     #[test]
     fn a_pcurve_carries_its_domain_as_the_span() {
         let f = fixture(|pcurves, _| pcurves[0]);
-        let view = from_graph(&f.brep, &f.graph).unwrap();
+        let exchanged = exchanged_in_graph(&f.brep, &f.graph);
+        let view = from_graph(&f.brep, &f.graph, &exchanged).unwrap();
         let second = view.loops()[0].edges[0].pcurve.unwrap();
         let Some(GeometryNode::Curve2(curve)) = f.graph.get(f.pcurves[1]) else {
             panic!("pcurve node");
@@ -450,7 +495,8 @@ mod tests {
     #[test]
     fn ranks_follow_the_handle_order_not_the_use_order() {
         let f = fixture(|pcurves, _| pcurves[0]);
-        let view = from_graph(&f.brep, &f.graph).unwrap();
+        let exchanged = exchanged_in_graph(&f.brep, &f.graph);
+        let view = from_graph(&f.brep, &f.graph, &exchanged).unwrap();
         // The outer loop uses the later handle, the inner loop and the
         // loose face the earlier one: one handle, one rank.
         let key = |index: usize| view.loops()[index].edges[0].pcurve.unwrap().key;
@@ -461,7 +507,8 @@ mod tests {
     fn a_mistyped_pcurve_handle_no_meshed_face_reaches_is_refused_by_name() {
         // The loose face is on no shell, so no meshed face reads its loop.
         let f = fixture(|_, curve| curve);
-        let error = from_graph(&f.brep, &f.graph).expect_err("refused");
+        let exchanged = exchanged_in_graph(&f.brep, &f.graph);
+        let error = from_graph(&f.brep, &f.graph, &exchanged).expect_err("refused");
         assert!(
             matches!(&error, GeomError::InvalidInput(text)
                 if text == "edge pcurve must reference a Curve2 node"),
@@ -479,7 +526,8 @@ mod tests {
             end,
             curve: Some(f.surface),
         });
-        let error = from_graph(&wrong_curve, &f.graph).expect_err("refused");
+        let exchanged = exchanged_in_graph(&wrong_curve, &f.graph);
+        let error = from_graph(&wrong_curve, &f.graph, &exchanged).expect_err("refused");
         assert!(
             matches!(&error, GeomError::InvalidInput(text)
                 if text == "edge curve must reference a Curve3 node"),
@@ -491,7 +539,8 @@ mod tests {
             bounds: Vec::new(),
             orientation: Orientation::Forward,
         });
-        let error = from_graph(&wrong_face, &f.graph).expect_err("refused");
+        let exchanged = exchanged_in_graph(&wrong_face, &f.graph);
+        let error = from_graph(&wrong_face, &f.graph, &exchanged).expect_err("refused");
         assert!(
             matches!(&error, GeomError::InvalidInput(text) if text.ends_with("is not a Surface node")),
             "{error:?}"

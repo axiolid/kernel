@@ -152,6 +152,7 @@ use crate::planar::{
 use crate::weld::EdgeSplits;
 
 mod edges;
+mod exchange;
 mod inversion;
 mod locate;
 mod pole;
@@ -324,7 +325,7 @@ pub fn tessellate(
     // as the first handle that does not resolve.
     check_tessellable(brep)?;
     tessellate_resolved(
-        &view::from_graph(brep, graph)?,
+        &view::from_graph(brep, graph, &view::exchanged_in_graph(brep, graph))?,
         tolerance,
         chord_error,
         0.0,
@@ -366,7 +367,7 @@ pub(crate) fn tessellate_exact(
     check_tessellation_input_budget(exact.topology())?;
     check_tessellable(exact.topology())?;
     tessellate_resolved(
-        &view::from_exact(exact)?,
+        &view::from_exact(exact, &view::exchanged_in_exact(exact))?,
         tolerance,
         chord_error,
         endpoint_slack,
@@ -3075,13 +3076,16 @@ struct FaceBound<'s> {
     /// the same term; along an edge without a pcurve the term reaches the
     /// 3D chord, and the edge lies its chord bound further.
     trim_back: Scalar,
+    /// How slow and how fast a B-spline surface leaves the point it ends in at
+    /// the start and at the end of `v` ([`Self::leaving_poles`]).
+    leaving: [Option<(Scalar, Scalar)>; 2],
     unbounded: Option<&'static str>,
 }
 
 impl<'s> FaceBound<'s> {
     fn new(surface: Support<'s>) -> Self {
         let oracle = SupportOracle::new(surface);
-        Self {
+        let mut bound = Self {
             surface,
             unbounded: oracle
                 .is_none()
@@ -3090,7 +3094,10 @@ impl<'s> FaceBound<'s> {
             interior: 0.0,
             trim: 0.0,
             trim_back: 0.0,
-        }
+            leaving: [None, None],
+        };
+        bound.leaving = bound.leaving_poles();
+        bound
     }
 
     /// Fold in a trim term, and what the edge lies beyond it when the mesh

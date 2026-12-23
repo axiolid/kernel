@@ -100,10 +100,16 @@
 //!   bounded across a pole it passes; where `s` cannot be shown positive
 //!   or the box is not smooth (a tangent break of the profile), the
 //!   face is unbounded by name ("the surface is not certifiably regular
-//!   along an edge into a pole").
+//!   along an edge into a pole"). A B-spline surface that ends in a point has
+//!   no such symmetry: `S_u` and `S_v` are askew and `|S_v|` varies with `u`.
+//!   There `dv` is read from the span's distances to the point
+//!   ([`FaceBound::collapsed_spread`], #499); the rest of the argument does
+//!   not use how the edge moves, only where its preimage lies.
 //! - The certified B-spline search proves uniqueness to a coarse parameter
 //!   resolution; Gauss-Newton then sharpens the parameters inside the
 //!   proven enclosure, and the residual left reaches the report as above.
+//!   Beside a point the surface ends in, the search is made of a band along
+//!   it ([`AtomicInverter::beside_pole`], #499).
 //!
 //! An edge runs from its start vertex to its end vertex in its curve's own
 //! sense, and its vertices bound it (#319, #333): a curve whose whole domain
@@ -244,6 +250,9 @@ struct SplineSearch {
     model: CertifiedSurfaceProjectionOptions,
 }
 
+/// What a certified search of a B-spline surface answers.
+type InversionOutcome = Result<SurfaceInversionCertificate3, SurfaceInversionRefusal>;
+
 impl<'s> AtomicInverter<'s> {
     fn new(surface: &'s Surface, tolerance: Tolerance) -> GeomResult<Self> {
         let Surface::BSpline(spline) = surface else {
@@ -287,8 +296,7 @@ impl<'s> AtomicInverter<'s> {
     /// The parameters naming `point`, or a refusal by name.
     fn invert(&self, point: Vec3) -> GeomResult<Point2> {
         self.check_singularity(point)?;
-        type Outcome = Result<SurfaceInversionCertificate3, SurfaceInversionRefusal>;
-        let run = |options: CertifiedSurfaceProjectionOptions| -> GeomResult<Outcome> {
+        let run = |options: CertifiedSurfaceProjectionOptions| -> GeomResult<InversionOutcome> {
             match (&self.kind, self.surface) {
                 (InverterKind::BSpline(_), Surface::BSpline(spline)) => {
                     axiolid_nurbs::invert_surface_certified(spline, point, options)
@@ -317,12 +325,106 @@ impl<'s> AtomicInverter<'s> {
             Err(exhausted @ GeomError::BudgetExceeded { .. }) => match run(search.model) {
                 Ok(Ok(certificate)) => Ok(certificate),
                 Ok(Err(off @ SurfaceInversionRefusal::OffSurface { .. })) => Err(off),
-                _ => return Err(exhausted),
+                _ => match self.beside_pole(point)? {
+                    Some(certificate) => Ok(certificate),
+                    None => return Err(exhausted),
+                },
             },
             Err(error) => return Err(error),
         };
+        let outcome = match outcome {
+            Err(SurfaceInversionRefusal::Ambiguous { candidates }) => {
+                match self.beside_pole(point)? {
+                    Some(certificate) => Ok(certificate),
+                    None => Err(SurfaceInversionRefusal::Ambiguous { candidates }),
+                }
+            }
+            outcome => outcome,
+        };
         let certificate = certified_parameters(outcome)?;
         self.polish(point, certificate)
+    }
+
+    /// The parameters of a point beside the point the surface ends in (#499), or `None` where
+    /// they are not certified there either.
+    ///
+    /// Every `u` comes together at the pole, and a search of the whole surface cannot tell its
+    /// boxes apart there for the work it may do. A band of the surface along the collapsed edge,
+    /// a few times as wide as the point is far from the pole, is no harder to search than the
+    /// whole surface is far from it. The rest of the surface has to be certified away from the
+    /// point, so the band's one nearest point is the surface's.
+    fn beside_pole(&self, point: Vec3) -> GeomResult<Option<SurfaceInversionCertificate3>> {
+        let Surface::BSpline(spline) = self.surface else {
+            return Ok(None);
+        };
+        let (Some(&first), Some(&last)) = (spline.v_knots.first(), spline.v_knots.last()) else {
+            return Ok(None);
+        };
+        let nearest = super::support::collapsed_ends(spline)
+            .into_iter()
+            .zip([first, last])
+            .filter_map(|(pole, v)| Some(((pole? - point).length(), v)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((distance, pole_v)) = nearest else {
+            return Ok(None);
+        };
+        // The slowest the surface leaves the pole, as sampled: only the band's width is taken
+        // from it, and the search of the rest shows whether that will do.
+        let (u0, u1) = match (spline.u_knots.first(), spline.u_knots.last()) {
+            (Some(&a), Some(&b)) => (a, b),
+            _ => return Ok(None),
+        };
+        let mut speed = Scalar::INFINITY;
+        for k in 0..=16 {
+            let u = u0 + (u1 - u0) * Scalar::from(k) / 16.0;
+            let (_, sv) = axiolid_reference::surface::partials(self.surface, u, pole_v)?;
+            speed = speed.min(sv.length());
+        }
+        let mut width = 4.0 * distance / speed;
+        let strict = strict_tolerance(self.tolerance)?;
+        for _ in 0..3 {
+            if !(width > 0.0 && width < 0.5 * (last - first)) {
+                return Ok(None);
+            }
+            let cut = if pole_v == first {
+                first + width
+            } else {
+                last - width
+            };
+            let (low, high) = split_at_v(spline, cut)?;
+            let (band, rest) = if pole_v == first {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            let away = invert_spline(&rest, point, bspline_options(&rest, strict)?);
+            match away {
+                Ok(Err(SurfaceInversionRefusal::OffSurface { .. })) => {
+                    // The search halves the longer parameter: stretched as long as `u`, a
+                    // narrow band is halved both ways alike.
+                    let start = pole_v.min(cut);
+                    let scale = (u1 - u0) / width;
+                    let mut stretched = band;
+                    for v in &mut stretched.v_knots {
+                        *v = (*v - start) * scale;
+                    }
+                    let options = bspline_options(&stretched, strict)?;
+                    let mut certificate = match invert_spline(&stretched, point, options) {
+                        Ok(Ok(certificate)) => certificate,
+                        Ok(Err(_)) | Err(GeomError::BudgetExceeded { .. }) => return Ok(None),
+                        Err(error) => return Err(error),
+                    };
+                    let native = |v: Scalar| (start + v / scale).clamp(first, last);
+                    certificate.v = native(certificate.v);
+                    certificate.enclosure.v.start = native(certificate.enclosure.v.start);
+                    certificate.enclosure.v.end = native(certificate.enclosure.v.end);
+                    return Ok(Some(certificate));
+                }
+                Ok(_) | Err(GeomError::BudgetExceeded { .. }) => width *= 2.0,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
     }
 
     /// Refine the certified parameters inside their enclosure by
@@ -440,6 +542,15 @@ impl<'s> AtomicInverter<'s> {
                 }
                 v
             }
+            Surface::BSpline(spline) => {
+                let ends = [spline.v_knots.first(), spline.v_knots.last()];
+                let near = super::support::collapsed_ends(spline)
+                    .into_iter()
+                    .zip(ends)
+                    .filter_map(|(pole, v)| Some(((pole? - point).length(), *v?)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                return near.map_or(Err(refusal), |(_, v)| Ok(Some(v)));
+            }
             _ => return Err(refusal),
         };
         let Ok(at) = axiolid_reference::surface::evaluate(self.surface, 0.0, v) else {
@@ -459,6 +570,18 @@ impl<'s> AtomicInverter<'s> {
         let (frame, what) = match self.surface {
             Surface::Cone(cone) => (&cone.frame, "cone apex"),
             Surface::Sphere(sphere) => (&sphere.frame, "sphere pole"),
+            Surface::BSpline(_) => {
+                let distance = Support::Surface(self.surface).pole_distance(point);
+                if distance.is_some_and(|d| d.is_nan() || d <= self.tolerance.linear()) {
+                    return Err(GeomError::Degenerate(
+                        "an edge without a p-curve runs into the collapsed edge of its B-spline \
+                         face, where every u names the point: its parameters there are not \
+                         determined"
+                            .to_owned(),
+                    ));
+                }
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         let offset = point - frame.origin;
@@ -472,6 +595,62 @@ impl<'s> AtomicInverter<'s> {
         }
         Ok(())
     }
+}
+
+/// Invert a point on a B-spline surface, on the quotient of its closed axes where those are the
+/// expanded periodic form.
+fn invert_spline(
+    spline: &BSplineSurface,
+    point: Vec3,
+    options: CertifiedSurfaceProjectionOptions,
+) -> GeomResult<InversionOutcome> {
+    if spline.u_closed || spline.v_closed {
+        if let Ok(periodic) = PeriodicBSplineSurface::new(spline.clone()) {
+            return axiolid_nurbs::invert_periodic_surface_certified(&periodic, point, options);
+        }
+    }
+    axiolid_nurbs::invert_surface_certified(spline, point, options)
+}
+
+/// The surface below and above `v = cut`, strictly inside its clamped domain: the same surface,
+/// exactly but for the rounding of the control points.
+fn split_at_v(
+    spline: &BSplineSurface,
+    cut: Scalar,
+) -> GeomResult<(BSplineSurface, BSplineSurface)> {
+    let degree = u32::from(spline.v_degree);
+    let mut whole = spline.clone();
+    let index = loop {
+        let at = whole.v_knots.iter().position(|&k| k == cut);
+        match at {
+            Some(i) if whole.v_multiplicities[i] >= degree => break i,
+            _ => whole = axiolid_nurbs::insert_surface_knot_v(&whole, cut)?,
+        }
+    };
+    // The control points before the cut: every knot up to it counted, less the order.
+    let before: u32 = whole.v_multiplicities[..=index].iter().sum();
+    let shared = (before as usize).saturating_sub(degree as usize + 1);
+    let part = |points: std::ops::Range<usize>, knots: std::ops::Range<usize>, end: usize| {
+        let mut out = whole.clone();
+        out.control_points = whole
+            .control_points
+            .iter()
+            .map(|u| u[points.clone()].to_vec())
+            .collect();
+        out.weights = whole
+            .weights
+            .as_ref()
+            .map(|w| w.iter().map(|u| u[points.clone()].to_vec()).collect());
+        out.v_knots = whole.v_knots[knots.clone()].to_vec();
+        out.v_multiplicities = whole.v_multiplicities[knots].to_vec();
+        out.v_multiplicities[end] = degree + 1;
+        out
+    };
+    let count = whole.v_knots.len();
+    Ok((
+        part(0..shared + 1, 0..index + 1, index),
+        part(shared..whole.control_points[0].len(), index..count, 0),
+    ))
 }
 
 /// A thousandth of the linear tolerance, for [`SplineSearch::strict`].
@@ -891,6 +1070,11 @@ impl FaceBound<'_> {
             PoleKind::Rotational => {
                 Some(near + self.meridian_spread(at.x, (at.y, pole_v), true, span.arc)?)
             }
+            // The span ends within `offset` of the pole, and leaves it by its length at most.
+            PoleKind::Collapsed => {
+                let far = span.arc + offset;
+                Some(near + self.collapsed_spread(pole_v, at.y, (0.0, far))?)
+            }
         }
     }
 
@@ -921,7 +1105,143 @@ impl FaceBound<'_> {
             PoleKind::Rotational => {
                 Some(near + self.meridian_spread(0.5 * (a.x + b.x), (a.y, b.y), false, arc)?)
             }
+            PoleKind::Collapsed => {
+                let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+                    return None;
+                };
+                let ends = [spline.v_knots.first(), spline.v_knots.last()];
+                // A point of the span is as far from the pole as its nearer end, give or take
+                // its way there.
+                let apart = |pole: Vec3| (pa - pole).length() + (pb - pole).length();
+                let (apart, pole_v) = super::support::collapsed_ends(spline)
+                    .into_iter()
+                    .zip(ends)
+                    .filter_map(|(pole, v)| Some((apart(pole?), *v?)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))?;
+                let from = if (a.y - pole_v).abs() > (b.y - pole_v).abs() {
+                    a.y
+                } else {
+                    b.y
+                };
+                let reach = (0.5 * (apart - arc), 0.5 * (apart + arc));
+                Some(near + self.collapsed_spread(pole_v, from, reach)?)
+            }
         }
+    }
+
+    /// The ends of a B-spline surface's `u` and the breaks between them.
+    fn unbroken_u(&self) -> Option<Vec<Scalar>> {
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return None;
+        };
+        let mut us = vec![*spline.u_knots.first()?];
+        us.extend(self.surface.breaks()[0].iter().copied());
+        us.push(*spline.u_knots.last()?);
+        Some(us)
+    }
+
+    /// Bounds on `|S_v(., v)|` along each end of `v` that a B-spline surface ends in a point at
+    /// (#499): the slowest and the fastest it leaves the point.
+    pub(super) fn leaving_poles(&self) -> [Option<(Scalar, Scalar)>; 2] {
+        const STEPS: u32 = 64;
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return [None, None];
+        };
+        let poles = super::support::collapsed_ends(spline);
+        let end = |k: usize| {
+            poles[k]?;
+            let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+            // As thin a box as its bounds are not lost in rounding on.
+            let thin = 1e-3 * (last - first);
+            let (at, v) = if k == 0 {
+                (first, (first, first + thin))
+            } else {
+                (last, (last - thin, last))
+            };
+            let (mut slowest, mut fastest) = (Scalar::INFINITY, 0.0_f64);
+            for u in self.unbroken_u()?.windows(2) {
+                let step = (u[1] - u[0]) / Scalar::from(STEPS);
+                for i in 0..STEPS {
+                    let from = u[0] + step * Scalar::from(i);
+                    let to = (from + step).min(u[1]);
+                    let bounds = self.oracle.as_ref()?.bounds((from, to), v)?;
+                    if !bounds.smooth {
+                        return None;
+                    }
+                    let middle = 0.5 * (from + to);
+                    let speed = self.surface.partials(middle, at).ok()?.1.length();
+                    let off = 0.5 * step * bounds.duv;
+                    slowest = slowest.min(speed - off);
+                    fastest = fastest.max(speed + off);
+                }
+            }
+            (slowest > 0.0 && fastest.is_finite()).then_some((slowest, fastest))
+        };
+        [end(0), end(1)]
+    }
+
+    /// `dvv dv^2 / 8` for an edge span whose points are between `near` and `far` from the point
+    /// `P` a B-spline surface ends in at `v = pole_v`, one of its samples at `v = from` (#499).
+    ///
+    /// Its meridians have no common speed and cross its parallels askew, so how far the span
+    /// goes in `v` is not read from its length but from its distances to `P`. At `d = |v -
+    /// pole_v|`, `S(u, v) - P = S_v(u, pole_v) d + r` with `|r| <= dvv d^2 / 2`, so with
+    /// `|S_v(., pole_v)|` between `a` and `b`, `a d - dvv d^2 / 2 <= |S(u, v) - P| <= b d + dvv
+    /// d^2 / 2`. The left side rises to `d = a / dvv`, where it is `a^2 / (2 dvv)`: with `far`
+    /// below that, a point no farther from `P` than `far` is at most at the first `d` where the
+    /// left side is `far`, or past the last. The span starts within the first and gets to the
+    /// last only through points farther than `far`. The right side bounds `d` from below. `None`
+    /// where the surface leaves the pole too slowly for that to hold.
+    fn collapsed_spread(
+        &self,
+        pole_v: Scalar,
+        from: Scalar,
+        (near, far): (Scalar, Scalar),
+    ) -> Option<Scalar> {
+        let oracle = self.oracle.as_ref()?;
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return None;
+        };
+        let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+        let whole = last - first;
+        let (slowest, fastest) = self.leaving[usize::from(pole_v == last)]?;
+        let us = self.unbroken_u()?;
+        // The first `d` is at most twice what it would be with straight meridians.
+        let widest = 2.0 * far / slowest;
+        if !widest.is_finite() || widest > whole {
+            return None;
+        }
+        let mut dvv: Scalar = 0.0;
+        let v = if pole_v == first {
+            (first, first + widest)
+        } else {
+            (last - widest, last)
+        };
+        for u in us.windows(2) {
+            const STEPS: u32 = 16;
+            let step = (u[1] - u[0]) / Scalar::from(STEPS);
+            for k in 0..STEPS {
+                let from = u[0] + step * Scalar::from(k);
+                let bounds = oracle.bounds((from, (from + step).min(u[1])), v)?;
+                if !bounds.smooth {
+                    return None;
+                }
+                dvv = dvv.max(bounds.dvv);
+            }
+        }
+        let room = slowest * slowest - 2.0 * dvv * far;
+        if room.is_nan() || room <= 0.0 {
+            return None;
+        }
+        // The roots, written so that they do not cancel where `dvv` is small.
+        let farthest = 2.0 * far / (slowest + room.sqrt());
+        let nearest = 2.0 * near / (fastest + (fastest * fastest + 2.0 * dvv * near).sqrt());
+        if (from - pole_v).abs() > farthest * (1.0 + 1e-9) {
+            return None;
+        }
+        let dv = farthest - nearest;
+        let spread = 0.125 * dvv * dv * dv;
+        spread.is_finite().then_some(spread)
     }
 
     /// `dvv dv^2 / 8` for an edge span of 3D length at most `arc` from `v =

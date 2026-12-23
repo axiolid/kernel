@@ -16,7 +16,7 @@ use axiolid_contracts::{ExecutionOptions, GeomError};
 use axiolid_core::{
     BooleanOperator, Frame3, Interval, Point2, Point3, Tolerance, Transform3, Vec2, Vec3,
 };
-use axiolid_curve::{Circle3, Curve2, Curve3, Line2, Line3, Polyline2};
+use axiolid_curve::{Circle3, Curve2, Curve3, KnotSpec, Line2, Line3, Polyline2, Sinusoid2};
 use axiolid_measure::{
     exact_properties, one_sided_boundary_hausdorff_with_budget, volume_properties,
 };
@@ -24,10 +24,10 @@ use axiolid_mesh::TriMesh;
 use axiolid_mesh_compile_contract::MeshClosure;
 use axiolid_model::{GeometryGraphBuilder, GeometryNode, Instance, SolidOperation};
 use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
-use axiolid_surface::{Cylinder, Surface};
+use axiolid_surface::{BSplineSurface, Cylinder, Surface};
 use axiolid_topology::{Edge, EdgeUse, Face, FaceBound, Loop, Orientation, Vertex};
 
-use super::view::from_exact;
+use super::view::{exchanged_in_exact, from_exact};
 use super::{tessellate_exact, Deviation};
 use crate::exact::polyhedral::from_triangles;
 use crate::ReferenceExactCompiler;
@@ -345,7 +345,8 @@ fn a_patch_whose_uses_run_against_their_edges_is_meshed_within_its_bound() {
     assert_eq!(closure, MeshClosure::Surface);
     let bound = deviation.bound().expect("a certified bound");
     // The spans of the two walked-against uses run backward.
-    let view = from_exact(&patch).unwrap();
+    let exchanged = exchanged_in_exact(&patch);
+    let view = from_exact(&patch, &exchanged).unwrap();
     let spans: Vec<Interval> = view.loops()[0]
         .edges
         .iter()
@@ -380,6 +381,146 @@ fn a_patch_whose_uses_run_against_their_edges_is_meshed_within_its_bound() {
     assert!((area - FRAC_PI_2).abs() <= bound * 4.0, "{area}");
 }
 
+/// The octant `x, y, z >= 0` of the unit sphere as one rational patch that ends in a point at the
+/// pole, along `v` or, read exchanged, along `u`, under one loop: along the equator, up to the
+/// pole, down again (#499).
+fn octant(along_v: bool, orientation: Orientation, graphs: bool) -> ExactBRep {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let turn = [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let mut net = vec![vec![Point3::ZERO; 3]; 3];
+    let mut weights = vec![vec![1.0; 3]; 3];
+    for (i, (x, y)) in turn.into_iter().enumerate() {
+        for (j, (r, z)) in turn.into_iter().enumerate() {
+            let (a, b) = if along_v { (j, i) } else { (i, j) };
+            net[a][b] = Point3::new(r * x, r * y, z);
+            weights[a][b] = [1.0, w, 1.0][i] * [1.0, w, 1.0][j];
+        }
+    }
+    let mut b = ExactBRepBuilder::default();
+    let corners = [Vec3::X, Vec3::Y, Vec3::Z];
+    let vertices = corners.map(|position| b.topology_mut().add_vertex(Vertex { position }));
+    let ends = [
+        [(0.0, 0.0), (1.0, 0.0)],
+        [(1.0, 0.0), (1.0, 1.0)],
+        [(0.0, 1.0), (0.0, 0.0)],
+    ];
+    let mut uses = Vec::new();
+    for (k, ends) in ends.into_iter().enumerate() {
+        let (x, y) = (corners[k], corners[(k + 1) % 3]);
+        let curve = b.add_curve3(Curve3::Circle(Circle3 {
+            frame: Frame3 {
+                origin: Point3::ZERO,
+                x,
+                y,
+                z: x.cross(y),
+            },
+            radius: 1.0,
+        }));
+        let edge = b.topology_mut().add_edge(Edge {
+            start: vertices[k],
+            end: vertices[(k + 1) % 3],
+            curve: Some(curve),
+        });
+        b.set_edge_interval(edge, Interval::new(0.0, FRAC_PI_2));
+        let [from, to] = ends.map(|(u, v)| {
+            if along_v {
+                Point2::new(v, u)
+            } else {
+                Point2::new(u, v)
+            }
+        });
+        // As a line, or where it runs along the first parameter as a flat wave over it.
+        let pcurve = b.add_curve2(if graphs && k > 0 {
+            Curve2::Sinusoid(Sinusoid2 {
+                mean: from.y,
+                cosine: 0.0,
+                sine: 0.0,
+            })
+        } else {
+            Curve2::Line(Line2 {
+                origin: from,
+                direction: to - from,
+            })
+        });
+        uses.push(EdgeUse {
+            edge,
+            orientation: Orientation::Forward,
+            pcurve: Some(pcurve),
+        });
+    }
+    let wire = b.topology_mut().add_loop(Loop { edges: uses });
+    for k in 0..3 {
+        let back = graphs && k == 2;
+        let span = if back { (1.0, 0.0) } else { (0.0, 1.0) };
+        b.set_pcurve_interval(wire, k, Interval::new(span.0, span.1));
+    }
+    let surface = b.add_surface(Surface::BSpline(BSplineSurface {
+        u_degree: 2,
+        v_degree: 2,
+        control_points: net,
+        u_knots: vec![0.0, 1.0],
+        u_multiplicities: vec![3, 3],
+        v_knots: vec![0.0, 1.0],
+        v_multiplicities: vec![3, 3],
+        weights: Some(weights),
+        knot_spec: KnotSpec::Unspecified,
+        u_closed: false,
+        v_closed: false,
+        self_intersect: None,
+    }));
+    b.topology_mut().add_face(Face {
+        surface: Some(surface),
+        bounds: vec![FaceBound {
+            loop_id: wire,
+            orientation: Orientation::Forward,
+            outer: true,
+        }],
+        orientation,
+    });
+    b.finish().expect("a valid patch")
+}
+
+/// An exact face's side is its loop's, turned by its flag, whichever parameter the patch ends in
+/// a point along.
+#[test]
+fn a_patch_ending_in_a_point_keeps_the_side_of_its_loop() {
+    for along_v in [false, true] {
+        for (flag, side) in [(Orientation::Forward, 1.0), (Orientation::Reversed, -1.0)] {
+            let patch = octant(along_v, flag, false);
+            assert_eq!(
+                exchanged_in_exact(&patch)
+                    .surface(0, patch.topology().faces()[0].surface.unwrap())
+                    .is_some(),
+                along_v
+            );
+            let (mesh, _, deviation) = tessellate_exact(&patch, TOLERANCE, 1e-3, 0.0).unwrap();
+            assert!(deviation.bound().expect("certified") <= 1e-3);
+            let mut area = 0.0;
+            for t in mesh.triangles() {
+                let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                let normal = (b - a).cross(c - a);
+                assert!(side * normal.dot(a + b + c) > 0.0, "{along_v} {flag:?}");
+                area += 0.5 * normal.length();
+            }
+            assert!((area - FRAC_PI_2).abs() < 3e-3, "{area}");
+        }
+    }
+}
+
+/// A pcurve that is a graph over the first parameter is none with the two exchanged: the face is
+/// left as it is, and its trim closes across an edge the tessellator does not close.
+#[test]
+fn a_patch_ending_in_a_point_whose_pcurves_cannot_be_exchanged_is_refused() {
+    let patch = octant(true, Orientation::Forward, true);
+    let error = tessellate_exact(&patch, TOLERANCE, 1e-3, 0.0).expect_err("refused");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot be read with their coordinates exchanged"),
+        "{error}"
+    );
+}
+
 #[test]
 fn a_polyline_pcurve_is_bounded_piecewise_across_its_corners() {
     // The kinked bottom pcurve has corners no sample sits on: no chord bound
@@ -406,7 +547,8 @@ fn a_pcurve_ranks_by_its_handle_not_by_its_use() {
     // The cylinder's pcurves are shared across loops, and a use's key is
     // the rank of its handle among the distinct handles, in handle order.
     let exact = extrude_profile_exact(&circle(1.0), Vec3::Z, 1.0, TOLERANCE).unwrap();
-    let view = from_exact(&exact).unwrap();
+    let exchanged = exchanged_in_exact(&exact);
+    let view = from_exact(&exact, &exchanged).unwrap();
     let handles: std::collections::BTreeSet<_> = exact
         .topology()
         .loops()

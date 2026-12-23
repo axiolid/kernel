@@ -23,7 +23,7 @@ use axiolid_mesh::TriMesh;
 use axiolid_mesh_compile::{DeviationBound, DeviationReport};
 use axiolid_mesh_compile_contract::MeshClosure;
 use axiolid_model::{GeometryGraphBuilder, GeometryNode, NodeId, RuledSide, SurfaceRelation};
-use axiolid_surface::{BSplineSurface, Cone, Plane, Sphere, Surface};
+use axiolid_surface::{Cone, Plane, Sphere, Surface};
 use axiolid_topology::{
     BRep, Edge, EdgeUse, Face, FaceBound, Loop, Orientation, Shell, Solid, Vertex,
 };
@@ -1714,55 +1714,6 @@ fn a_hole_at_a_pole_that_is_no_notch_is_refused() {
         [(1.2, 1.0), (1.0, POLE)],
     ];
     refused_at_pole("one meridian", &sector, &drop);
-}
-
-/// A B-spline surface whose top row of control points is one point: its
-/// collapsed edge is no pole the tessellator closes (P1).
-#[test]
-fn a_collapsed_edge_of_a_spline_surface_is_refused() {
-    let apex = Point3::new(0.0, 0.0, H);
-    let net: Vec<Vec<Point3>> = (0..3)
-        .map(|i| {
-            let x = i as Scalar * 0.25;
-            vec![Point3::new(x, 0.0, 0.0), Point3::new(x, 0.2, 0.3), apex]
-        })
-        .collect();
-    let surface = Surface::BSpline(BSplineSurface {
-        u_degree: 2,
-        v_degree: 2,
-        control_points: net,
-        u_knots: vec![0.0, 1.0],
-        u_multiplicities: vec![3, 3],
-        v_knots: vec![0.0, 1.0],
-        v_multiplicities: vec![3, 3],
-        weights: None,
-        u_closed: false,
-        v_closed: false,
-        knot_spec: KnotSpec::Unspecified,
-        self_intersect: None,
-    });
-    let point = |u: Scalar, v: Scalar| {
-        if v == 1.0 {
-            apex
-        } else {
-            Point3::new(0.5 * u, 0.0, 0.0)
-        }
-    };
-    let support = |b: &mut GeometryGraphBuilder| atomic(b, surface.clone());
-    let sheet_ = PoleSheet {
-        u: (0.0, 1.0),
-        v: (0.0, 1.0),
-        point: &point,
-        poles: [false, true],
-        curves: [None, None, None, None],
-        pcurves: true,
-        seam: false,
-    };
-    let text = refusal(open_pole_sheet(&support, &sheet_));
-    assert!(
-        text.contains("closes across a collapsed edge of a surface that is not a sphere"),
-        "{text}"
-    );
 }
 
 /// A spherical cap bounded by one circle and no seam: its trim circles the

@@ -685,3 +685,98 @@ fn implicit_and_pair_sections_break_at_their_joins_and_a_lifted_pcurve_follows()
         assert!(continuity_breaks2(&lifted, 0).is_empty());
     }
 }
+
+/// A rational patch with knots each way, one of them of multiplicity two, and uneven weights.
+fn knotted_patch() -> BSplineSurface {
+    let point = |i: usize, j: usize| {
+        let (x, y) = (i as Scalar, j as Scalar);
+        let wave = (1.3 * x).sin() + 0.4 * (2.1 * y + x).cos();
+        Point3::new(3.0 + x + 0.2 * (y * 1.7).sin(), 2.0 * y - 5.0, wave)
+    };
+    let weight = |i: usize, j: usize| 1.0 + 0.6 * ((i * 5 + j * 3) as Scalar).sin();
+    BSplineSurface {
+        u_degree: 3,
+        v_degree: 2,
+        control_points: (0..7)
+            .map(|i| (0..5).map(|j| point(i, j)).collect())
+            .collect(),
+        u_knots: vec![0.0, 0.3, 0.7, 1.0],
+        u_multiplicities: vec![4, 2, 1, 4],
+        v_knots: vec![-1.0, 0.0, 2.0, 3.0],
+        v_multiplicities: vec![3, 1, 1, 3],
+        weights: Some(
+            (0..7)
+                .map(|i| (0..5).map(|j| weight(i, j)).collect())
+                .collect(),
+        ),
+        knot_spec: KnotSpec::Unspecified,
+        u_closed: false,
+        v_closed: false,
+        self_intersect: None,
+    }
+}
+
+/// The bounds over a box hold every derivative met in it, inside one knot span and across knots,
+/// down to boxes a billionth wide, and tighten with the box (#499).
+#[test]
+fn a_spline_s_bounds_over_a_box_are_the_box_s_own() {
+    let surface = Surface::BSpline(knotted_patch());
+    let oracle = SurfaceBoundOracle::new(&surface).unwrap();
+    let whole = oracle.bounds((0.0, 1.0), (-1.0, 3.0)).unwrap();
+    let mut state = 0x0499_u64;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as Scalar / (1_u64 << 53) as Scalar
+    };
+    let mut tightest = [Scalar::INFINITY; 5];
+    for round in 0..1200 {
+        let width = 10_f64.powi(-(round % 10));
+        let u0 = random() * (1.0 - width);
+        let v0 = -1.0 + 4.0 * random() * (1.0 - width);
+        let (u, v) = ((u0, u0 + width), (v0, v0 + 4.0 * width));
+        let bounds = oracle.bounds(u, v).unwrap();
+        let all = |b: &SurfaceBounds| [b.du, b.dv, b.duu, b.duv, b.dvv];
+        for (k, (local, whole)) in all(&bounds).into_iter().zip(all(&whole)).enumerate() {
+            assert!(
+                local <= whole * (1.0 + 1e-9),
+                "{k} {width:e}: {local} {whole}"
+            );
+            if width == 1e-2 {
+                tightest[k] = tightest[k].min(local / whole);
+            }
+        }
+        for _ in 0..6 {
+            let at = Point2::new(u.0 + width * random(), v.0 + 4.0 * width * random());
+            let tangents = |p: Point2| crate::surface::partials(&surface, p.x, p.y).unwrap();
+            let (su, sv) = tangents(at);
+            assert!(su.length() <= bounds.du && sv.length() <= bounds.dv);
+            // Second derivatives by central differences, their own error allowed for; not
+            // across the knot of `v` where the first jumps in slope.
+            let h = 1e-5;
+            let near = |x: Scalar, knots: &[Scalar]| knots.iter().any(|k| (x - k).abs() < 3.0 * h);
+            if near(at.x, &[0.0, 0.3, 0.7, 1.0]) || near(at.y, &[-1.0, 0.0, 2.0, 3.0]) {
+                continue;
+            }
+            let (e, f) = (tangents(at + Vec2::X * h), tangents(at - Vec2::X * h));
+            let (g, i) = (tangents(at + Vec2::Y * h), tangents(at - Vec2::Y * h));
+            let slope = |a: Vec3, b: Vec3| (a - b).length() / (2.0 * h);
+            // The differences reach `h` out of the box.
+            let slack = if width > 1e-3 { 1.0 + 1e-3 } else { 1.05 };
+            let seconds = [slope(e.0, f.0), slope(e.1, f.1), slope(g.1, i.1)];
+            for (k, (second, bound)) in seconds
+                .into_iter()
+                .zip([bounds.duu, bounds.duv, bounds.dvv])
+                .enumerate()
+            {
+                assert!(
+                    second <= bound * slack + 1e-4,
+                    "{k} {width:e}: {second} {bound}"
+                );
+            }
+        }
+    }
+    // Somewhere a hundredth of the domain says far less than all of it.
+    assert!(tightest.iter().all(|t| *t < 0.3), "{tightest:?}");
+}

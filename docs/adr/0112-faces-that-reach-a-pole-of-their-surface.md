@@ -290,7 +290,7 @@ the argument needs it on any other support.
 
 **Follow-ups / risks to watch**
 
-- #499: a B-spline surface's collapsed edge.
+- #499: a B-spline surface's collapsed edge. Done, see the amendment of 2026-12-23.
 - #500: the side between two poles from the loop's winding.
 - #502: a collapsed ruling.
 - #497: edge sampling graded by local speed; a span next to a pole is still
@@ -333,3 +333,46 @@ record the level.
 - **Tests and probe.** `tests/pole_faces.rs`: one, two and mixed holes in a sector
   and in a full turn, with and without pcurves, charted a turn away and flagged the
   other way round, against closed-form areas; `scripts/probe_pole_faces_mutants.py`.
+
+## Amendment 2026-12-23: B-spline surfaces that end in a point (#499)
+
+- **Decision.** A B-spline surface whose control points at an end of `v` are one
+  point, to 1e-9 of their size, has a pole there (`PoleKind::Collapsed`). Rows and
+  fans apply as they are: they use nothing of the surface but its derivatives.
+- **Along `u`.** A surface that ends in a point along `u`, and not along `v`, is
+  read as `S'(u, v) = S(v, u)` with its pcurves' coordinates exchanged
+  (`brep/exchange.rs`). Its normal turns, and so does the sense of its loops: a
+  graph face, whose flag tells its side, has the flag turned; an exact one, whose
+  loop tells it, keeps it. Reading rows along both parameters instead was rejected:
+  every step here would have two forms.
+- **Spans without a pcurve.** D4 bounds how far a span goes in `v` by its length,
+  which needs the meridians orthogonal to the parallels and of one speed. For a
+  point `P` the surface ends in, `|S(u, v) - P|` lies between `a d - dvv d^2 / 2`
+  and `b d + dvv d^2 / 2` at `d = |v - v_pole|`, with `a <= |S_v(., v_pole)| <= b`.
+  The span's distances to `P`, known from its ends and its length, so bound `d` from
+  both sides, as long as the farther is below `a^2 / (2 dvv)`. The rest of D4 stands.
+- **Inversion beside the pole.** The certified search of the whole surface runs out
+  of work there, whatever tolerance it is given: every `u` comes together. It is made
+  of a band along the collapsed edge four times as wide as the point's distance from
+  the pole, which is no harder than the whole surface is far from it, and the rest of
+  the surface is certified away from the point.
+- **Tighter bounds.** The derivative bounds of a B-spline over a box came from the
+  whole nets of the knot spans the box meets, too loose for a lens to be had near a
+  pole. They are read from the box's own net now (`axiolid-evaluate`), which every
+  B-spline face gains from.
+- **Refused (P1):** a trim that closes across a collapsed edge of a surface that
+  ends in a point along both parameters, or whose pcurves cannot be exchanged (a
+  traced section, a sinusoid).
+
+Measured at a budget and tolerance of 1e-3, in the optimised test build:
+
+| Case | Triangles | Certified | Measured |
+| --- | --- | --- | --- |
+| octant of the unit ball, one rational patch, pcurves | 3,156 (8,380 with the looser bounds) | 1.0e-3 | 6.0e-4 |
+| the same, none | 33,280 | 8.6e-4 | 7.9e-5 |
+| sail with askew meridians, pcurves | 2,560 | 1.0e-3 | 5.3e-4 |
+| the same, none | 4,064 | 1.7e-3 | 3.7e-4 |
+
+- **Tests and probe.** `tests/collapsed_spline_faces.rs`, each scene along `u` and
+  along `v`; `brep/exact_tests.rs` for the side of an exact face;
+  `scripts/probe_collapsed_spline_mutants.py`.

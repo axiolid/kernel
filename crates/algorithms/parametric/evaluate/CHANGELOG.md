@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- The derivative bounds of a B-spline surface over a box are read from its control net over the
+  box itself, not from the nets of the knot spans the box meets. They are never looser, and far
+  tighter for a small box in a large span (#499).
+
 ### Fixed
 
 - `locate3` and `invert3` find the end of a traced section beside a pole of its carrier. A length

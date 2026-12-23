@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- A curved face on a B-spline surface that ends in a point (a degenerate patch, as STEP files
+  round a corner with) is tessellated with a certified bound, whichever parameter the collapsed
+  edge runs along, with and without pcurves (#499, ADR 0112).
+
+### Changed
+
+- B-spline faces are certified with fewer triangles: a rational octant of a ball within 1e-3
+  takes 3,156 where it took 8,380 (#499).
+
 ### Fixed
 
 - A wall less a ring turned about an axis 2e-8 to 1e-6 rad off its normal is certified. A gap in
@@ -16,10 +27,8 @@ caret rule for `0.x` versions.
   the larger of the two, which made a gap along a tube's height as many times longer as its
   radius (#529).
 
-### Changed
-
 - Requires `axiolid-brep-boolean` 0.1.18, which cuts that wall, and blocks microns past a cone's
-  apex (#528).
+  apex (#528), and `axiolid-evaluate` 0.3.29 for the tighter bounds (#499).
 
 ## [0.3.60] - 2026-12-23
 

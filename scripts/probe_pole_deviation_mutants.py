@@ -26,7 +26,7 @@ TESTS = [
     ["-p", "axiolid-mesh-compile", "--test", "boolean_deviation"],
     ["-p", "axiolid-mesh-compile", "--lib"],
 ]
-POLE_FACES = [["-p", "axiolid-mesh-compile", "--test", "pole_faces"]]
+POLE_FACES = [["-p", "axiolid-mesh-compile", "--lib", "ending_in_a_point"]]
 
 MUTANTS = [
     ("pole gap not skipped", D,
@@ -45,8 +45,8 @@ MUTANTS = [
      "        if matches!(surface, Surface::Sphere(_)) {",
      "        if false {"),
     ("trim across a collapsed edge tessellated", P,
-     "    end != start && pole(end) && pole(start)",
-     "    end != start && pole(end) && pole(start) && false", POLE_FACES),
+     "    end != start && ((u0 && u1) || (v0 && v1))",
+     "    end != start && ((u0 && u1) || (v0 && v1)) && false", POLE_FACES),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, command=probe_lib.CARGO_TEST, timeout=1800)

@@ -44,8 +44,10 @@
 //! pole needs fine triangles there and can leave the face above the budget
 //! (I8).
 //!
-//! **Supports without a pole kind.** A face whose trim closes across a
-//! collapsed edge of any other surface (a B-spline's degenerate edge) is
+//! **B-spline surfaces.** One whose control points at an end of `v` are one
+//! point ends in a pole there (#499); one that ends so along `u` is read with
+//! its parameters exchanged ([`super::exchange`]). A trim that closes across a
+//! collapsed edge this leaves, on a surface that ends in a point both ways, is
 //! refused by name (P1).
 
 use super::support::Support;
@@ -59,28 +61,36 @@ use axiolid_mesh::TriMesh;
 use std::collections::{HashMap, HashSet};
 
 /// Whether a trim jumps from `end` to `start` across a collapsed edge of
-/// `surface`: both are points where `u` does not move the point but not the
-/// same parameter point. Read on supports without a [`support::PoleKind`]
-/// only, whose poles the tessellator does not close.
+/// `surface` that is no pole the tessellator closes: both are points where one
+/// parameter does not move the point but not the same parameter point. Along
+/// `u` that is read on supports without a [`support::PoleKind`] only; a
+/// B-spline surface that ends in a point along `v` too, or whose pcurves could
+/// not be exchanged ([`super::exchange`]), leaves one along `v`.
 fn across_pole(support: Support<'_>, end: Point2, start: Point2) -> bool {
     // A surface relation without a pole kind has no poles of its own.
     let Some(surface) = support.atomic() else {
         return false;
     };
-    let pole = |p: Point2| match axiolid_reference::surface::partials(surface, p.x, p.y) {
-        Ok((du, dv)) => du.length() <= 1e-9 * (1.0 + dv.length()),
-        Err(_) => false,
+    let along_u = support.pole_kind().is_none();
+    let still = |p: Point2| match axiolid_reference::surface::partials(surface, p.x, p.y) {
+        Ok((du, dv)) => {
+            let (du, dv) = (du.length(), dv.length());
+            [along_u && du <= 1e-9 * (1.0 + dv), dv <= 1e-9 * (1.0 + du)]
+        }
+        Err(_) => [false, false],
     };
-    end != start && pole(end) && pole(start)
+    let ([u0, v0], [u1, v1]) = (still(end), still(start));
+    end != start && ((u0 && u1) || (v0 && v1))
 }
 
-/// P1: the refusal for a face [`across_pole`] names. `TODO(#499)`.
+/// P1: the refusal for a face [`across_pole`] names.
 fn pole_refusal() -> GeomError {
     GeomError::UnsupportedInput {
         backend: crate::BACKEND_ID,
         operation: axiolid_contracts::Operation::Tessellation,
-        input: "a curved B-rep face whose trim closes across a collapsed edge of a surface that \
-                is not a sphere, a cone, a surface of revolution or a ruled surface with an apex",
+        input: "a curved B-rep face whose trim closes across a collapsed edge of a B-spline \
+                surface that also ends in a point along its other parameter, or whose p-curves \
+                cannot be read with their coordinates exchanged",
     }
 }
 
@@ -220,11 +230,20 @@ pub(super) fn pole_ring(
     let junctions: Vec<bool> = (0..count)
         .map(|j| uses[j].at_pole[1] && uses[(j + 1) % count].at_pole[0])
         .collect();
-    if surface.pole_kind().is_none() {
-        for j in 0..count {
-            if across_pole(surface, uses[j].last(), uses[(j + 1) % count].first()) {
-                return Err(pole_refusal());
-            }
+    // A row runs along one `v`: a B-spline surface whose other edge ends in the same point has
+    // its trim leave the pole line there.
+    let ((_, _), (v0, v1)) = surface.open_domain();
+    for j in 0..count {
+        let (end, start) = (uses[j].last(), uses[(j + 1) % count].first());
+        let slants = surface.pole_kind() == Some(super::support::PoleKind::Collapsed)
+            && (end.y - start.y).abs() > 1e-6 * (v1 - v0);
+        let refused = if junctions[j] {
+            slants
+        } else {
+            across_pole(surface, end, start)
+        };
+        if refused {
+            return Err(pole_refusal());
         }
     }
     let Some(first) = junctions.iter().position(|&pole| pole) else {

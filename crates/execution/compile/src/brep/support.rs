@@ -14,7 +14,7 @@ use axiolid_contracts::GeomResult;
 use axiolid_core::{Point2, Point3, Scalar, Vec3};
 use axiolid_model::SurfaceRelation;
 use axiolid_reference::bound::{SurfaceBoundOracle, SurfaceBounds};
-use axiolid_surface::Surface;
+use axiolid_surface::{BSplineSurface, Surface};
 
 /// How a support collapses a line of its parameters to one point, a pole
 /// (#463, ADR 0112): along `v = v_pole` every `u` names the same point.
@@ -28,6 +28,38 @@ pub(crate) enum PoleKind {
     /// A ruled surface's side that is an apex: its rulings (`u` fixed) are
     /// straight.
     Apex,
+    /// A B-spline surface's end of `v` whose control points are one point
+    /// (#499). Nothing is known of its meridians but their derivatives.
+    Collapsed,
+}
+
+/// The one point the control points of a B-spline surface at the start and at
+/// the end of `v` are, to rounding, where they are (#499).
+pub(crate) fn collapsed_ends(spline: &BSplineSurface) -> [Option<Point3>; 2] {
+    let end = |last: bool| {
+        let row = spline.control_points.iter();
+        let row = row.map(|u| if last { u.last() } else { u.first() });
+        let row: Vec<Point3> = row
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .copied()
+            .collect();
+        let first = *row.first()?;
+        let size = row
+            .iter()
+            .map(|p| p.abs().max_element())
+            .fold(1.0, Scalar::max);
+        let one = row.iter().all(|p| (*p - first).length() <= 1e-9 * size);
+        // The surface runs to its last control points where the knots there say so.
+        let knots = if last {
+            spline.v_multiplicities.last()
+        } else {
+            spline.v_multiplicities.first()
+        };
+        let clamped = knots.is_some_and(|&m| m > u32::from(spline.v_degree));
+        (one && clamped && row.len() > 1).then_some(first)
+    };
+    [end(false), end(true)]
 }
 
 /// What a face lies on.
@@ -54,10 +86,15 @@ impl<'a> Support<'a> {
     /// Whether the support has poles of a kind the tessellator closes with
     /// a row of samples (#463): a sphere, a cone and a surface of revolution
     /// turn about theirs, a ruled surface with an apex side has straight
-    /// rulings into it. `None` for every other support.
+    /// rulings into it, a B-spline surface may end in a point. `None` for every
+    /// other support.
     pub(crate) fn pole_kind(self) -> Option<PoleKind> {
         match self {
             Self::Surface(Surface::Sphere(_) | Surface::Cone(_)) => Some(PoleKind::Rotational),
+            Self::Surface(Surface::BSpline(spline)) => collapsed_ends(spline)
+                .iter()
+                .any(Option::is_some)
+                .then_some(PoleKind::Collapsed),
             Self::Surface(_) => None,
             Self::Relation { surface, .. } => match surface {
                 RelationSurface::Revolution { .. } => Some(PoleKind::Rotational),
@@ -73,7 +110,7 @@ impl<'a> Support<'a> {
     /// Whether `p` is a pole of the support within `tau`, as the edge
     /// inverter reads one: a rotational support's `|S_u(p)|`, its distance
     /// from the axis per radian, at most `tau`; a ruled surface's point
-    /// within `tau` of its apex.
+    /// within `tau` of its apex, a B-spline's of the point it ends in.
     pub(crate) fn is_pole(self, p: Point2, tau: Scalar) -> bool {
         match self.pole_kind() {
             None => false,
@@ -96,6 +133,11 @@ impl<'a> Support<'a> {
                     Side::Curve { .. } => false,
                 })
             }
+            Some(PoleKind::Collapsed) => self
+                .evaluate(p.x, p.y)
+                .ok()
+                .and_then(|point| self.pole_distance(point))
+                .is_some_and(|distance| distance <= tau),
         }
     }
 
@@ -153,7 +195,8 @@ impl<'a> Support<'a> {
     }
 
     /// How far `point` lies from the support's poles: from the axis a
-    /// rotational support turns about, or from a ruled surface's apex.
+    /// rotational support turns about, from a ruled surface's apex, or from the
+    /// point a B-spline surface ends in.
     /// `None` without a [`PoleKind`]. It changes no faster than the point
     /// moves, so an edge of length `L` between points at `d_a` and `d_b`
     /// keeps off the poles when `d_a + d_b > L`.
@@ -167,6 +210,11 @@ impl<'a> Support<'a> {
                 Some(from_axis(sphere.frame.origin, sphere.frame.z))
             }
             Self::Surface(Surface::Cone(cone)) => Some(from_axis(cone.frame.origin, cone.frame.z)),
+            Self::Surface(Surface::BSpline(spline)) => collapsed_ends(spline)
+                .into_iter()
+                .flatten()
+                .map(|pole| (point - pole).length())
+                .reduce(Scalar::min),
             Self::Surface(_) => None,
             Self::Relation { surface, .. } => match surface {
                 RelationSurface::Revolution { origin, axis, .. } => Some(from_axis(origin, axis)),
