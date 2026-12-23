@@ -131,6 +131,24 @@ fn boxes_on_a_grid_combine_to_the_volumes_they_have() {
                 "{case}: {expected}"
             );
         }
+        // Whole edges and corners only: no corner of one cell lies inside a side of another.
+        let at = |k: u32| all.points()[k as usize];
+        let used: Vec<u32> = all.cells().flat_map(|cell| cell.corners).collect();
+        for cell in all.cells() {
+            for i in 0..3 {
+                let (from, to) = (at(cell.corners[i]), at(cell.corners[(i + 1) % 3]));
+                assert!(
+                    !used.iter().any(|&k| {
+                        let p = at(k);
+                        p != from
+                            && p != to
+                            && (p - from).length() + (to - p).length() - (to - from).length()
+                                < 1e-12
+                    }),
+                    "{case}"
+                );
+            }
+        }
         // What is in and out of the other box, and on it, is all of the first.
         let mut parts = 0.0;
         for place in [Place::Inside, Place::Outside, Place::With, Place::Against] {
@@ -171,6 +189,35 @@ fn turned_cubes_cut_each_other_and_fit_together_again() {
         assert!(both > 4.0 && both < 8.0 - 1e-6);
     }
     assert!(cells > 39 * 24);
+}
+
+#[test]
+fn a_surface_on_another_says_which_way_it_faces() {
+    // One zero written both ways is one place.
+    let mut cube = cuboid(Point3::ZERO, Point3::ONE);
+    for p in cube.positions.iter_mut().skip(3) {
+        *p = Point3::from(p.to_array().map(|v| if v == 0.0 { -0.0 } else { v }));
+    }
+    let same = cuboid(Point3::ZERO, Point3::ONE);
+    let mut turned = same.clone();
+    for t in turned.indices.as_chunks_mut::<3>().0 {
+        t.swap(0, 1);
+    }
+    let all = arranged(&[&cube, &same]);
+    assert_eq!(all.cell_count(), 12);
+    assert_eq!(
+        all.part(0, |cell, cover| cell.place(cover, 1) == Place::With)
+            .sources
+            .len(),
+        12
+    );
+    let all = arranged(&[&turned, &cube]);
+    assert_eq!(
+        all.part(0, |cell, cover| cell.place(cover, 1) == Place::Against)
+            .sources
+            .len(),
+        12
+    );
 }
 
 /// Many solids at once, and rules no pair of operations gives in one step.

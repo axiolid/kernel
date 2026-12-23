@@ -191,6 +191,30 @@ fn the_normals_of_two_spheres_are_found_and_turned_out() {
 
 /// Over the edge of a box the pairs that differ least go first, so that both sides of a thin plate
 /// face away from each other.
+/// Round a bend, a point and the next but one face more than a right angle apart, and only the way
+/// over the point between them, which is more alike to both, turns them right.
+#[test]
+fn the_likest_neighbours_are_joined_first() {
+    let out = [0.0, 50.0, 100.0, 150.0_f64].map(|angle| {
+        let (z, x) = angle.to_radians().sin_cos();
+        Vec3::new(x, 0.0, z)
+    });
+    let points = out.map(Point3::from);
+    let mut normals = [1.0, -1.0, -1.0, 1.0]
+        .into_iter()
+        .zip(out)
+        .map(|(sign, out)| ScanNormal {
+            direction: out * sign,
+            variation: 0.0,
+        })
+        .map(Some)
+        .collect::<Vec<_>>();
+    assert_eq!(orient_normals(&points, &mut normals, 3), Ok(1));
+    for (normal, out) in normals.iter().zip(out) {
+        assert!(normal.expect("kept").direction.dot(out) > 0.99);
+    }
+}
+
 #[test]
 fn a_thin_box_is_turned_out_on_all_sides() {
     let size = Vec3::new(2.0, 1.5, 0.3);

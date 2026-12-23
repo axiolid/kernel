@@ -201,13 +201,6 @@ effort = "High"
 number = 157
 
 [[issue]]
-key = "minkowski-3d-nonconvex"
-title = "3D Minkowski sum and difference for non-convex solids"
-priority = "Low"
-effort = "High"
-number = 158
-
-[[issue]]
 key = "apollonius-constructions"
 title = "Apollonius and tangent-circle constructions"
 priority = "Low"
@@ -1176,10 +1169,9 @@ scope_rationale = "The object BVH is general. Point search is the grid of G7 for
 id = "H2"
 area = "spatial"
 name = "3D Minkowski sum"
-issue = "minkowski-3d-nonconvex"
-level = "narrow"
-summary = "Exact for convex-convex pairs (hull of pairwise vertex sums) and for non-convex via decompose+pairwise-sum+boolean-union with an explicit pairwise-sum budget (4096) that refuses rather than runs unbounded work. Minkowski DIFFERENCE additionally requires the SUBJECT to be convex — refused by name ..."
-evidence = ["crates/algorithms/discrete/minkowski/src/lib.rs::minkowski_sum", "crates/algorithms/discrete/minkowski/tests/minkowski.rs::a_non_convex_sum_differs_from_treating_the_operand_as_convex"]
+level = "implemented"
+summary = "sum_of_solids and difference_of_solids take planar-faced solids of any shape, with holes, cavities or several parts: the sums of their convex faces, and each solid moved by a corner of each shell of the other, are united in exact arrangements (ADR 0117), without a boolean provider or a decomposition; checked against sums and differences counted on a grid, straight and turned. minkowski_sum gives two convex solids' sum as one hull; the _with entry points go by a boolean provider. Cost grows with the product of the face counts of solids that are not convex, against a budget. A curved operand is refused by being no mesh."
+evidence = ["crates/algorithms/discrete/minkowski/src/solids.rs::sum_of_solids", "crates/algorithms/discrete/minkowski/src/solids.rs::difference_of_solids", "crates/algorithms/discrete/minkowski/src/lib.rs::minkowski_sum", "crates/algorithms/discrete/minkowski/tests/solids.rs", "scripts/probe_minkowski_solids_mutants.py"]
 occt = []
 cgal = ["Minkowski_sum_3"]
 

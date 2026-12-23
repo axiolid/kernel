@@ -30,8 +30,12 @@ result that is too large. Curved operands are refused.
 - [`axiolid-contracts`](./axiolid-contracts)
 - [`axiolid-core`](./axiolid-core)
 - [`axiolid-decompose`](./axiolid-decompose)
+- [`axiolid-exact-arrangement`](./axiolid-exact-arrangement)
+- [`axiolid-guarantees`](./axiolid-guarantees)
 - [`axiolid-mesh`](./axiolid-mesh)
+- [`axiolid-mesh-arrangement`](./axiolid-mesh-arrangement)
 - [`axiolid-mesh-boolean-contract`](./axiolid-mesh-boolean-contract)
+- [`axiolid-predicates`](./axiolid-predicates)
 
 ## Changes
 

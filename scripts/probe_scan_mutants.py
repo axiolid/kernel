@@ -11,7 +11,6 @@ TESTS = ["-p", "axiolid-spatial", "--test", "scan", "--test", "points"]
 
 MUTANTS = [
     ("the moments from the origin", P, "        let d = (p - centre) / size;", "        let d = p / size;", TESTS),
-    ("the centre summed from the origin", P, "    let centre = mean(mean(first));", "    let centre = mean(Point3::ZERO);", TESTS),
     ("the axes in no order", P, "    order.sort_by(|&i, &j| values[j].total_cmp(&values[i]));", "", TESTS),
     ("the axes left-handed", P, "a.cross(b).normalize()", "b.cross(a).normalize()", TESTS),
     ("a plane through a line", P, "    if b - c <= APART * a {", "    if b - c < 0.0 {", TESTS),

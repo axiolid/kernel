@@ -368,10 +368,14 @@ graph TD
     axiolid_minkowski --> axiolid_contracts
     axiolid_minkowski --> axiolid_core
     axiolid_minkowski --> axiolid_decompose
+    axiolid_minkowski --> axiolid_exact_arrangement
+    axiolid_minkowski --> axiolid_guarantees
     axiolid_minkowski --> axiolid_measure
     axiolid_minkowski --> axiolid_mesh
+    axiolid_minkowski --> axiolid_mesh_arrangement
     axiolid_minkowski --> axiolid_mesh_boolean_boolmesh
     axiolid_minkowski --> axiolid_mesh_boolean_contract
+    axiolid_minkowski --> axiolid_predicates
     axiolid_model --> axiolid_core
     axiolid_model --> axiolid_curve
     axiolid_model --> axiolid_mesh

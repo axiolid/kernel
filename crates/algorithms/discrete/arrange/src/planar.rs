@@ -150,8 +150,11 @@ impl<'a> Planar<'a> {
         self.improve(ring)
     }
 
-    /// How even a triangle is, in rounded numbers.
-    fn shape(&self, corners: [PointId; 3]) -> f64 {
+    /// How even a triangle is, in rounded numbers: one number from whichever corner it is given, or
+    /// swaps could go round for ever.
+    fn shape(&self, mut corners: [PointId; 3]) -> f64 {
+        let first = (0..3).min_by_key(|&k| corners[k]).unwrap_or(0);
+        corners.rotate_left(first);
         let [a, b, c] = corners.map(|p| {
             let [x0, y0, x1, y1] = self.points.bounds(p);
             Point2::new(0.5 * (x0 + x1), 0.5 * (y0 + y1))

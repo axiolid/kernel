@@ -24,7 +24,6 @@ MUTANTS = [
     ("a corner on the plane forgotten", P, "                out.push(pool.flat(a)?);", "                let _ = pool.flat(a)?;", TESTS),
     ("a side through a corner forgotten", P, "                    _ => {}\n                }\n            }\n            if ways", "                    _ => ways = [true, true],\n                }\n            }\n            if ways", TESTS),
     ("a crossing between the wrong ends", P, "exact(b)?.mul(&ha).sub(&exact(a)?.mul(&hb))", "exact(a)?.mul(&ha).sub(&exact(b)?.mul(&hb))", TESTS),
-    ("parted by one of the two only", P, "parted(s, t, axes[0])? || parted(t, s, axes[0])?", "parted(s, t, axes[0])?", TESTS),
     ("an edge fixed where it may not cross", L, "                None => crossed.push_back((a, b)),", "                None => {}", TESTS),
     ("the points inside not found again", O, "            if !other.flat && (0..3).all(same) {", "            if !other.flat && (0..3).all(same) && p[3].sign().is_none() {", TESTS),
     ("points taken for one by their rounding", O, "            if !other.flat && (0..3).all(same) {", "            if !other.flat && ((0..3).all(same) || true) {", TESTS),

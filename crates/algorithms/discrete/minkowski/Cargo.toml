@@ -15,6 +15,10 @@ axiolid-mesh.workspace = true
 axiolid-contracts.workspace = true
 axiolid-construct.workspace = true
 axiolid-decompose.workspace = true
+axiolid-exact-arrangement.workspace = true
+axiolid-guarantees.workspace = true
+axiolid-mesh-arrangement.workspace = true
+axiolid-predicates.workspace = true
 axiolid-mesh-boolean-contract.workspace = true
 thiserror.workspace = true
 
@@ -34,8 +38,12 @@ allowed-internal-dependencies = [
     "axiolid-contracts",
     "axiolid-core",
     "axiolid-decompose",
+    "axiolid-exact-arrangement",
+    "axiolid-guarantees",
     "axiolid-measure",
     "axiolid-mesh",
+    "axiolid-mesh-arrangement",
     "axiolid-mesh-boolean-boolmesh",
     "axiolid-mesh-boolean-contract",
+    "axiolid-predicates",
 ]

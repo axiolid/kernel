@@ -32,6 +32,13 @@
 //! refuses a non-convex subject by name rather than returning a result that
 //! is too large.
 //!
+//! # Solids of any shape
+//!
+//! [`sum_of_solids`] and [`difference_of_solids`] take solids that are not
+//! convex, with holes, cavities or several parts, without a boolean provider
+//! and without taking them apart: they add up the surfaces' triangles and
+//! find what the sums cover in one exact arrangement.
+//!
 //! # Curved operands
 //!
 //! Both operations are defined here for planar-faced solids. A curved
@@ -45,6 +52,10 @@ use axiolid_decompose::{convex_decompose_with, split::Splitter, Strategy};
 use axiolid_mesh::{audit_mesh, TriMesh};
 use axiolid_mesh_boolean_contract::MeshBoolean;
 use thiserror::Error;
+
+mod solids;
+
+pub use solids::{difference_of_solids, sum_of_solids};
 
 /// Why a Minkowski operation could not be performed.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -77,7 +88,7 @@ pub enum MinkowskiError {
     /// Refused rather than approximated: for a non-convex subject the
     /// vertex-wise containment test admits translations that do not
     /// actually fit, so the result would be too large.
-    #[error("erosion requires a convex subject, and this one is not")]
+    #[error("erosion requires a convex subject, and this one is not; use difference_of_solids")]
     ErosionSubjectNotConvex,
     /// The decomposition of an operand failed.
     #[error("decomposing {operand} failed: {reason}")]
@@ -105,6 +116,9 @@ pub enum MinkowskiError {
         /// The cap that was not raised.
         limit: usize,
     },
+    /// The arrangement of the sums failed.
+    #[error("arranging the sums failed: {0}")]
+    ArrangementFailed(String),
 }
 
 /// Largest number of pairwise convex sums before the work is refused.
