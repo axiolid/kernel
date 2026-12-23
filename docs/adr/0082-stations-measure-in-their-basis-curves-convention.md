@@ -2232,3 +2232,31 @@ finite-difference oracle of the placed vertices),
 `tests/station_fold_quadrature.rs`, `scripts/probe_exact_fold_mutants.py` and
 `tools/benchmark/benches/station_quadrature.rs` (the compile of runs along an
 ellipse and along a cubic's offset across its knot).
+
+## Amendment 2026-12-23: frames under vertical clothoids and over chains (#522)
+
+#481 certified the heights of a profile given by its own curvature, and #438 the
+positions of a chain. The frames along such curves still had no certified error, so a
+run of sections, a placement or a fold along them stayed unbounded by name.
+
+- **Decision.** `FrameLaw` compares each frame it reads there with the exact one from an
+  `ElevatedPositionTable`, as it does along an intrinsic plan, and charges the table's own
+  errors: `e0` to the point, `2 e1 / |c'|` to the tangent and by it to the other axes, and
+  the roll's share where the convention takes it from the grade. The suprema over a span
+  are the table's. The rates carry `e1` and `e2`.
+- **How far a table reaches.** A profile is a height only until it turns vertical and a line
+  has no end, so a table is built for the distance asked: to the next rung of a fixed
+  ladder, a finer one where the profile ends before that, and the distance itself last.
+  An error depends on the distance asked alone, not on what was read before.
+- **Seams of the curvature law.** The third derivative jumps there. A span across one stays
+  unbounded, and one that ends beside one may, as the table's samples reach past it. One
+  station on it is charged, since its frame needs no derivative.
+- **Sides.** The table read the profile of the piece that starts at a seam on either side.
+  It reads the one named now, for the swept disk's walls over chains too.
+- **Not covered.** A chain itself in the plane, a plan with a stretched or skewed frame, and
+  an offset beside any of these curves.
+- **Evidence.** `tests/station_frame_law_vertical.rs`: four plans, three profiles with a kink,
+  level and banked in both conventions with a jump of the cant, against the Fresnel series.
+  In `axiolid-mesh-compile` a deck under `intrinsic(4, 0.01, clothoid(0, 1/300, 60))` and a
+  canted one over a chain are certified and the exact solids stay within their bounds.
+- **Probe.** `scripts/probe_tabled_frames_mutants.py`.

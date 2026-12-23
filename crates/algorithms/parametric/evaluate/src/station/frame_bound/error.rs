@@ -4,7 +4,7 @@
 use axiolid_core::Scalar;
 use axiolid_curve::SeamSide;
 
-use super::{FrameLaw, FrameReading, LawBasis, Slot};
+use super::{tabled_station, FrameLaw, FrameReading, LawBasis, Slot};
 use crate::arc_parameter::ARC_LENGTH_TOLERANCE;
 use crate::bound::ROUNDING;
 use crate::station::certify::{AXIS_ROUNDING, POINT_ROUNDING};
@@ -171,7 +171,10 @@ impl<'c> FrameLaw<'_, 'c> {
         } = stand;
         let length = piece.length();
         let u = stand.into.clamp(0.0, length);
-        let here = self.read(k, piece, u, u, table, reading)?;
+        let here = match self.slot(k, piece, table) {
+            Slot::Tabled(reader) => tabled_station(reader, piece, u, reading)?,
+            _ => self.read(k, piece, u, u, table, reading)?,
+        };
         let (e_p, e_a) = match self.slot(k, piece, table) {
             Slot::Closed => {
                 let point = piece.section_with(u, side, table).ok()?.point;
@@ -180,7 +183,7 @@ impl<'c> FrameLaw<'_, 'c> {
                 let scale = point.abs().max_element().max(data_scale(piece)).max(1.0);
                 (POINT_ROUNDING * scale, AXIS_ROUNDING)
             }
-            Slot::Intrinsic(_) => (here.point_error, here.axis_error),
+            Slot::Intrinsic(_) | Slot::Tabled(_) => (here.point_error, here.axis_error),
             Slot::Read(_) | Slot::Unbounded => return None,
         };
         let delta = here.measure + joint;

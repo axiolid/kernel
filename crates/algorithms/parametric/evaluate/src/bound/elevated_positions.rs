@@ -163,7 +163,7 @@ impl ElevatedPositionTable {
             PlanPositions::Intrinsic(table) => table.point2(d)?,
             PlanPositions::Chain(table) => table.point2_on(d, side)?,
         };
-        let (z, _, _) = self.vertical(d)?;
+        let (z, _, _) = self.vertical(d, side)?;
         let out = Point3::new(plan.x, plan.y, z);
         out.is_finite().then_some((out, self.with_height(error)))
     }
@@ -187,22 +187,33 @@ impl ElevatedPositionTable {
 
     /// The height, grade and second derivative of the profile (and the
     /// pivot) at `d`: in closed form, as the evaluator reads them, or from the
-    /// height table of an intrinsic profile.
-    fn vertical(&self, d: Scalar) -> Option<(Scalar, Scalar, Scalar)> {
+    /// height table of an intrinsic profile; on the incoming `side` of a seam
+    /// of either, those of the piece that ends there.
+    fn vertical(&self, d: Scalar, side: SeamSide) -> Option<(Scalar, Scalar, Scalar)> {
         let (law, pivot) = match &self.curve {
             Curve3::Elevated(e) => (&e.elevation, None),
             Curve3::Banked(b) => (&b.base.elevation, Some(b)),
             _ => return None,
         };
         let [height, grade, bend] = match &self.heights {
-            Some(heights) => heights.read(d)?,
-            None => [
-                crate::elevation::elevation_height(law, d).ok()?,
-                crate::elevation::elevation_grade(law, d).ok()?,
-                crate::elevation::elevation_second(law, d).ok()?,
-            ],
+            Some(heights) => heights.read(d, side)?,
+            None => {
+                let (law, d) = match side {
+                    SeamSide::Incoming => crate::elevation::leaf_before(law, d)?,
+                    _ => (law, d),
+                };
+                [
+                    crate::elevation::elevation_height(law, d).ok()?,
+                    crate::elevation::elevation_grade(law, d).ok()?,
+                    crate::elevation::elevation_second(law, d).ok()?,
+                ]
+            }
         };
         let (e, rate, extra) = match pivot {
+            Some(b) if side == SeamSide::Incoming => {
+                let [e, rate, extra] = crate::banked::pivot_jet(b, d, true)?;
+                (e, rate, extra)
+            }
             Some(b) => {
                 let (e, rate) = b.pivot_at(d).ok()?;
                 (e, rate, crate::banked::pivot_jet(b, d, false)?[2])
@@ -214,7 +225,7 @@ impl ElevatedPositionTable {
     }
 
     /// The point, the derivative and the second derivative at plan distance
-    /// `d` on `side` of a join, `(c, c', c'')`: over a chain plan the plan
+    /// `d` on `side` of a join or a seam, `(c, c', c'')`: over a chain plan the plan
     /// parts (`p'`, `p''`) from the chain table and the profile's and the
     /// pivot's in closed form; over any other plan the curve's own
     /// closed-form derivatives, bit for bit; the vertical parts of an
@@ -228,7 +239,7 @@ impl ElevatedPositionTable {
                 // The bank raises the point only, so the plan parts are the
                 // plan's.
                 let plan = &self.base()?.plan;
-                let (_, grade, bend) = self.vertical(d)?;
+                let (_, grade, bend) = self.vertical(d, side)?;
                 let tangent = crate::arc_length::plan_derivative(plan, d).ok()?;
                 let curvature = crate::arc_length::plan_second_derivative(plan, d).ok()?;
                 (
@@ -241,7 +252,7 @@ impl ElevatedPositionTable {
                 crate::curve::second_derivative3(&self.curve, d).ok()?,
             ),
             PlanPositions::Chain(table) => {
-                let (_, grade, bend) = self.vertical(d)?;
+                let (_, grade, bend) = self.vertical(d, side)?;
                 let (tangent, _) = table.tangent2_on(d, side)?;
                 let (curvature, _) = table.curvature2_on(d, side)?;
                 (
@@ -296,6 +307,46 @@ impl ElevatedPositionTable {
             }
             None => plan,
         }
+    }
+
+    /// The end of the table, in plan distance.
+    pub(crate) fn end(&self) -> Scalar {
+        self.end
+    }
+
+    /// The largest coordinate the points are placed about, whose rounding a
+    /// closed-form part of them carries.
+    pub(crate) fn origin(&self) -> Scalar {
+        self.base()
+            .and_then(placement)
+            .map_or(Scalar::INFINITY, |(origin, _, _)| origin)
+    }
+
+    /// How far the derivative [`Self::jet3_on`] returns at `d` may lie from the
+    /// exact one, the rounding of a closed-form plan heading included.
+    pub(crate) fn first_error(&self, d: Scalar) -> Scalar {
+        let heading = match (&self.plan, self.base().map(|base| base.plan.as_ref())) {
+            (PlanPositions::Intrinsic(table), _) => table.heading_rounding(),
+            (PlanPositions::Closed, Some(Curve2::Circle(circle))) => {
+                4.0 * Scalar::EPSILON * (1.0 + (d / circle.radius).abs())
+            }
+            _ => 4.0 * Scalar::EPSILON,
+        };
+        inflate(self.jet_errors()[1] + heading)
+    }
+
+    /// The same of its second derivative, from the profile about `d` alone;
+    /// `None` near a seam of an intrinsic profile's curvature law.
+    pub(crate) fn second_error(&self, d: Scalar) -> Option<Scalar> {
+        let plan = match &self.plan {
+            PlanPositions::Chain(table) => table.max_curvature_error(),
+            _ => 0.0,
+        };
+        let bend = match &self.heights {
+            Some(heights) => heights.bend_error(d)?,
+            None => 0.0,
+        };
+        Some(inflate(plan.hypot(bend)))
     }
 
     /// A certified bound on the error of every point the table returns.

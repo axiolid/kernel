@@ -53,7 +53,7 @@ fn reference(
 
 fn holds(table: &HeightTable, d: Scalar, want: Vertical, what: &str) {
     let got = table
-        .read(d)
+        .read(d, SeamSide::Outgoing)
         .unwrap_or_else(|| panic!("{what}: no read at {d}"));
     let errors = table.errors();
     for (k, name) in ["height", "grade", "bend"].into_iter().enumerate() {
@@ -91,7 +91,10 @@ fn a_vertical_clothoid_is_within_its_certified_errors() {
             );
             holds(&table, d, want, "clothoid");
         }
-        assert!(table.read(60.1).is_none() && table.read(-0.1).is_none());
+        assert!(
+            table.read(60.1, SeamSide::Outgoing).is_none()
+                && table.read(-0.1, SeamSide::Outgoing).is_none()
+        );
     }
 }
 
@@ -178,14 +181,85 @@ fn a_piecewise_profile_reads_each_piece_in_its_own_distance() {
     };
     let table = HeightTable::new(&law, 1e-7, 100.0).expect("certified");
     let alone = HeightTable::new(&clothoid, 1e-7, 40.0).expect("certified");
-    assert_eq!(table.read(5.0), Some([10.1, 0.02, 0.0]));
-    assert_eq!(table.read(33.25), alone.read(13.25));
-    assert_eq!(table.read(20.0), alone.read(0.0));
-    assert_eq!(table.read(60.0), Some([11.7, 0.06, 0.0]));
+    assert_eq!(table.read(5.0, SeamSide::Outgoing), Some([10.1, 0.02, 0.0]));
+    assert_eq!(
+        table.read(33.25, SeamSide::Outgoing),
+        alone.read(13.25, SeamSide::Outgoing)
+    );
+    assert_eq!(
+        table.read(20.0, SeamSide::Outgoing),
+        alone.read(0.0, SeamSide::Outgoing)
+    );
+    assert_eq!(
+        table.read(60.0, SeamSide::Outgoing),
+        Some([11.7, 0.06, 0.0])
+    );
     assert_eq!(table.errors(), alone.errors());
     // Up to a seam the piece that starts there is held too.
     let short = HeightTable::new(&law, 1e-7, 60.0).expect("certified");
-    assert_eq!(short.read(60.0), Some([11.7, 0.06, 0.0]));
+    assert_eq!(
+        short.read(60.0, SeamSide::Outgoing),
+        Some([11.7, 0.06, 0.0])
+    );
+}
+
+/// A seam read from either side: the piece that ends there and the one that starts
+/// there, and at the ends the only one (#522).
+#[test]
+fn a_seam_is_read_from_the_side_named() {
+    let clothoid = ElevationLaw::intrinsic(10.4, 0.05, CurvatureLaw::clothoid(0.0, 0.002, 40.0));
+    let law = ElevationLaw::Piecewise {
+        breaks: vec![20.0],
+        laws: vec![ElevationLaw::constant_grade(10.0, 0.02), clothoid],
+    };
+    let table = HeightTable::new(&law, 1e-7, 60.0).expect("certified");
+    let grade = |d, side| table.read(d, side).map(|v| v[1]);
+    assert_eq!(grade(20.0, SeamSide::Incoming), Some(0.02));
+    assert!((grade(20.0, SeamSide::Outgoing).unwrap() - 0.05).abs() < 1e-12);
+    for d in [0.0, 60.0] {
+        assert_eq!(
+            table.read(d, SeamSide::Incoming),
+            table.read(d, SeamSide::Outgoing)
+        );
+    }
+    assert!(table.read(-0.1, SeamSide::Incoming).is_none());
+}
+
+/// Where the curvature law has a seam the table's own bend error is unknown, and the
+/// one about a distance is not, but near the seam (#522): it holds the exact bend.
+#[test]
+fn a_bend_away_from_a_curvature_seam_has_an_error() {
+    let curvature = CurvatureLaw::piecewise(
+        vec![20.0],
+        vec![
+            CurvatureLaw::Constant { curvature: 0.0 },
+            CurvatureLaw::Constant { curvature: 0.01 },
+        ],
+    );
+    let law = ElevationLaw::intrinsic(0.0, 0.0, curvature);
+    let table = HeightTable::new(&law, 1e-3, 60.0).expect("certified");
+    assert!(table.errors()[2].is_infinite());
+    assert!(table.bend_error(20.0).is_none());
+    for d in [5.0, 30.0, 55.0] {
+        let error = table.bend_error(d).expect("known");
+        // A circle of radius 100 from 20 m on: `z'' = 1 / (100 cos^3)`.
+        let sine = (d - 20.0_f64).max(0.0) / 100.0;
+        let bend = if d < 20.0 {
+            0.0
+        } else {
+            0.01 / (1.0 - sine * sine).powf(1.5)
+        };
+        let read = table.read(d, SeamSide::Outgoing).unwrap()[2];
+        assert!((read - bend).abs() <= error, "{d}: {read} {bend} {error}");
+        // The third derivative, `3 z''^2 z' / (1 + z'^2)`, over the table's error.
+        let tangent = sine / (1.0 - sine * sine).sqrt();
+        let third = 3.0 * bend * bend * tangent / (1.0 + tangent * tangent);
+        let off = table.pieces[0].read.as_ref().unwrap().table.max_error();
+        assert!(error >= third * off && error < 1e-5, "{d}: {error}");
+    }
+    let smooth = ElevationLaw::intrinsic(0.0, 0.0, CurvatureLaw::circular(0.01));
+    let table = HeightTable::new(&smooth, 1e-3, 60.0).expect("certified");
+    assert_eq!(table.bend_error(20.0), Some(table.errors()[2]));
 }
 
 #[test]
@@ -218,7 +292,7 @@ fn the_bounds_over_a_span_hold_the_derivatives() {
         let mut most = [0.0_f64; 2];
         for i in 0..=200 {
             let d = lo + (hi - lo) * Scalar::from(i) / 200.0;
-            let [_, grade, bend] = table.read(d).expect("read");
+            let [_, grade, bend] = table.read(d, SeamSide::Outgoing).expect("read");
             most = [most[0].max(grade.abs()), most[1].max(bend.abs())];
         }
         assert!(most[0] <= bounds[0] + 1e-9 && most[1] <= bounds[1] + 1e-9);

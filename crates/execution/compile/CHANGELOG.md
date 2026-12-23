@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- Runs of sections, placements at stations and folds are certified along elevated and
+  banked curves under a vertical clothoid and over a chain plan, which were unbounded by
+  name (#522).
+
 ## [0.3.58] - 2026-12-23
 
 ### Fixed

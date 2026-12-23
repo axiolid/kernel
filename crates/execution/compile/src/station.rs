@@ -166,9 +166,9 @@
 //! on a line ([`ResolvedPlacement::exact`]); on any other basis it is the
 //! exact curve's at a distance read by an estimate, and
 //! [`placement_accuracy`] states how far the placement lies from the exact
-//! one (#405): [`PlacementAccuracy::Certified`] on a circle, a polyline, an
-//! elevated or banked curve over a line or a circle, an intrinsic plan
-//! alone or under a closed-form profile and composites of them, where a
+//! one (#405): [`PlacementAccuracy::Certified`] on a circle, a polyline, a
+//! plan intrinsic curve, an elevated or banked curve over a line, a circle, an
+//! intrinsic curve or a chain, and composites of them, where a
 //! mesh placed in it reports the frame's error as a certified
 //! `StationPlacement` contribution that grows every bound of the instance;
 //! [`PlacementAccuracy::Unbounded`] by name elsewhere, where it reports its

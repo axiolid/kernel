@@ -393,8 +393,8 @@ pub(crate) fn certifies_elevated(curve: &Elevated3) -> bool {
 
 /// [`certifies_elevated`] for a reader that charges its heights nothing but
 /// rounding: the profile has no intrinsic piece, whose evaluated height carries
-/// an error of its own (`crate::bound::ElevatedPositionTable` charges it). A
-/// station's frame is such a reader.
+/// an error of its own (`crate::bound::ElevatedPositionTable` charges it, and the
+/// frames under such a profile are read through that table).
 pub(crate) fn certifies_closed_heights(curve: &Elevated3) -> bool {
     certifies_elevated(curve) && !crate::bound::has_intrinsic_piece(&curve.elevation)
 }

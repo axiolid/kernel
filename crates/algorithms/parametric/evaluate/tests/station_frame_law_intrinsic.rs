@@ -684,20 +684,6 @@ fn what_is_not_certified_stays_unbounded() {
         1.5,
         BankConvention::TangentRotation,
     ));
-    let chain_plan = Curve2::Chain(Chain2::new(
-        frame(),
-        vec![ChainPiece2::Intrinsic {
-            curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
-            length: 60.0,
-        }],
-    ));
-    let banked_chain = Curve3::Banked(Banked3::new(
-        Elevated3::new(chain_plan, ElevationLaw::level(0.0)),
-        CantLaw::new(vec![CantPiece::constant(60.0, 0.15)]),
-        CantLaw::zero(60.0),
-        1.5,
-        BankConvention::TangentRotation,
-    ));
     let chain = Curve2::Chain(Chain2::new(
         frame(),
         vec![ChainPiece2::Intrinsic {
@@ -716,6 +702,20 @@ fn what_is_not_certified_stays_unbounded() {
     ));
     let stretched_plan =
         Curve3::Elevated(Elevated3::new(stretched.clone(), ElevationLaw::level(0.0)));
+    let stretched_chain = Curve3::Elevated(Elevated3::new(
+        Curve2::Chain(Chain2::new(
+            Frame2 {
+                origin: Point2::ZERO,
+                x: Vec2::new(2.0, 0.0),
+                y: Vec2::new(0.0, 2.0),
+            },
+            vec![ChainPiece2::Intrinsic {
+                curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
+                length: 60.0,
+            }],
+        )),
+        ElevationLaw::level(0.0),
+    ));
     let law = CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0);
     let flat = CurvatureLaw::Constant { curvature: 0.0 };
     let level = Frame3 {
@@ -752,7 +752,10 @@ fn what_is_not_certified_stays_unbounded() {
     };
     let barely = Curve3::Intrinsic(Intrinsic3::new(hair, law.clone(), flat.clone(), 60.0));
     let cases: [(&str, StationCurve<'_>); 7] = [
-        ("banked over a chain", StationCurve::Three(&banked_chain)),
+        (
+            "over a stretched chain",
+            StationCurve::Three(&stretched_chain),
+        ),
         ("chain", StationCurve::Two(&chain)),
         ("stretched", StationCurve::Two(&stretched)),
         ("stretched, elevated", StationCurve::Three(&stretched_plan)),

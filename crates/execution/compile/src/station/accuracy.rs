@@ -39,9 +39,9 @@
 //!
 //! By name ([`UNCERTIFIED_STATION_FRAME`]), where `FrameLaw::error_at`
 //! certifies nothing: frames read by quadrature (an ellipse, a B-spline, an
-//! offset), chains, banked curves over intrinsic or chain plans, intrinsic
-//! space curves with torsion or tilted, elevated curves with an intrinsic
-//! profile or another plan, a skewed circle, a steep tangent, a basis
+//! offset), a chain itself, intrinsic
+//! space curves with torsion or tilted, elevated and banked curves over
+//! another or a skewed plan, a skewed circle, a steep tangent, a basis
 //! placed at a station whose own frame is not exact, and a station within
 //! its distance's resolution of a seam it is not read on.
 
@@ -57,10 +57,9 @@ use super::resolve_parts;
 /// Why a placement whose frame has no certified error is unbounded.
 pub(crate) const UNCERTIFIED_STATION_FRAME: &str =
     "a node placed at a station whose frame has no certified error (a frame read by quadrature \
-     on an ellipse, a B-spline or an offset, a chain, a banked curve over a chain \
-     plan, an intrinsic space curve with torsion or tilted, an elevated curve with an intrinsic \
-     profile or another plan, a skewed circle, a steep tangent, a basis placed at a station \
-     whose frame is not exact, or a station within its distance's resolution of a seam it is \
+     on an ellipse, a B-spline or an offset, a chain itself, an intrinsic space curve with \
+     torsion or tilted, an elevated or banked curve over another or a skewed plan, a skewed \
+     circle, a steep tangent, a basis placed at a station whose frame is not exact, or a station within its distance's resolution of a seam it is \
      not read on)";
 
 /// The rounding of turning the base frame by an orientation, per axis, for

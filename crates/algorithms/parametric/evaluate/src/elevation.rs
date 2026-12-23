@@ -213,6 +213,20 @@ fn leaf(law: &ElevationLaw, distance: Scalar) -> GeomResult<(&ElevationLaw, Scal
         .ok_or_else(|| invalid("elevation law has no piece at that distance"))
 }
 
+/// The innermost piece ENDING at `distance`, and the distance in it: where
+/// [`leaf`] reads the one that starts there. `None` for a malformed law.
+pub(crate) fn leaf_before(law: &ElevationLaw, distance: Scalar) -> Option<(&ElevationLaw, Scalar)> {
+    let ElevationLaw::Piecewise { breaks, laws } = law else {
+        return distance.is_finite().then_some((law, distance));
+    };
+    if laws.len() != breaks.len() + 1 {
+        return None;
+    }
+    let index = breaks.partition_point(|b| *b < distance);
+    let start = index.checked_sub(1).map_or(0.0, |before| breaks[before]);
+    leaf_before(&laws[index], distance - start)
+}
+
 /// Height and grade read off an intrinsic profile.
 struct Reading {
     height: Scalar,
@@ -845,15 +859,7 @@ pub(crate) fn elevation_seams(law: &ElevationLaw) -> Vec<Scalar> {
 ///
 /// As [`elevation_grade`].
 pub(crate) fn elevation_grade_before(law: &ElevationLaw, distance: Scalar) -> GeomResult<Scalar> {
-    match law {
-        ElevationLaw::Piecewise { breaks, laws } => {
-            if laws.len() != breaks.len() + 1 {
-                return Err(invalid("elevation law piece list is malformed"));
-            }
-            let index = breaks.partition_point(|b| *b < distance);
-            let start = if index == 0 { 0.0 } else { breaks[index - 1] };
-            elevation_grade_before(&laws[index], distance - start)
-        }
-        other => elevation_grade(other, distance),
-    }
+    let (piece, local) = leaf_before(law, distance)
+        .ok_or_else(|| invalid("elevation law has no piece at that distance"))?;
+    elevation_grade(piece, local)
 }

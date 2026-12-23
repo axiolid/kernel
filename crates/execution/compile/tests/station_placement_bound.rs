@@ -14,8 +14,8 @@
 //! forms, its headings and the profiles' heights and grades in closed
 //! form, and the frames built here as the section frames are defined.
 //! Frames whose error is not certified (an ellipse, a B-spline, an offset,
-//! a chain, a banked curve over a chain, a vertical clothoid, a
-//! basis itself placed inexactly) report their placement unbounded by name.
+//! a chain, a curve over a stretched chain, a basis itself placed
+//! inexactly) report their placement unbounded by name.
 
 use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{Frame2, Point2, Point3, Scalar, Tolerance, Transform3, Vec2, Vec3};
@@ -404,6 +404,32 @@ fn cases() -> Vec<Case> {
         side: SeamSide::Outgoing,
         frame: StationFrame::Section,
         exact: reference_up(Vec3::new(50.0, 20.0, 0.8), Vec3::new(1.0, 0.0, 0.02) / k),
+    });
+
+    // A vertical clothoid from 1 % to a radius of 300 m in 60 m (#522), read at
+    // the plan distance of its arc length 45: the plane curve of the Fresnel
+    // series, turned by its start grade.
+    let (half, arc) = (0.5 / (300.0 * 60.0), 45.0);
+    let start = 0.01_f64.atan();
+    let turned = |v: Vec2| Vec2::from_angle(start).rotate(v);
+    let at = turned(fresnel(half, arc));
+    let (sin, cos) = (start + half * arc * arc).sin_cos();
+    out.push(Case {
+        name: "vertical clothoid",
+        base: Base::Three(Curve3::Elevated(Elevated3::new(
+            Curve2::Line(Line2 {
+                origin: Point2::new(10.0, 20.0),
+                direction: Vec2::X,
+            }),
+            ElevationLaw::intrinsic(7.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0)),
+        ))),
+        distance: at.x,
+        side: SeamSide::Outgoing,
+        frame: StationFrame::Section,
+        exact: reference_up(
+            Vec3::new(10.0 + at.x, 20.0, 7.0 + at.y),
+            Vec3::new(cos, 0.0, sin),
+        ),
     });
 
     // A parabolic profile over the circle: z = 5 + 0.01 d + c d^2.
@@ -835,26 +861,25 @@ fn unbounded_cases() -> Vec<(&'static str, Base, Scalar)> {
             length: 60.0,
         }],
     ));
-    let banked = Curve3::Banked(Banked3::new(
-        Elevated3::new(chain.clone(), ElevationLaw::level(0.0)),
-        CantLaw::new(vec![CantPiece::constant(60.0, 0.15)]),
-        CantLaw::zero(60.0),
-        1.5,
-        BankConvention::TangentRotation,
-    ));
-    let vertical = Curve3::Elevated(Elevated3::new(
-        Curve2::Line(Line2 {
-            origin: Point2::ZERO,
-            direction: Vec2::X,
-        }),
-        ElevationLaw::intrinsic(0.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0)),
+    let stretched = Curve3::Elevated(Elevated3::new(
+        Curve2::Chain(Chain2::new(
+            Frame2 {
+                x: 2.0 * frame().x,
+                y: 2.0 * frame().y,
+                ..frame()
+            },
+            vec![ChainPiece2::Intrinsic {
+                curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
+                length: 60.0,
+            }],
+        )),
+        ElevationLaw::level(0.0),
     ));
     vec![
         ("ellipse", Base::Two(ellipse), 10.0),
         ("b-spline", Base::Three(spline), 10.0),
-        ("banked over a chain", Base::Three(banked), 10.0),
+        ("over a stretched chain", Base::Three(stretched), 10.0),
         ("chain", Base::Two(chain), 10.0),
-        ("vertical clothoid", Base::Three(vertical), 20.0),
     ]
 }
 

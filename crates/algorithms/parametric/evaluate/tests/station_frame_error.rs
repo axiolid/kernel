@@ -852,26 +852,10 @@ fn what_is_not_certified_is_not_charged() {
             length: 60.0,
         }],
     ));
-    let banked = Curve3::Banked(Banked3::new(
-        Elevated3::new(chain.clone(), ElevationLaw::level(0.0)),
-        CantLaw::new(vec![CantPiece::constant(60.0, 0.15)]),
-        CantLaw::zero(60.0),
-        1.5,
-        BankConvention::TangentRotation,
-    ));
-    let vertical = Curve3::Elevated(Elevated3::new(
-        Curve2::Line(Line2 {
-            origin: Point2::ZERO,
-            direction: Vec2::X,
-        }),
-        ElevationLaw::intrinsic(0.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0)),
-    ));
-    let cases: [(&str, StationCurve<'_>); 5] = [
+    let cases: [(&str, StationCurve<'_>); 3] = [
         ("ellipse", StationCurve::Two(&ellipse)),
         ("b-spline", StationCurve::Three(&spline)),
-        ("banked over a chain", StationCurve::Three(&banked)),
         ("chain", StationCurve::Two(&chain)),
-        ("an intrinsic profile", StationCurve::Three(&vertical)),
     ];
     for (name, curve) in cases {
         let law = FrameLaw::atomic(curve, None, TOLERANCE).unwrap();

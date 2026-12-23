@@ -57,10 +57,39 @@ enum Base<'c> {
     Banked(&'c Banked3, &'c Intrinsic2),
 }
 
-fn orthonormal(frame: &Frame2) -> bool {
+/// Whether a plan frame's axes are orthonormal to rounding.
+pub(super) fn orthonormal(frame: &Frame2) -> bool {
     (frame.x.length() - 1.0).abs() <= NEAR
         && (frame.y.length() - 1.0).abs() <= NEAR
         && frame.x.dot(frame.y).abs() <= NEAR
+}
+
+/// The errors of the lateral and the up axis of a leaning frame whose tangent
+/// is `r_t` off `tangent`: the horizontal normal turns by `r_t` over the
+/// horizontal part the tangent keeps, and the square up by both. On a banked
+/// curve each rolled axis mixes the two and turns with the roll, `banked` its
+/// value and its own error: the cant's rounding, through `asin`. `None` where
+/// the tangent may be vertical or the roll a quarter turn.
+pub(super) fn leaning_axes(
+    tangent: Vec3,
+    r_t: Scalar,
+    banked: Option<(Scalar, Scalar)>,
+) -> Option<(Scalar, Scalar)> {
+    let flat = tangent.x.hypot(tangent.y) - r_t;
+    if flat.is_nan() || flat <= 0.0 {
+        return None;
+    }
+    let r_n = 2.0 * r_t / flat;
+    let r_u = r_n + r_t;
+    let Some((roll, error)) = banked else {
+        return Some((r_n, r_u));
+    };
+    let cosine = roll.cos();
+    if cosine.is_nan() || cosine <= 0.0 {
+        return None;
+    }
+    let r_roll = 16.0 * Scalar::EPSILON / cosine + error + r_n + r_u;
+    Some((r_roll, r_roll))
 }
 
 impl<'c> Base<'c> {
@@ -338,26 +367,12 @@ impl<'c> IntrinsicReader<'c> {
         let point_error = (frame.point - exact.point).length() + table + POINT_ROUNDING * scale;
         let r_t = self.table.heading_rounding() * (1.0 + 4.0 * NEAR) + AXIS_ROUNDING;
         let (r_l, r_u) = if self.is_plan_measured() {
-            let flat = exact.tangent.x.hypot(exact.tangent.y) - r_t;
-            if flat.is_nan() || flat <= 0.0 {
+            // The roll comes from the cant law at the same distance.
+            let banked = self.banked().map(|_| (roll, 0.0));
+            let Some(axes) = leaning_axes(exact.tangent, r_t, banked) else {
                 return Ok(None);
-            }
-            let r_n = 2.0 * r_t / flat;
-            let r_u = r_n + r_t;
-            if self.banked().is_some() {
-                // The horizontal normal and the square up carry the heading's
-                // error; the roll, from the cant law at the same distance,
-                // only its rounding, through `asin`. Each rolled axis mixes
-                // the two.
-                let cosine = roll.cos();
-                if cosine.is_nan() || cosine <= 0.0 {
-                    return Ok(None);
-                }
-                let r_roll = 16.0 * Scalar::EPSILON / cosine + r_n + r_u;
-                (r_roll, r_roll)
-            } else {
-                (r_n, r_u)
-            }
+            };
+            axes
         } else {
             (r_t, 0.0)
         };
