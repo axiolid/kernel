@@ -19,6 +19,8 @@
 //! | large sparse symmetric positive definite system | [`conjugate_gradient`] on a [`SparseMatrix`] |
 //! | linear least squares, rank | [`Qr`], [`least_squares`] |
 //! | least squares with equality constraints | [`constrained_least_squares`] |
+//! | least squares of any rank, nearest matrix of a rank | [`Svd`] |
+//! | eigenvalues of a symmetric matrix | [`SymmetricEigen`] |
 //! | nonlinear least squares, nonlinear equations | [`levenberg_marquardt`] |
 //! | minimum of `f` on an interval | [`minimize_scalar`] |
 //!
@@ -41,6 +43,7 @@
 //! `f64` slices, a small row-major [`Matrix`] and a compressed-row
 //! [`SparseMatrix`].
 
+pub mod eigen;
 pub mod error;
 pub mod linalg;
 pub mod optimize;
@@ -49,6 +52,7 @@ pub mod quad;
 pub mod root;
 pub mod sparse;
 
+pub use eigen::{Svd, SymmetricEigen};
 pub use error::{NumericError, NumericResult, Status};
 pub use linalg::{
     constrained_least_squares, least_squares, Cholesky, ConstrainedSolution, LeastSquaresSolution,

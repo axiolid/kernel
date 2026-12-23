@@ -25,6 +25,23 @@ use crate::error::{all_finite, NumericError, NumericResult};
 
 const U: f64 = f64::EPSILON / 2.0;
 
+/// The order of a finite matrix symmetric to `n eps max|a_ij|`, or its refusal.
+pub(crate) fn symmetric_order(a: &Matrix) -> NumericResult<usize> {
+    a.require_square("symmetric matrix")?;
+    a.require_finite("symmetric matrix")?;
+    let n = a.rows;
+    let max_abs = a.data.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    let symmetry_tolerance = n as f64 * f64::EPSILON * max_abs;
+    for i in 0..n {
+        for j in 0..i {
+            if (a[(i, j)] - a[(j, i)]).abs() > symmetry_tolerance {
+                return Err(NumericError::NotSymmetric { row: i, column: j });
+            }
+        }
+    }
+    Ok(n)
+}
+
 /// A dense row-major matrix of `f64`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Matrix {
@@ -441,18 +458,7 @@ impl Cholesky {
     /// ([`NumericError::NotPositiveDefinite`]), and one singular to working
     /// precision.
     pub fn new(a: &Matrix) -> NumericResult<Self> {
-        a.require_square("symmetric matrix")?;
-        a.require_finite("symmetric matrix")?;
-        let n = a.rows;
-        let max_abs = a.data.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-        let symmetry_tolerance = n as f64 * f64::EPSILON * max_abs;
-        for i in 0..n {
-            for j in 0..i {
-                if (a[(i, j)] - a[(j, i)]).abs() > symmetry_tolerance {
-                    return Err(NumericError::NotSymmetric { row: i, column: j });
-                }
-            }
-        }
+        let n = symmetric_order(a)?;
         let mut l = Matrix::zeros(n, n);
         for j in 0..n {
             let mut d = a[(j, j)];
