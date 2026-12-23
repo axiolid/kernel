@@ -25,7 +25,7 @@ impl Rng {
 }
 
 /// [`glued_grid`] unrolled.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Grid {
     n: i64,
     m: i64,
@@ -435,4 +435,196 @@ fn a_path_that_is_none_is_refused_by_name() {
         PathHomotopy::new(&mesh),
         Err(TopologyError::NonManifold { .. })
     ));
+}
+
+/// What a closed path does to the cover of a grid: how it moves the vertex the grid's own
+/// corner lies under, and whether it turns the cover over.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Move {
+    x: i64,
+    y: i64,
+    turns: bool,
+}
+
+impl Grid {
+    /// The move that carries the start of a lift to its end.
+    fn moving(self, path: &[Lift]) -> Move {
+        let ((x0, y0), (x1, y1)) = (path[0], path[path.len() - 1]);
+        let turns = self.turned((x1 - x0) / self.n);
+        // `(x, y)` goes to `(x + dx, dy + y)`, or `(x + dx, dy - y)`.
+        Move {
+            x: x1 - x0,
+            y: if turns { y1 + y0 } else { y1 - y0 },
+            turns,
+        }
+    }
+
+    fn after(self, g: Move, h: Move) -> Move {
+        let y = if g.turns { g.y - h.y } else { g.y + h.y };
+        Move {
+            x: g.x + h.x,
+            y,
+            turns: g.turns != h.turns,
+        }
+    }
+
+    /// Whether some move of the group carries one to the other: `g a = b g`.
+    fn conjugate(self, a: Move, b: Move) -> bool {
+        let turned = |k: i64| self.turned(k);
+        (-4..=4).any(|k| {
+            (-24..=24).any(|l: i64| {
+                if !self.close && l != 0 {
+                    return false;
+                }
+                // The group's moves: the grid's corner to every vertex over it. A copy turned
+                // over is glued on by `y -> m - y`.
+                let up = if turned(k) { self.m } else { 0 };
+                let g = Move {
+                    x: k * self.n,
+                    y: up + l * self.m,
+                    turns: turned(k),
+                };
+                self.after(g, a) == self.after(b, g)
+            })
+        })
+    }
+}
+
+/// Every pair of closed paths on the four grids against the moves of their covers, conjugated by
+/// each other in turn: a torus, a Klein bottle, an annulus and a Moebius band.
+#[test]
+fn closed_paths_are_freely_homotopic_where_their_moves_are_conjugate() {
+    let mut rng = Rng(0x0530_5EED);
+    for grid in GRIDS {
+        let paths = PathHomotopy::new(&grid.mesh()).unwrap();
+        let closed = |rng: &mut Rng| {
+            let start = (rng.below(6) as i64, rng.below(3) as i64);
+            let lifts: Vec<Lift> = (-2 * grid.n..=3 * grid.n)
+                .flat_map(|x| (-2 * grid.m..=3 * grid.m).map(move |y| (x, y)))
+                .filter(|&(_, y)| grid.close || (0..=grid.m).contains(&y))
+                .filter(|&at| grid.under(at) == grid.under(start))
+                .collect();
+            let end = lifts[rng.below(lifts.len())];
+            let steps = rng.below(20);
+            grid.walk(rng, start, steps, Some(end))
+        };
+        let (mut same, mut turning) = (0, 0);
+        for _ in 0..1500 {
+            let (first, second) = (closed(&mut rng), closed(&mut rng));
+            let (a, b) = (grid.moving(&first), grid.moving(&second));
+            let want = grid.conjugate(a, b);
+            let answer = paths.freely_homotopic(&grid.below(&first), &grid.below(&second));
+            assert_eq!(answer, Ok(want), "{grid:?} {a:?} {b:?}");
+            same += usize::from(want);
+            turning += usize::from(want && a.turns);
+        }
+        assert!(same > 40, "{grid:?}: {same}");
+        assert!(!grid.twist || turning > 20, "{grid:?}: {turning}");
+    }
+}
+
+/// On the double torus: a loop is itself wherever it starts and however it is deformed or dragged
+/// round another, its own reverse never, and the basis's loops are four classes.
+#[test]
+fn a_loop_on_a_double_torus_is_freely_homotopic_to_what_it_becomes() {
+    let whole = slab_with_holes(5, &[1, 3]);
+    // And with a triangle less, and with two far apart less.
+    let mut punctured = whole.clone();
+    punctured.indices.truncate(whole.indices.len() - 3);
+    let mut twice = punctured.clone();
+    twice.indices.drain(0..3);
+    let mut rng = Rng(0x0530_CAFE);
+    for mesh in [whole, punctured, twice] {
+        let paths = PathHomotopy::new(&mesh).unwrap();
+        let mut basis = topology(&mesh).unwrap().components[0]
+            .homology_basis
+            .clone()
+            .unwrap();
+        for l in &mut basis {
+            l.push(l[0]);
+        }
+        for (i, a) in basis.iter().enumerate() {
+            let back: Vec<u32> = a.iter().rev().copied().collect();
+            assert_eq!(paths.freely_homotopic(a, &back), Ok(false));
+            for (j, b) in basis.iter().enumerate() {
+                assert_eq!(
+                    paths.freely_homotopic(a, b),
+                    Ok(i == j),
+                    "{i} {j} of {} faces",
+                    mesh.indices.len() / 3
+                );
+            }
+            for _ in 0..8 {
+                // Another start, then a tail to there and back, all of it deformed.
+                let mut path = a[..a.len() - 1].to_vec();
+                let by = rng.below(path.len());
+                path.rotate_left(by);
+                path.push(path[0]);
+                for _ in 0..40 {
+                    deform(&mesh, &mut path, &mut rng);
+                }
+                let mut tail = vec![path[0]];
+                for _ in 0..12 {
+                    let v = tail[tail.len() - 1];
+                    let beside: Vec<u32> = mesh
+                        .triangles()
+                        .filter(|t| t.contains(&v))
+                        .flatten()
+                        .filter(|&w| w != v)
+                        .collect();
+                    tail.push(beside[rng.below(beside.len())]);
+                }
+                let mut dragged: Vec<u32> = tail.iter().rev().copied().collect();
+                dragged.extend(&path[1..]);
+                dragged.extend(&tail[1..]);
+                assert_eq!(
+                    paths.freely_homotopic(a, &dragged),
+                    Ok(true),
+                    "{i} of {} faces: {dragged:?}",
+                    mesh.indices.len() / 3
+                );
+                assert_eq!(paths.freely_homotopic(&back, &dragged), Ok(false));
+                let round: Vec<u32> = path.iter().chain(&path[1..]).copied().collect();
+                assert_eq!(paths.freely_homotopic(a, &round), Ok(false));
+            }
+        }
+    }
+}
+
+/// Loops on two components are apart, a point is a loop, and the errors are those of a closed
+/// path.
+#[test]
+fn free_homotopy_keeps_to_one_component_and_names_its_errors() {
+    let mut mesh = GRIDS[0].mesh();
+    let n = mesh.positions.len() as u32;
+    mesh.positions.extend([Point3::ZERO; 3]);
+    mesh.indices.extend([n, n + 1, n + 2]);
+    let paths = PathHomotopy::new(&mesh).unwrap();
+    assert_eq!(paths.freely_homotopic(&[0], &[7]), Ok(true));
+    assert_eq!(paths.freely_homotopic(&[0], &[0, 1, 0]), Ok(true));
+    assert_eq!(paths.freely_homotopic(&[0], &[n]), Ok(false));
+    let rim = [n, n + 1, n + 2, n];
+    assert_eq!(paths.freely_homotopic(&rim, &[n + 1]), Ok(true));
+    assert_eq!(paths.freely_homotopic(&rim, &[0]), Ok(false));
+    assert_eq!(paths.freely_homotopic(&[], &[0]), Err(PathError::Empty));
+    assert_eq!(
+        paths.freely_homotopic(&[0], &[0, 1]),
+        Err(PathError::NotClosed { start: 0, end: 1 })
+    );
+    let sphere = slab_with_holes(3, &[]);
+    let paths = PathHomotopy::new(&sphere).unwrap();
+    assert_eq!(paths.freely_homotopic(&waist(&sphere, 1), &[0]), Ok(true));
+    let mesh = projective_plane();
+    let paths = PathHomotopy::new(&mesh).unwrap();
+    let mut once = topology(&mesh).unwrap().components[0]
+        .homology_basis
+        .clone()
+        .unwrap()
+        .remove(0);
+    once.push(once[0]);
+    let back: Vec<u32> = once.iter().rev().copied().collect();
+    assert_eq!(paths.freely_homotopic(&once, &back), Ok(true));
+    assert_eq!(paths.freely_homotopic(&once, &[once[0]]), Ok(false));
+    let twice: Vec<u32> = once.iter().chain(&once[1..]).copied().collect();
+    assert_eq!(paths.freely_homotopic(&twice, &[once[0]]), Ok(true));
 }
