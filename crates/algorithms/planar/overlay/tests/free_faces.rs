@@ -8,7 +8,7 @@ use axiolid_contracts::{CancellationToken, ExecutionOptions};
 use axiolid_core::{Point2, Tolerance};
 use axiolid_overlay::{
     free_faces, free_faces_within, BarrierDefect, FaceLocation, FreeFace, FreeFaces,
-    FreeFacesError, FreeRing, FreeSpaceInput, OverlayError, PieceSource, Polygon, Ring,
+    FreeFacesError, FreeRing, FreeSpaceInput, OverlayError, PieceSource, Polygon, Region, Ring,
 };
 
 fn t() -> Tolerance {
@@ -697,7 +697,7 @@ fn two_rooms_touching_at_a_corner_are_two_faces_sharing_a_bit_identical_point() 
 }
 
 #[test]
-fn an_island_touching_a_wall_at_a_vertex_is_one_ring_that_visits_it_twice() {
+fn an_island_touching_a_wall_at_a_vertex_is_a_hole_that_touches_it() {
     let island = polygon(&[(2.0, 0.0), (3.0, 1.0), (2.0, 2.0), (1.0, 1.0)]);
     let faces = faces_of(
         vec![
@@ -709,14 +709,12 @@ fn an_island_touching_a_wall_at_a_vertex_is_one_ring_that_visits_it_twice() {
     );
     assert_eq!(faces.faces().len(), 1);
     let room = &faces.faces()[0];
-    assert!(room.holes.is_empty());
-    let visits = room
-        .outer
-        .points
-        .iter()
-        .filter(|&&p| p == point(2.0, 0.0))
-        .count();
-    assert_eq!(visits, 2);
+    // The outer ring keeps the vertex they share, so the two meet there bit for bit.
+    let corners = [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+    assert_eq!(room.outer.points, corners.map(|(x, y)| point(x, y)));
+    assert_eq!(room.holes.len(), 1);
+    let island = [(1.0, 1.0), (2.0, 2.0), (3.0, 1.0), (2.0, 0.0)];
+    assert_eq!(room.holes[0].points, island.map(|(x, y)| point(x, y)));
 }
 
 #[test]
@@ -809,10 +807,9 @@ fn a_point_on_the_wall_edge_of_a_closed_gap_is_in_the_gap() {
 }
 
 #[test]
-fn a_ring_that_visits_its_smallest_point_twice_starts_with_the_lowest_rotation() {
-    // The island shares the room's corner (0, 0), the smallest point of the
-    // ring, which the ring visits once for each of the two wedges of free
-    // space there.
+fn an_island_in_the_smallest_corner_of_a_room_is_a_hole_that_starts_there() {
+    // The island shares the room's corner (0, 0), the smallest point of both
+    // rings.
     let island = polygon(&[(0.0, 0.0), (1.0, 0.5), (0.5, 1.0)]);
     let faces = faces_of(
         vec![
@@ -823,20 +820,24 @@ fn a_ring_that_visits_its_smallest_point_twice_starts_with_the_lowest_rotation()
         GAP,
     );
     assert_eq!(faces.faces().len(), 1);
-    let points = &faces.faces()[0].outer.points;
-    let starts: Vec<usize> = (0..points.len())
-        .filter(|&i| points[i] == point(0.0, 0.0))
-        .collect();
-    assert_eq!(starts.len(), 2);
-    assert_eq!(starts[0], 0);
-    let rotated = |from: usize| -> Vec<(f64, f64)> {
-        (0..points.len())
-            .map(|i| points[(from + i) % points.len()])
-            .map(|p| (p.x, p.y))
-            .collect()
+    let room = &faces.faces()[0];
+    let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
+    assert_eq!(room.outer.points, corners.map(|(x, y)| point(x, y)));
+    let hole = [(0.0, 0.0), (0.5, 1.0), (1.0, 0.5)];
+    assert_eq!(room.holes.len(), 1);
+    assert_eq!(room.holes[0].points, hole.map(|(x, y)| point(x, y)));
+    // The region is one the overlay takes as it is (ADR 0104).
+    let ring = |points: &[Point2]| Ring {
+        points: points.to_vec(),
     };
-    let (own, other) = (rotated(0), rotated(starts[1]));
-    assert!(own.partial_cmp(&other) == Some(std::cmp::Ordering::Less));
+    let region = Region::new(
+        vec![Polygon {
+            outer: ring(&room.outer.points),
+            holes: vec![ring(&room.holes[0].points)],
+        }],
+        t(),
+    );
+    assert!(region.is_ok(), "{region:?}");
 }
 
 /// Two walls whose facing edges are `separation` apart, near the origin.

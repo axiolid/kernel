@@ -454,8 +454,13 @@ fn check_ring(detail: &mut Option<String>, what: &str, ring: &[Point2], outer: b
     if ring.iter().any(|p| point_order(p, &ring[0]).is_lt()) {
         fail(format!("{what} does not start at its smallest point"));
     }
-    if ring.first() == ring.last() {
-        fail(format!("{what} repeats its first point"));
+    let mut sorted: Vec<&Point2> = ring.iter().collect();
+    sorted.sort_by(|a, b| point_order(a, b));
+    if sorted
+        .windows(2)
+        .any(|pair| point_order(pair[0], pair[1]).is_eq())
+    {
+        fail(format!("{what} visits a point twice"));
     }
     let area = area_sign(ring);
     if outer && area != Ordering::Greater {

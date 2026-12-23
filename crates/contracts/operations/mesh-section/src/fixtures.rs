@@ -828,12 +828,9 @@ pub(crate) fn cases() -> Vec<Case> {
         },
         // The slab top at z = 1 is the five triangles above, all facing +z:
         // one component. Its boundary is the square A B C D and the footprint
-        // A E F, which meet at A, so the boundary is one weakly simple ring
-        // visiting A twice: A B C D A E F. A is the smallest point in every
-        // ascending order, so the outer/hole decision falls to a descending
-        // order. The two rotations starting at A are [A B C D A E F] and
-        // [A E F A B C D]; (1,2) sorts before (3,0), so the second is
-        // canonical. No chains: the post walls border the top.
+        // A E F, which meet at A: an outer ring and a hole that touch there
+        // (#478). A is the smallest point of both. No chains: the post walls
+        // border the top.
         Case {
             name: "slab with a post touching its corner",
             role: SectionRole::Solid,
@@ -848,16 +845,8 @@ pub(crate) fn cases() -> Vec<Case> {
                 vec![],
                 vec![region(
                     Below,
-                    ring(&[
-                        (0.0, 0.0),
-                        (1.0, 2.0),
-                        (2.0, 1.0),
-                        (0.0, 0.0),
-                        (3.0, 0.0),
-                        (3.0, 3.0),
-                        (0.0, 3.0),
-                    ]),
-                    vec![],
+                    square(0.0, 0.0, 3.0, 3.0),
+                    vec![ring(&[(0.0, 0.0), (1.0, 2.0), (2.0, 1.0)])],
                 )],
                 5,
                 0,

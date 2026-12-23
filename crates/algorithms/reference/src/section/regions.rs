@@ -14,8 +14,9 @@
 //!    frame's sense by exact signs. The half-edge that follows an incoming
 //!    one is the first boundary of its class met turning clockwise from the
 //!    way it came, so a vertex where a region pinches is resolved per fan.
-//! 3. Cycles: following half-edges closes rings. Each is an outer ring or a
-//!    hole by the exact turn at its extreme vertex.
+//! 3. Cycles: following half-edges closes walks, and a walk is split where it
+//!    comes back to a vertex, as `cut_regions` splits its own (#478). Each
+//!    ring is an outer ring or a hole by the exact turn at its extreme vertex.
 //! 4. Collinear vertices that only two boundary pieces meet at are dropped;
 //!    the others, and the vertices of cut segments, stay.
 //! 5. Each hole belongs to the innermost outer ring of its class that holds
@@ -153,8 +154,6 @@ pub(super) struct Regions {
     /// The rings of the `Both` regions on their exact points, aligned with
     /// the returned points.
     pub(super) both_rings: Vec<TracedRing>,
-    /// Whether a ring of a `Both` region visits a vertex twice.
-    pub(super) both_pinched: bool,
     /// Candidate pairs examined: the arrangement's and the hole containment's.
     pub(super) pairs: usize,
 }
@@ -259,7 +258,6 @@ pub(super) fn build_regions(
     let mut ring_vertices = BTreeSet::new();
     let mut regions = Vec::new();
     let mut both_rings = Vec::new();
-    let mut both_pinched = false;
     let mut vertices = 0usize;
     for (class, class_half_edges) in &half_edges {
         let Some(side) = class.side() else {
@@ -298,20 +296,8 @@ pub(super) fn build_regions(
                 });
             }
             if side == InPlaneSide::Both {
-                for ring in std::iter::once(&outer).chain(&holes) {
-                    let distinct: BTreeSet<usize> = ring.nodes.iter().copied().collect();
-                    both_pinched |= distinct.len() != ring.nodes.len();
-                }
-                both_rings.push(TracedRing {
-                    nodes: outer.nodes.clone(),
-                    points: outer.points.clone(),
-                });
-                for ring in &holes {
-                    both_rings.push(TracedRing {
-                        nodes: ring.nodes.clone(),
-                        points: ring.points.clone(),
-                    });
-                }
+                both_rings.push(outer.clone());
+                both_rings.extend(holes.iter().cloned());
             }
             regions.push(InPlaneRegion::new(
                 side,
@@ -329,7 +315,6 @@ pub(super) fn build_regions(
         regions,
         ring_vertices,
         both_rings,
-        both_pinched,
         pairs: budget.used,
     })
 }

@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- In-plane regions are simple rings that may touch, as cut regions are: no ring visits a vertex
+  twice, and a hole that touches its outer ring is a hole. The conformance suite checks it. Such
+  output was allowed before, so a consumer needs no change (#478).
+
 ## [0.3.10] - 2026-12-23
 
 ### Changed

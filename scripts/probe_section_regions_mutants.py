@@ -163,9 +163,26 @@ MUTANTS = [
         TESTS,
     ),
     (
-        'pinched extreme vertex has no fallback order', T,
-        'for (major, major_up, minor_up) in EXTREME_ORDERS {',
-        'for (major, major_up, minor_up) in EXTREME_ORDERS.into_iter().take(1) {', TESTS,
+        'a walk that comes back to a vertex not split there (#478)', T,
+        '        if let Some(&at) = position.get(&edge.0) {',
+        '        if let Some(&at) = position.get(&edge.0).filter(|_| false) {', TESTS,
+    ),
+    (
+        'a vertex of a split ring still known to the rest of the walk', T,
+        '                position.remove(from);\n', '                let _ = from;\n', TESTS,
+    ),
+    (
+        'a ring that touches another at every corner counted inside it', T,
+        '            Location::Outside => return Ok(false),\n            Location::Boundary => {}\n        }\n    }\n    Err(undecided_nesting())',
+        '            Location::Outside => return Ok(true),\n            Location::Boundary => {}\n        }\n    }\n    Err(undecided_nesting())', TESTS,
+    ),
+    (
+        'the rings left in the order the walks were closed', T,
+        '    simple.sort_unstable_by_key(|ring| ring[0]);\n', '    simple.reverse();\n', TESTS,
+    ),
+    (
+        'a ring not started at its smallest half-edge', T,
+        '        ring.rotate_left(first);\n', '        let _ = first;\n', TESTS,
     ),
 ]
 

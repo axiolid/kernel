@@ -286,5 +286,6 @@ a pinch by name.
   the cut contract and the outer/hole and contact logic of `ring_nesting`.
 
 The split is how overlay writes regions (ADR 0104: rings touch at points).
-One convention for in-plane and visible-face regions is #478; chains split at
+In-plane and visible-face regions follow it since #478 (ADR 0093), so a `Both` ring that
+pinches is no longer refused; chains split at
 a pinch since #479 (ADR 0091), so the refusal of a chain that the rings would part is gone.

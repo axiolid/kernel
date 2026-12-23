@@ -1226,9 +1226,9 @@ fn slab_with_corner_pocket() -> (Vec<Point3>, Vec<u32>) {
 }
 
 #[test]
-fn a_both_ring_that_touches_itself_is_refused_for_the_cut_only() {
-    // A lid [0,3]^2 x [1,2] over the slab: Both is the slab top, whose ring
-    // visits the corner (0,0) twice; Above is the pocket's opening.
+fn a_both_region_touched_by_its_hole_is_a_cut_region_too() {
+    // A lid [0,3]^2 x [1,2] over the slab: Both is the slab top, whose hole
+    // touches the corner (0,0) of its outer ring; Above is the pocket's opening.
     let mesh = combine(&[
         slab_with_corner_pocket(),
         cuboid((0.0, 3.0), (0.0, 3.0), (1.0, 2.0)),
@@ -1242,17 +1242,21 @@ fn a_both_ring_that_touches_itself_is_refused_for_the_cut_only() {
         .filter(|region| region.side == InPlaneSide::Both)
         .collect();
     assert_eq!(both.len(), 1);
-    assert_eq!(both[0].outer.len(), 7);
-    let corner = Point2::new(0.0, 0.0);
-    assert_eq!(both[0].outer.iter().filter(|&&p| p == corner).count(), 2);
-    let refused = registry().section_request(&mesh, &cut_request(horizontal(1.0)), &options());
-    assert!(matches!(
-        refused,
-        Err(GeomError::UnsupportedInput {
-            input: axiolid_mesh_section_contract::REFUSED_PINCHED_CUT_REGION,
-            ..
-        })
-    ));
+    let points =
+        |of: &[(f64, f64)]| -> Vec<Point2> { of.iter().map(|&p| Point2::from(p)).collect() };
+    let outer = points(&[(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)]);
+    assert_eq!(both[0].outer, outer);
+    assert_eq!(both[0].holes.len(), 1);
+    assert_eq!(both[0].holes[0].len(), 3);
+    assert_eq!(both[0].holes[0][0], Point2::ZERO);
+    let cut = registry()
+        .section_request(&mesh, &cut_request(horizontal(1.0)), &options())
+        .expect("the cut")
+        .cut_regions
+        .expect("cut regions");
+    assert!(cut
+        .iter()
+        .any(|region| region.outer == both[0].outer && region.holes == both[0].holes));
 }
 
 #[test]

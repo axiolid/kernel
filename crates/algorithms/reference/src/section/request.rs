@@ -12,9 +12,8 @@
 //! - an in-plane triangle: a region boundary, never a cut.
 //!
 //! In-plane faces are merged on an exact arrangement (`arrangement`,
-//! `regions`, ADR 0093). A cut request also refuses a `Both` region that
-//! touches itself, and a region edge that bounds the cut while in-plane faces
-//! cover the plane on the cut's side of it.
+//! `regions`, ADR 0093). A cut request also refuses a region edge that bounds
+//! the cut while in-plane faces cover the plane on the cut's side of it.
 //!
 //! A `SectionRole::Sheet` may be open. A mesh edge lying in the plane with one
 //! incident triangle is then either a region boundary (the triangle is in the
@@ -28,7 +27,6 @@ use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation, Sign
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_section_contract::{
     PlaneSection, PlaneSectionEvidence, SectionRequest, SectionRole, REFUSED_CROSSING_CUT_RINGS,
-    REFUSED_PINCHED_CUT_REGION,
 };
 
 use super::arrangement::{Class, InPlaneArrangement};
@@ -293,7 +291,6 @@ pub(super) fn plane_section(
         regions,
         ring_vertices,
         both_rings,
-        both_pinched,
         pairs: in_plane_pairs,
     } = build_regions(
         mesh,
@@ -340,11 +337,6 @@ pub(super) fn plane_section(
     let (cut_regions, cut_pairs) = match request.cut_regions {
         None => (None, 0),
         Some(cut_limits) => {
-            // The rings of a `Both` region are cut rings, so they cannot
-            // touch themselves.
-            if both_pinched {
-                return Err(refused(REFUSED_PINCHED_CUT_REGION));
-            }
             // A region edge bounds the cut only if nothing covers the plane
             // on the cut's side of it: in-plane faces there mean the shells
             // overlap in volume.

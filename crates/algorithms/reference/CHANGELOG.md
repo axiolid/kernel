@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `ScalarSection` splits an in-plane region where its boundary meets itself at a vertex, and
+  takes a `Both` region that does as the cut region it is, which it refused (#478, ADR 0093).
+
 ## [0.3.22] - 2026-12-23
 
 ### Changed

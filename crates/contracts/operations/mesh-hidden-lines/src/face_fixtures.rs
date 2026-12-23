@@ -307,6 +307,51 @@ fn two_boxes_elevation() -> FaceCase {
     )
 }
 
+/// A sheet over `[0,4]^2` under a triangle that starts at its corner and one
+/// that starts where the first ends: two holes, one touching the outer ring at
+/// `(0,0)`, both touching each other at `(2,1)`. No ring visits either point
+/// twice (#478).
+fn occluders_touching_a_boundary() -> FaceCase {
+    let triangle = |corners: [[f64; 2]; 3]| {
+        TriMesh::new(
+            corners.map(|[x, y]| Point3::new(x, y, 1.0)).to_vec(),
+            vec![0, 1, 2],
+        )
+    };
+    let flat = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+    let first = [[0.0, 0.0], [2.0, 1.0], [1.0, 2.0]];
+    let second = [[2.0, 1.0], [3.0, 1.0], [3.0, 2.0]];
+    case(
+        "occluders_touching_a_boundary",
+        vec![
+            sheet(1, triangle(first)),
+            sheet(2, triangle(second)),
+            sheet(
+                3,
+                TriMesh::new(
+                    flat.map(|[x, y]| Point3::new(x, y, 0.0)).to_vec(),
+                    vec![0, 1, 2, 0, 2, 3],
+                ),
+            ),
+        ],
+        plan(),
+        vec![
+            group(1, 0, &first, &[0]),
+            group(2, 0, &second, &[0]),
+            region(
+                3,
+                FaceSource::Group(FaceGroup(0)),
+                &flat,
+                &[
+                    &[[0.0, 0.0], [1.0, 2.0], [2.0, 1.0]],
+                    &[[2.0, 1.0], [3.0, 2.0], [3.0, 1.0]],
+                ],
+                &[0, 1],
+            ),
+        ],
+    )
+}
+
 /// A column C `[0,2]^2 x [0,3]` (all group 7) on a slab S `[-1,3]^2 x
 /// [-1,0]` (all group 9), with the near plane at 1.5. The column is cut: its
 /// cap covers `[0,2]^2` and hides the column's own bottom face and the slab
@@ -667,6 +712,7 @@ pub(crate) fn cases() -> Vec<FaceCase> {
         two_boxes_overlapping(),
         box_over_slab("box_over_slab_hole"),
         two_boxes_elevation(),
+        occluders_touching_a_boundary(),
         cut_column_on_slab(),
         cut_sheet_has_no_cap(),
         interpenetrating_sheets(),

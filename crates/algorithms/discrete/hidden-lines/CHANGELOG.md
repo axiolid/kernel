@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- A visible region is split where its boundary meets itself at a vertex: an occluder that touches
+  its outline leaves a hole that touches the outer ring, and no ring visits a vertex twice (#478).
+
 ## [0.1.7] - 2026-12-22
 
 ### Changed

@@ -157,3 +157,9 @@ Details that define the contract:
   `tests/free_faces.rs`, `tests/faces.rs` and `tests/distance.rs` must catch.
 - ADR 0094, ADR 0100 (visible faces: arrangement, tracing, snap rounding),
   ADR 0104 (ring membership), ADR 0088 (memory budget).
+
+## Amendment 2026-12-23: an obstacle that touches a wall is a hole (#478)
+
+A free face whose boundary meets itself at a vertex was one ring visiting it twice, which
+`Region::new` refuses. It is an outer ring and holes that touch now, each simple (ADR 0093,
+amendment of the same day), so a free face is a region the overlay takes as it is.
