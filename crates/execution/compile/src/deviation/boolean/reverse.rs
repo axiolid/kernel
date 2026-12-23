@@ -873,6 +873,34 @@ mod tests {
         assert!((3e-8..=1e-3).contains(&apart), "{deviation:?}");
     }
 
+    /// The search settles at what the budget leaves after what is added to its result, not
+    /// at the budget: a mesh a little larger than the wall, whose bound is searched for,
+    /// stays within the budget with the added part whatever its size.
+    #[test]
+    fn the_reverse_settles_at_what_the_added_part_leaves() {
+        let (graph, root, _, options) = clipped_wall();
+        let exact = ReferenceExactCompiler::new()
+            .compile_exact(&graph, root, &options)
+            .unwrap();
+        let faces = exact_faces(&exact, 1e-3, 0.0).unwrap();
+        let mesh = mesh_of(&graph, root, &options);
+        let far = mesh
+            .positions
+            .iter()
+            .map(|p| p.length())
+            .fold(0.0, Scalar::max);
+        let (budget, added) = (1e-3, 5e-4);
+        for k in 1..=12 {
+            let off = 3e-5 * Scalar::from(k);
+            let mut larger = mesh.clone();
+            for p in &mut larger.positions {
+                *p *= 1.0 + off / far;
+            }
+            let bound = mesh_to_exact(&faces, &larger, budget, 0.0, added).unwrap();
+            assert!(bound + added <= budget, "{off}: {bound}");
+        }
+    }
+
     #[test]
     fn a_curved_result_shows_its_uncut_window_and_bounds_its_cut_one() {
         let (graph, cut, wall, options) = windowed_wall(true);
