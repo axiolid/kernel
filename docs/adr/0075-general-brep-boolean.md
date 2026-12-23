@@ -195,6 +195,21 @@ both apply, which becomes a differential test.
   is returned, and a window's end never replaces a feature cut; see
   [ADR 0080](./0080-exact-compiler-cuts-placed-openings-with-the-general-boolean.md).
 
+  **Amended (#528):** a section turning within microns of a pole is known no
+  better than its equation's coefficients, a metre in size, are rounded. Its
+  ends are told apart by what the tolerance can tell apart:
+
+  - Where every cut ends in `VertexOffCurve`, the boolean is cut once more at
+    the caller's tolerance, and a vertex off its curve by more than the rounding
+    floor but within the tolerance is recorded as `IncidentPoint`. Raising the
+    floor by the equation's own conditioning was rejected: it would let an exact
+    report cover it. Refusing it was no safer than any other reading, all of
+    which are admitted up to the same bound and reported.
+  - Two section ends within the tolerance of each other and of a pole are one
+    vertex whatever turn about the pole lies between them, and an end there that
+    meets no other is at the pole. At the pole itself angles stay apart: they
+    order the pieces that leave it.
+
 ## Relation to existing code
 
 - `crates/algorithms/parametric/nurbs/src/exact_surface_intersection.rs`,

@@ -1771,7 +1771,17 @@ pub fn invert3(curve: &Curve3, point: Point3, tolerance: Tolerance) -> GeomResul
                     }
                 }
             }
-            first_on_curve(curve, &candidates, point, linear)
+            first_on_curve(curve, &candidates, point, linear).or_else(|refused| {
+                // Beside a pole of the carrier a length far within the tolerance is an angle
+                // that takes the point past the end of its cell, and at the curve's own end past
+                // every cell (#528).
+                let ends = (0..=r.curve.cells.len()).map(|k| k as Scalar);
+                let near = ends.filter_map(|t| Some(((r.point(t)? - point).length(), t)));
+                match near.min_by(|a, b| a.0.total_cmp(&b.0)) {
+                    Some((distance, t)) if distance <= linear => Ok(t),
+                    _ => Err(refused),
+                }
+            })
         }
         _ => Err(no_closed_form_inversion()),
     }

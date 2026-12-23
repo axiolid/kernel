@@ -314,8 +314,11 @@ struct Session {
     /// Whether the session was started over at the finer tolerance (#332).
     finer: bool,
     /// Whether an imprinted line edge short of the other face's boundary
-    /// by less than the tolerance is extended to it (#409): the last retry.
+    /// by less than the tolerance is extended to it (#409).
     extends_ends: bool,
+    /// Whether a vertex off its curve by more than the rounding floor is
+    /// recorded as read to lie on it (#528): the last retry.
+    admits_residues: bool,
 }
 
 thread_local! {
@@ -400,6 +403,23 @@ impl Guard {
                 s.merged_an_end = false;
                 s.finer = false;
                 s.extends_ends = false;
+                s.admits_residues = false;
+            }
+        });
+        true
+    }
+
+    /// Start this guard's own session over as it was opened, but that a
+    /// vertex off its curve within the caller's `tolerance` is recorded as
+    /// read to lie on it (#528). `false` for a joined session, and at a
+    /// tolerance within the rounding floor.
+    pub(crate) fn retry_admitting_residues(&self, tolerance: Tolerance) -> bool {
+        if tolerance.linear() <= rounding() || !self.restart(tolerance) {
+            return false;
+        }
+        SESSION.with(|s| {
+            if let Some(s) = s.borrow_mut().as_mut() {
+                s.admits_residues = true;
             }
         });
         true
@@ -482,6 +502,12 @@ pub(crate) fn extends_ends() -> bool {
     SESSION.with(|s| s.borrow().as_ref().is_some_and(|s| s.extends_ends))
 }
 
+/// Whether a vertex off its curve within the tolerance is recorded as read
+/// to lie on it (#528).
+pub(crate) fn admits_residues() -> bool {
+    SESSION.with(|s| s.borrow().as_ref().is_some_and(|s| s.admits_residues))
+}
+
 /// Note a merge into an imprinted edge's end above the rounding floor.
 pub(crate) fn merged_an_end() {
     SESSION.with(|s| {
@@ -509,6 +535,7 @@ pub(crate) fn open(operands: &[&ExactBRep], tolerance: Tolerance) -> Guard {
                 merged_an_end: false,
                 finer: false,
                 extends_ends: false,
+                admits_residues: false,
             });
         });
     }

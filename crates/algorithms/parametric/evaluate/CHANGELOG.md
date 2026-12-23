@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- `locate3` and `invert3` find the end of a traced section beside a pole of its carrier. A length
+  far within the tolerance is an angle there that takes the point past the last cell, and the
+  point was refused as off the curve (#528).
+
 ## [0.3.28] - 2026-12-23
 
 ### Fixed

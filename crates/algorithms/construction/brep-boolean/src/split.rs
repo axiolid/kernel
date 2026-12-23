@@ -203,14 +203,17 @@ fn split_face_in_session(
 
     // Sections ending at a pole meet the collapsed piece there: split it at
     // those points in parameters, so the graph has a vertex for them.
-    let mut pole_ends: Vec<Point2> = Vec::new();
+    let mut section_ends: Vec<Point2> = Vec::new();
     for (piece, section) in &pieces {
         if *section {
             for t in [piece.pspan.start, piece.pspan.end] {
-                pole_ends.push(evaluate2(&piece.pcurve, t).map_err(|_| BooleanError::Evaluation)?);
+                section_ends
+                    .push(evaluate2(&piece.pcurve, t).map_err(|_| BooleanError::Evaluation)?);
             }
         }
     }
+    let to_poles = ends_read_on_poles(surface, &pieces, &section_ends, tolerance)?;
+    let pole_ends: Vec<Point2> = to_poles.iter().map(|(_, pole)| *pole).collect();
     let mut split_pieces = Vec::with_capacity(pieces.len());
     for (piece, section) in pieces {
         if piece.source != PieceSource::Collapsed {
@@ -261,7 +264,7 @@ fn split_face_in_session(
             }
         }
     }
-    let mut regions = trace(surface, &pieces, tolerance)?;
+    let mut regions = trace(surface, &pieces, &to_poles, tolerance)?;
     for region in &mut regions {
         region.against = against;
     }
@@ -314,6 +317,65 @@ fn bound_uses(brep: &ExactBRep, bound: &FaceBound) -> Result<Vec<Piece>, Boolean
         }
     }
     Ok(uses)
+}
+
+/// The section ends within the tolerance of a pole that are at it, each with the pole at its own
+/// angle: those that meet no other piece's end there, or one that is at the pole (#528).
+///
+/// At it is within rounding of it. Two sections past a pole meet beside it. Where one of them is read as running along the
+/// boundary through the pole, the other ends alone, and it ends on that boundary: at the pole.
+fn ends_read_on_poles(
+    surface: &Surface,
+    pieces: &[(Piece, bool)],
+    section_ends: &[Point2],
+    tolerance: Tolerance,
+) -> Result<Vec<(Point2, Point2)>, BooleanError> {
+    let at = |p: Point2| surface_point(surface, p.x, p.y).map_err(|_| BooleanError::Evaluation);
+    let mut poles = Vec::new();
+    for (piece, _) in pieces {
+        if piece.source == PieceSource::Collapsed {
+            let p = evaluate2(&piece.pcurve, piece.pspan.start);
+            let p = p.map_err(|_| BooleanError::Evaluation)?;
+            poles.push((p.y, at(p)?));
+        }
+    }
+    let mut out = Vec::new();
+    if poles.is_empty() {
+        return Ok(out);
+    }
+    let reach = report::floored(tolerance).linear();
+    // The boundary's own corners near a pole, but not on it.
+    let mut corners = Vec::new();
+    for (piece, section) in pieces {
+        if !section && piece.source != PieceSource::Collapsed {
+            let p = evaluate2(&piece.pcurve, piece.pspan.start);
+            let p = p.map_err(|_| BooleanError::Evaluation)?;
+            let slack = 1e-9 * (1.0 + p.x.abs());
+            if poles.iter().all(|(v, _)| (p.y - v).abs() > slack) {
+                corners.push(at(p)?);
+            }
+        }
+    }
+    let ends = section_ends.iter().map(|&p| at(p));
+    let ends = ends.collect::<Result<Vec<_>, _>>()?;
+    for (i, &end) in section_ends.iter().enumerate() {
+        let pole = poles.iter().find(|(_, p)| (*p - ends[i]).length() <= reach);
+        let Some(&(v, pole)) = pole else {
+            continue;
+        };
+        let beside = |p: &Point3| (*p - ends[i]).length() <= reach;
+        let others = (0..ends.len()).filter(|&k| k != i && beside(&ends[k]));
+        let met = others.clone().next().is_some() || corners.iter().any(beside);
+        // Ends that meet are at the pole together, where one of them is.
+        let there = |p: &Point3| (*p - pole).length() <= report::rounding();
+        let taken = there(&ends[i]) || others.clone().any(|k| there(&ends[k]));
+        if !met || taken {
+            let gap = (pole - ends[i]).length();
+            report::near(ToleranceDecisionKind::IncidentPoint, gap, tolerance);
+            out.push((end, Point2::new(end.x, v)));
+        }
+    }
+    Ok(out)
 }
 
 /// Whether a face's loops wind clockwise in its parameters, so that it
@@ -1294,6 +1356,7 @@ fn bend(piece: &Piece, at_start: bool) -> Result<Scalar, BooleanError> {
 fn trace(
     surface: &Surface,
     pieces: &[(Piece, bool)],
+    to_poles: &[(Point2, Point2)],
     tolerance: Tolerance,
 ) -> Result<Vec<Region>, BooleanError> {
     // Weld piece ends in parameters, where they also lie within the
@@ -1303,15 +1366,56 @@ fn trace(
     // [`split_use`] keeps apart (cuts a few micrometres apart under a
     // micrometre tolerance, #332) must stay apart here too.
     let reach = report::floored(tolerance).linear();
+    // The turn about a pole a tolerance away is no evidence of two points: two sections that
+    // meet 14 nanometres from a cone's apex end radians apart by their rounding alone (#528).
+    // Not at the pole itself, whose collapsed piece leads from one section's angle to the next.
+    let mut poles = Vec::new();
+    for (piece, _) in pieces {
+        if piece.source == PieceSource::Collapsed {
+            let end = evaluate2(&piece.pcurve, piece.pspan.start);
+            poles.push(end.map_err(|_| BooleanError::Evaluation)?.y);
+        }
+    }
+    let turned = |p: Point2, q: Point2| -> Result<bool, BooleanError> {
+        let away = |v: Scalar| {
+            let from = poles.iter().map(|pole| (v - pole).abs());
+            from.fold(Scalar::INFINITY, Scalar::min)
+        };
+        if poles.is_empty() || (p.x - q.x).abs() >= PI {
+            return Ok(false);
+        }
+        for end in [p, q] {
+            let (su, sv) = axiolid_evaluate::surface::partials(surface, end.x, end.y)
+                .map_err(|_| BooleanError::Evaluation)?;
+            let near = away(end.y) * sv.length() <= reach && su.length() <= reach;
+            if !near || away(end.y) * sv.length() <= report::rounding() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
     let mut vertices: Vec<(Point2, Point3)> = Vec::new();
     let mut vertex = |p: Point2| -> Result<usize, BooleanError> {
+        let read = to_poles.iter().find(|(end, _)| *end == p);
+        let p = read.map_or(p, |(_, pole)| *pole);
         let slack = 1e-7 * (1.0 + p.x.abs().max(p.y.abs()));
         let at = surface_point(surface, p.x, p.y).map_err(|_| BooleanError::Evaluation)?;
+        let near = |(q, b): &(Point2, Point3)| ((*q - p).length() <= slack, (*b - at).length());
         if let Some(i) = vertices
             .iter()
-            .position(|(q, b)| (*q - p).length() <= slack && (*b - at).length() <= reach)
+            .map(near)
+            .position(|(same, gap)| same && gap <= reach)
         {
             return Ok(i);
+        }
+        for (i, (q, b)) in vertices.iter().enumerate() {
+            let gap = (*b - at).length();
+            if gap <= reach
+                && turned(p, *q)?
+                && report::near(ToleranceDecisionKind::MergedPoints, gap, tolerance)
+            {
+                return Ok(i);
+            }
         }
         vertices.push((p, at));
         Ok(vertices.len() - 1)

@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- `exact_properties` converges on a face whose trim turns within microns of a cone's apex. The
+  trim's points are rounded by more than a step along it there, and that noise was multiplied by
+  the whole face under it; such a stretch is now measured from a line at its own start (#528).
+
 ## [0.3.18] - 2026-12-23
 
 ### Changed

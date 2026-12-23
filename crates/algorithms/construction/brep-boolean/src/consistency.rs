@@ -11,6 +11,8 @@
 //! exceeds it is refused ([`BooleanError::VertexOffCurve`]), never returned
 //! with a report that misdescribes it. The check runs inside the cut, so
 //! the finer, extending and rounding-end retries apply to its refusal.
+//! Where they all end in it, a last cut records a residue over the floor but
+//! within the caller's tolerance as the reading it is (#528).
 //!
 //! At [`Tolerance::ZERO`] only the rounding floor bounds an exact report.
 //! Far from the origin that floor exceeds the caller's tolerance (ADR 0080);
@@ -23,7 +25,7 @@ use axiolid_evaluate::{evaluate2, evaluate3, surface};
 use axiolid_surface::Surface;
 use axiolid_topology::Orientation;
 
-use crate::report;
+use crate::report::{self, ToleranceDecisionKind};
 use crate::BooleanError;
 
 /// The largest residue a result may have: the caller's tolerance `eps`
@@ -174,11 +176,18 @@ pub(crate) fn residue(brep: &ExactBRep) -> Result<Scalar, BooleanError> {
 /// [`BooleanError::VertexOffCurve`] over the bound, else as [`residue`].
 pub(crate) fn check(brep: &ExactBRep, tolerance: Tolerance) -> Result<(), BooleanError> {
     let caller = report::caller().unwrap_or(tolerance);
+    let residue = residue(brep)?;
     let allowed = bound(caller, report::rounding(), report::exact());
-    if exceeds(residue(brep)?, allowed) {
-        return Err(BooleanError::VertexOffCurve);
+    if !exceeds(residue, allowed) {
+        return Ok(());
     }
-    Ok(())
+    let read = report::admits_residues()
+        && report::near(ToleranceDecisionKind::IncidentPoint, residue, tolerance);
+    if read && !exceeds(residue, caller.linear()) {
+        Ok(())
+    } else {
+        Err(BooleanError::VertexOffCurve)
+    }
 }
 
 #[cfg(test)]

@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A block whose edge passes a cone's apex or a ball's pole within microns to nanometres cuts it at
+  every depth. It was refused in bands: `VertexOffCurve` from 2 to 80 micrometres, where the
+  sections are known to 3e-11, over the floor of an exact report; `Assembly` from 1 to 26
+  nanometres, where their ends lay radians apart round the apex; and an integral short of its
+  bound near 5 micrometres. A residue over the floor and within the tolerance is now recorded as
+  `IncidentPoint` once every other cut is refused. Section ends that only a turn about a pole
+  less than the tolerance away keeps apart are one vertex, and one is at the pole within the
+  rounding floor of it, no longer within a slack in its parameters (#528).
+
+### Changed
+
+- Requires `axiolid-measure` 0.3.19 and `axiolid-evaluate` 0.3.29, whose integrals converge and
+  whose sections are found beside a pole.
+
 ## [0.1.17] - 2026-12-23
 
 ### Changed
