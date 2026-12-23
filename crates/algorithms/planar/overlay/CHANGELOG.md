@@ -9,11 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-23
+
 ### Changed
 
 - `free_faces` writes an obstacle that touches a wall at a vertex as a hole that touches the outer
   ring, where the outer ring visited the vertex twice, so `Region::new` takes every free face
   (#478, ADR 0109).
+- Requires `axiolid-exact-arrangement` 0.1.4.
 
 ## [0.4.5] - 2026-12-23
 

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-23
+
 ### Added
 
 - `Snapped::route_vertices` and `Snapped::ring_boundaries`: the vertices an edge was routed through

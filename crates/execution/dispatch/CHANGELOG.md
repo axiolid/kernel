@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-23
+
 ### Added
 
 - `MeshHiddenLinesRegistry::cut_lines`: the crossings of triangles and outlines of near-plane caps,
@@ -18,6 +20,7 @@ caret rule for `0.x` versions.
 ### Changed
 
 - The section registry checks the rounding evidence of a section (#435).
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.9 and `axiolid-mesh-section-contract` 0.3.11.
 
 ## [0.3.15] - 2026-12-22
 

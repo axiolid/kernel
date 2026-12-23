@@ -8,7 +8,7 @@ Feature-gated facade for Axiolid's format-neutral geometry stack.
 
 | | |
 | --- | --- |
-| Latest release | 0.5.3 (2026-12-22) |
+| Latest release | 0.5.4 (2026-12-23) |
 | crates.io | [`axiolid`](https://crates.io/crates/axiolid) |
 | Layer | facade (`facade`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid/index.html) · [docs.rs](https://docs.rs/axiolid) |
@@ -134,12 +134,15 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.5.3 (2026-12-22):
+Latest release, 0.5.4 (2026-12-23):
 
 ### Added
 
-- `height_field` re-exports `axiolid-height-field` under the `height-field`
-  feature: envelopes of triangulated terrains and planes over convex regions,
-  with switch curves and the solids between two fields (#493, ADR 0113).
+- `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
+  triangles cross and where the near plane cuts a solid (#474).
+
+### Changed
+
+- Requires `axiolid-dispatch` 0.3.16 and `axiolid-hidden-lines` 0.1.8.
 
 Full history: [`crates/facade/axiolid/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/facade/axiolid/CHANGELOG.md)

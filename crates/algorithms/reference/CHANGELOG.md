@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-23
+
 ### Changed
 
 - `ScalarSection::section_request` returns exact points rounded once and rings that lie as the
@@ -18,6 +20,7 @@ caret rule for `0.x` versions.
   refused as collapsed. A small section takes about 18 microseconds longer.
 - `ScalarSection` splits an in-plane region where its boundary meets itself at a vertex, and
   takes a `Both` region that does as the cut region it is, which it refused (#478, ADR 0093).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-section-contract` 0.3.11.
 
 ## [0.3.22] - 2026-12-23
 

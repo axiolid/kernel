@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-23
+
 ### Added
 
 - `PlaneSectionEvidence` reports what rounding did: `snap_displacement`, `rerouted_edges`,

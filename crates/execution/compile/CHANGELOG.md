@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.62] - 2026-12-23
+
+### Changed
+
+- Requires `axiolid-brep-boolean` 0.1.19, `axiolid-measure` 0.3.20 and `axiolid-nurbs` 0.3.14.
+
 ### Fixed
 
 - The exact compiler cuts a flush slab whose openings were round-tripped through world coordinates

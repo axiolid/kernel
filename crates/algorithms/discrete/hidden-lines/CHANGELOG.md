@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-23
+
 ### Added
 
 - `ScalarHiddenLines` lists the lines where triangles cross and the outlines of near-plane caps
@@ -19,6 +21,7 @@ caret rule for `0.x` versions.
 
 - A visible region is split where its boundary meets itself at a vertex: an occluder that touches
   its outline leaves a hole that touches the outer ring, and no ring visits a vertex twice (#478).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-hidden-lines-contract` 0.1.9.
 
 ## [0.1.7] - 2026-12-22
 

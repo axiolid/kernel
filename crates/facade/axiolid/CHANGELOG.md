@@ -9,10 +9,16 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-23
+
 ### Added
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
+
+### Changed
+
+- Requires `axiolid-dispatch` 0.3.16 and `axiolid-hidden-lines` 0.1.8.
 
 ## [0.5.3] - 2026-12-22
 

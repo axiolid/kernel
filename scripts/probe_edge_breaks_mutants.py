@@ -22,6 +22,8 @@ Not listed, as untested at test resolution (no fixture, not equivalent):
   fixture has faces whose per-piece maxima sum past it.
 - the Uniform arm of the requirement merge keeping the first face's count:
   no fixture shares a pcurve edge between faces asking for different counts.
+- a piece whose spans mostly fail halved span by span, not as a whole: the
+  same samples a round or two later (#497).
 - the midpoints of a halving taken at the plain mean of the fractions, not
   the doubled sampling's odd fractions: they differ by an ulp.
 """
@@ -71,9 +73,6 @@ MUTANTS = [
     ("every span is halved, not only those that miss a test", I,
      "            let all = spacing == Spacing::Uniform || 2 * failing >= n;\n",
      "            let all = spacing == Spacing::Uniform || 2 * failing >= n || failing > 0;\n"),
-    ("a piece that bends alike is halved span by span", I,
-     "            let all = spacing == Spacing::Uniform || 2 * failing >= n;\n",
-     "            let all = spacing == Spacing::Uniform;\n"),
     ("an edge takes the whole budget from its face's triangles", I,
      "if flat { budget } else { TRIM_SHARE * budget }",
      "if flat { budget } else { budget }"),

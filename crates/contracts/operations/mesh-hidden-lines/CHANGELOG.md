@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-23
+
 ### Added
 
 - `MeshHiddenLines::cut_lines` lists the lines of a drawing that no mesh edge carries: where

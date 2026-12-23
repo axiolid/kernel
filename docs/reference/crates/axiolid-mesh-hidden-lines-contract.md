@@ -8,7 +8,7 @@ Portable hidden-line drawing request, result, and conformance contract for trian
 
 | | |
 | --- | --- |
-| Latest release | 0.1.8 (2026-12-22) |
+| Latest release | 0.1.9 (2026-12-23) |
 | crates.io | [`axiolid-mesh-hidden-lines-contract`](https://crates.io/crates/axiolid-mesh-hidden-lines-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-hidden-lines` |
 | Layer | contracts (`contract.operation`) |
@@ -52,12 +52,19 @@ every answer is what it was.
 
 ## Changes
 
-Latest release, 0.1.8 (2026-12-22):
+Latest release, 0.1.9 (2026-12-23):
+
+### Added
+
+- `MeshHiddenLines::cut_lines` lists the lines of a drawing that no mesh edge carries: where
+  triangles cross and where the near plane cuts a solid, as `CutLine`s that name their triangles.
+  The default refuses it as `Unsupported`; `CutLineConformanceSuite` checks a provider that has it
+  (#474).
 
 ### Changed
 
-- `max_candidate_pairs` and `candidate_pairs` are defined as every triangle a
-  provider's search yields, whether or not an exact test follows, so the limit
-  bounds the work on any layout (#489).
+- The rings of visible regions are simple and may touch: none visits a point twice. The
+  conformance suite checks it, with a scene whose occluders touch a boundary. Such output was
+  allowed before, so a consumer needs no change (#478).
 
 Full history: [`crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md)

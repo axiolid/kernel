@@ -8,7 +8,7 @@ Exact arrangement of straight segments on rational points, with face tracing.
 
 | | |
 | --- | --- |
-| Latest release | 0.1.3 (2026-12-22) |
+| Latest release | 0.1.4 (2026-12-23) |
 | crates.io | [`axiolid-exact-arrangement`](https://crates.io/crates/axiolid-exact-arrangement) |
 | Layer | algorithms (`algorithm.planar`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_exact_arrangement/index.html) · [docs.rs](https://docs.rs/axiolid-exact-arrangement) |
@@ -29,22 +29,24 @@ It is the shared source of truth for those signs: the plane section of `axiolid-
 
 ## Changes
 
-Latest release, 0.1.3 (2026-12-22):
+Latest release, 0.1.4 (2026-12-23):
 
 ### Added
 
-- `Beside` and `Affine` decide the sign of an affine form at the points just
-  beside a piece, exactly and for both sides at once (#493, #494).
-- `PairBudget::charge` counts several pairs found at once (#489).
+- `Snapped::route_vertices` and `Snapped::ring_boundaries`: the vertices an edge was routed through
+  and the net boundary of each ring of a class. `rounding_displacement`: how far rounding to a
+  point moves one (#435).
 
 ### Changed
 
-- The box of a point (`ExactPoints::bounds`) depends only on its position, not
-  on the homogeneous coordinates it was pushed with, and every position that is
-  a binary64 number is stored as one. The pairs `arrange` counts no longer
-  change with the order a point was constructed in (#482).
-- `ExactPoints::locate` skips the edges whose boxes lie above or below the
-  point, so nesting many small holes in a large ring no longer costs an exact
-  orientation per edge (#494).
+- `round_ratio` divides once where it divided twice.
+- `trace` splits a boundary where it comes back to a vertex, so no ring visits one twice: a hole
+  that touches its outer ring is a hole that touches it. The rings are in the order of their
+  smallest half-edge, which each starts with (#478).
+
+### Fixed
+
+- A ring whose every vertex lies on another is nested by the middle of one of its edges, where
+  `trace` and `check_winding` refused it (#478).
 
 Full history: [`crates/algorithms/planar/exact-arrangement/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/exact-arrangement/CHANGELOG.md)

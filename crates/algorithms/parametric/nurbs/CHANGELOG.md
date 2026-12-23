@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-23
+
 ### Fixed
 
 - `invert_surface_certified` and its periodic form name a point where every box that may hold the

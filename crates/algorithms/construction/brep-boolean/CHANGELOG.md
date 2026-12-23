@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-23
+
 ### Changed
 
 - `BooleanReport::rounding_floor` is the floor the cut applied: `2^-40` of the extent, or the
@@ -16,6 +18,8 @@ caret rule for `0.x` versions.
   Far from the origin points further apart than the tolerance were read as one, unreported (#461).
 - A result cut again at the finer tolerance is checked against that tolerance, not the caller's
   (#461).
+- Requires `axiolid-measure` 0.3.20, whose plane domains are known to the rounding of their points.
+
 
 ### Fixed
 
