@@ -24,6 +24,12 @@ caret rule for `0.x` versions.
 - A face with a pole, a seam and a hole is a manifold: the triangles between two
   samples of the seam and the pole are gone (#501).
 
+### Changed
+
+- A boolean of two curved operands meshes both by the angle they meet at, so pipe
+  tees and oblique branches keep to the chord budget; they missed it by up to three
+  times and have about twice the triangles now (#505, ADR 0080).
+
 ### Added
 
 - `DeviationReport::disagreement`: how far from the operands' surfaces the mesh

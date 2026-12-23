@@ -30,6 +30,7 @@ BUDGET = ["-p", "axiolid-mesh-compile", "--lib", "compiler::tests"]
 INTEGRATION = ["-p", "axiolid-mesh-compile", "--test", "boolean_deviation"]
 NESTED = ["-p", "axiolid-mesh-compile", "--test", "curved_wall_openings"]
 FAR = ["-p", "axiolid-mesh-compile", "--test", "far_placed_beam"]
+ROUND = ["-p", "axiolid-mesh-compile", "--test", "boolean_deviation", "round_bodies"]
 FLUSH = ["-p", "axiolid-mesh-compile", "--test", "curved_flush_niche"]
 TESTS = [UNIT, BUDGET, INTEGRATION, NESTED, FAR]
 
@@ -179,6 +180,27 @@ MUTANTS = [
     ("a cylinder's axis compared by direction alone", S,
      "                && near(a.radius, b.radius, reach)\n                && off.cross(a.frame.z).length() <= reach",
      "                && near(a.radius, b.radius, reach)", [UNIT]),
+    # Two curved operands (#505).
+    ("two curved operands keep their chord", S,
+     "    let both = curved_factor(&left, &right, reach);\n",
+     "    let both = curved_factor(&left, &right, reach).max(1.0);\n", [ROUND]),
+    ("the whole angle taken for half of it", S,
+     "quantized((0.5 * angle).sin())", "quantized(angle.sin())", [ROUND]),
+    ("a part's normals do not turn", S,
+     "        let turn = turn + reading.turn;\n", "        let turn = turn + 0.0 * reading.turn;\n", [UNIT]),
+    ("the other face's normals do not turn", S,
+     "        let turn = turn + reading.turn;\n", "        let turn = 0.0 * turn + reading.turn;\n", [UNIT]),
+    ("a near miss is told by the part's size alone", S,
+     "        let steepest = (between + turn).min(core::f64::consts::FRAC_PI_2).sin();\n",
+     "        let steepest = 1.0;\n", [UNIT]),
+    ("a part that leans is taken for one that runs along", S,
+     "        let steepest = (between + turn).min(core::f64::consts::FRAC_PI_2).sin();\n",
+     "        let steepest = 0.2 * (between + turn).min(core::f64::consts::FRAC_PI_2).sin();\n", [UNIT]),
+    ("a face goes on past its ends", S,
+     "        Surface::Cylinder(_) => {\n            if off(foot.y, heights, false, room) {\n",
+     "        Surface::Cylinder(_) => {\n            if false && off(foot.y, heights, false, room) {\n", [UNIT]),
+    ("a touch is a section", S,
+     "        out.min(into) <= reach\n", "        out.min(into) < 0.0 * reach\n", [UNIT]),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1800, reject_uncompiled=True)

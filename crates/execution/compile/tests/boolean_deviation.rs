@@ -946,6 +946,46 @@ fn a_box_intersected_with_a_quarter_turn_revolution_is_certified() {
     );
 }
 
+/// Two round bodies that cross (#505): a tee, a branch at 35 degrees beside the
+/// axis, and what two pipes of nearly one size share. Both surfaces are off by a
+/// chord's sag where they meet, so the cut moves by that over the sine of half the
+/// angle, and at the plain chord these reported 1.25, 2.56 and 1.4 budgets.
+#[test]
+fn round_bodies_that_cross_are_within_the_budget() {
+    let options = options(1e-3);
+    for (name, thin, tilt, off, operator) in [
+        ("tee", 0.2, 90.0_f64, 0.0, BooleanOperator::Union),
+        ("branch", 0.2, 35.0, 0.2, BooleanOperator::Union),
+        (
+            "common part",
+            0.45,
+            90.0,
+            0.0,
+            BooleanOperator::Intersection,
+        ),
+    ] {
+        let (_, _, _, report, _) = compile(
+            |g| {
+                let post = g.extrusion(circle(0.5), 4.0);
+                let pipe = g.extrusion(circle(thin), 4.0);
+                let pipe = g.place(
+                    pipe,
+                    Transform3::from_translation(Vec3::new(off, 0.0, 2.03))
+                        * Transform3::from_rotation_x(tilt.to_radians())
+                        * Transform3::from_translation(Vec3::new(0.0, 0.0, -2.0)),
+                );
+                g.boolean(post, pipe, operator)
+            },
+            &options,
+        );
+        assert!(report.meets_requested(), "{name}: {report:?}");
+        assert!(
+            report.two_sided.is_some_and(|b| b <= 1e-3),
+            "{name}: {report:?}"
+        );
+    }
+}
+
 /// A mesh's positions and indices, bit for bit.
 fn bits(mesh: &TriMesh) -> (Vec<[u64; 3]>, &[u32]) {
     (
@@ -988,10 +1028,11 @@ fn booleans_with_no_oblique_curved_pair_are_meshed_as_before() {
     // A cylinder square to the faces it meets (a window, a shaft, a column
     // on a box), or tangent to one (#243), has no section angle to shrink
     // its chord by: these hashes pin their meshes, which #380 left as they were
-    // and #458 cuts in the subject's frame. They were taken on x86-64 Linux; a platform whose
+    // and #458 cuts in the subject's frame. (The beam with root fillets is none of
+    // them since #505: its hole cuts the fillets, round against round.) They were taken on x86-64 Linux; a platform whose
     // `sin` and `cos` round differently takes its own.
     type Build = fn(&mut Graph) -> NodeId;
-    let cases: [(&str, Scalar, Build, u64); 8] = [
+    let cases: [(&str, Scalar, Build, u64); 7] = [
         (
             "window wall",
             1e-2,
@@ -1033,12 +1074,6 @@ fn booleans_with_no_oblique_curved_pair_are_meshed_as_before() {
             1e-3,
             beam_with_a_hole_touching_its_flange,
             0x0696211f7dd6d5d9,
-        ),
-        (
-            "I-beam, tangent hole, fillets",
-            1e-3,
-            filleted_beam_with_a_hole_touching_its_flange,
-            0x67c1801b6ca4c224,
         ),
     ];
     for (name, budget, build, expected) in cases {
