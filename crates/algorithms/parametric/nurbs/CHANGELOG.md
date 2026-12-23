@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- A plane along a plane's section of a cone or a cylinder is solved in closed form, as the
+  line of the two planes on the carrier. Near a cone's apex the search along the curve took
+  seconds and could end `Undecided`: planes a nanometre past an apex are now decided. A line
+  that touches the carrier, and any root not certain to be on the stretch or off it, is
+  searched for as before (#521).
+
 ## [0.3.11] - 2026-12-23
 
 ### Fixed

@@ -30,6 +30,9 @@ criterion.workspace = true
 # validates the volume before timing; the boundary-distance benchmark (#273)
 # measures between the exact elements it compiles.
 axiolid-brep.workspace = true
+# The cone cut past its axis (#521) runs the exact boolean by itself.
+axiolid-brep-boolean.workspace = true
+axiolid-construct.workspace = true
 axiolid-contracts.workspace = true
 axiolid-exact-compile-contract.workspace = true
 # The hidden-line scenario (#138) draws a grid of boxes with the scalar provider.
@@ -162,4 +165,8 @@ harness = false
 
 [[bench]]
 name = "height_field"
+harness = false
+
+[[bench]]
+name = "cone_apex"
 harness = false

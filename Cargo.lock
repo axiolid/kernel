@@ -167,6 +167,8 @@ version = "0.3.0"
 dependencies = [
  "axiolid",
  "axiolid-brep",
+ "axiolid-brep-boolean",
+ "axiolid-construct",
  "axiolid-contracts",
  "axiolid-core",
  "axiolid-curve",

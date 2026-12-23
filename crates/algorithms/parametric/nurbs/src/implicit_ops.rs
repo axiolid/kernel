@@ -301,7 +301,8 @@ pub fn implicit_view(curve: &Curve3, span: Interval) -> Option<ImplicitSection3>
 /// its whole traced extent for an [`ImplicitSection3`]); the surface's
 /// equation on that carrier is a second field, and its roots along the
 /// curve are isolated with interval bounds by a Rolle chain on the
-/// derivatives along the curve (ADR 0077). A root where the second field
+/// derivatives along the curve (ADR 0077). Two planes on a cone or a cylinder meet it
+/// where their line does, in closed form, unless the line touches it (#521). A root where the second field
 /// changes sign is a crossing (multiplicity 1); a root of higher
 /// multiplicity, up to eight, is a touch or a flat crossing and reports its
 /// order; a curve on which the second field vanishes identically is
@@ -336,7 +337,17 @@ pub fn section_curve_surface_intersection(
     }
     let (pu, pv) = view.carrier.periodic();
     let closed = own.closure(pu, pv).is_some();
-    let roots = roots_along(own, &other, closed).map_err(|_| ExactCurveRefusal::Undecided)?;
+    // A plane section of a cone or a cylinder meets a second plane in closed form.
+    let conic = match (&view.carrier, surface) {
+        (Carrier::Ruled(carrier), Surface::Plane(_)) => {
+            crate::conic_roots::along_plane_section(carrier, own, &other)
+        }
+        _ => None,
+    };
+    let roots = match conic {
+        Some(roots) => roots.into_iter().map(|t| (t, 1)).collect(),
+        None => roots_along(own, &other, closed).map_err(|_| ExactCurveRefusal::Undecided)?,
+    };
     let mut hits = Vec::new();
     for (t, multiplicity) in roots {
         let Some(p) = own.point(t) else { continue };

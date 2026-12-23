@@ -27,6 +27,7 @@ mod certified_surface_bezier;
 mod certified_surface_inversion;
 mod certified_surface_projection;
 mod certified_surface_surface_intersection;
+mod conic_roots;
 mod curve_analysis;
 mod curve_projection;
 mod curve_tower;
