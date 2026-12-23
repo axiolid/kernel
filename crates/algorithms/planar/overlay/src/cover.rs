@@ -50,8 +50,8 @@
 //! Proposals are a choice only, so they may reach further without
 //! weakening the proof. [`Reach`] lets [`proposals`] pass `depth` over a
 //! needle no wider than `Reach::needle` whose spanned vertices project
-//! onto the chord, or over a vertex exactly on it (#428) or within
-//! `Reach::join` of it, as all it was joined over before are (#483).
+//! onto the chord (#428), or over a vertex within `Reach::join` of it, as all
+//! it was joined over before are (#483).
 //! [`crate::fill`] sets them; [`chords`] reaches none, so the exact route is
 //! unchanged.
 //!
@@ -198,9 +198,8 @@ pub(crate) struct Reach {
     /// this distance of its line (an `f64` bound, a choice only).
     pub(crate) depth: f64,
     /// Past `depth`, a chord is still proposed over a needle: when it is
-    /// at most this long and the vertices it spans project onto it, or
-    /// when the vertex it is extended over lies exactly on it, between its
-    /// ends. Zero proposes none.
+    /// at most this long and the vertices it spans project onto it. Zero
+    /// proposes none.
     pub(crate) needle: f64,
     /// Past `depth`, how far off the chord the vertices it was extended over,
     /// a wall's valleys, may lie (#483).
@@ -280,15 +279,11 @@ pub(crate) fn projects_inside(u: Point2, w: Point2, v: Point2) -> bool {
 }
 
 /// Whether the chord `u v`, deeper than `reach.depth`, is still proposed
-/// over `w` (#428): `w` lies exactly on it between its ends, or it is at
-/// most `reach.needle` long and `spans`, the extent of what it spans,
-/// lies on it, give or take [`LEAN`] of `depth`, how far it is over it.
-fn needle(reach: Reach, (u, w, v): (Point2, Point2, Point2), spans: Along, depth: f64) -> bool {
+/// over `w` (#428): it is at most `reach.needle` long and `spans`, the extent
+/// of what it spans, lies on it, give or take [`LEAN`] of `depth`, how far it is over it.
+fn needle(reach: Reach, u: Point2, v: Point2, spans: Along, depth: f64) -> bool {
     if reach.needle.is_nan() || reach.needle <= 0.0 {
         return false;
-    }
-    if orient(u, w, v) == Sign::Zero && between(u, w, v) {
-        return true;
     }
     let len = (v.x - u.x).hypot(v.y - u.y);
     let lean = if reach.join > 0.0 { LEAN * depth } else { 0.0 };
@@ -329,8 +324,8 @@ pub(crate) fn proposals(boundary: &Boundary, side: Sign, reach: Reach) -> Vec<Ch
             let spans = Along::merged(at(u), at(w), v, (before, below), (along, bound));
             let within = !wider.is_nan() && wider <= depth;
             let over = under.max(joined) + off;
-            let join = over <= reach.join && projects_inside(at(u), at(w), v);
-            if !(within || join || needle(reach, (at(u), at(w), v), spans, wider)) {
+            let join = reach.needle > 0.0 && over <= reach.join && projects_inside(at(u), at(w), v);
+            if !(within || join || needle(reach, at(u), v, spans, wider)) {
                 break;
             }
             stack.pop();
@@ -858,5 +853,20 @@ mod tests {
             }
         }
         assert!(deep > 100, "{deep} proposals past the reach");
+    }
+
+    /// The exact route's chords stay within their depth, valleys on one line or not.
+    #[test]
+    fn a_reach_without_needles_joins_none() {
+        let wall = needle_wall(&[(0.1, 0.5, 0.0); 6]);
+        let chords = proposals(&merged(&wall), Sign::Negative, Reach::within(0.2));
+        assert!(chords.iter().all(|c| c.span < 4), "{chords:?}");
+        let reach = Reach {
+            depth: 0.2,
+            needle: 0.2,
+            join: 0.0,
+        };
+        let chords = proposals(&merged(&wall), Sign::Negative, reach);
+        assert!(chords.iter().any(|c| c.span == 12), "{chords:?}");
     }
 }

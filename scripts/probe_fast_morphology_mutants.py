@@ -25,6 +25,8 @@ Equivalent mutants, deliberately not listed:
 - a notch deeper than the disc refused without the slab: `excess` then
   returns the slab bound or nothing either way, the guard after it being
   the same test;
+- proposals reaching a sixteenth of the disc by depth (#340): what is deeper
+  is proposed as needles joined over their valleys (#483);
 - the order of the halving limits over the supports: the bound is a
   minimum over all of them.
 - the box of a part in `Along::merged` with its corners on one side of the
@@ -44,7 +46,7 @@ ALL = [PROPOSALS, UNIT, ROUTE]
 
 MUTANTS = [
     ('valleys joined only exactly on the chord (#483)', C,
-     '            let join = over <= reach.join && projects_inside(at(u), at(w), v);',
+     '            let join = reach.needle > 0.0 && over <= reach.join && projects_inside(at(u), at(w), v);',
      '            let join = false;', BOTH),
     ('a joined chord bounded by its needles alone', F,
      '        best = best.min(slab.max(off + slack + g * g / (8.0 * t)));',
@@ -118,9 +120,6 @@ MUTANTS = [
     ('the depth ceiling dropped on a notch deeper than the disc', F,
      '        return (wide.map(|w| w.min(deepest)).filter(|e| e.is_finite()), true);',
      '        return (wide.filter(|e| e.is_finite()), true);', BOTH),
-    ('proposals reach only a sixteenth of the disc', F,
-     '            depth: t,\n            needle: needle_width(t, budget),',
-     '            depth: t / 16.0,\n            needle: needle_width(t, budget),', BOTH),
     ('the gap term halved', F,
      '        best = best.min(top + slack + g * g / (8.0 * t));',
      '        best = best.min(top + slack + g * g / (16.0 * t));', BOTH),
@@ -188,9 +187,8 @@ MUTANTS = [
     ('no needle proposed past the reach', C,
      '    if reach.needle.is_nan() || reach.needle <= 0.0 {\n        return false;',
      '    if true {\n        return false;', ALL),
-    ('needles not joined across a valley on the chord', C,
-     '    if orient(u, w, v) == Sign::Zero && between(u, w, v) {',
-     '    if false {', ALL),
+    ('the exact route joins across a valley on the chord', C,
+     'let join = reach.needle > 0.0 && over', 'let join = over', ALL),
     ('a needle of any width proposed', C,
      '    len <= reach.needle && spans.lo >= -lean && spans.hi <= len + lean',
      '    spans.lo >= -lean && spans.hi <= len + lean', ALL),

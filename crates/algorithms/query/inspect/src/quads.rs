@@ -127,19 +127,19 @@ impl Quads {
 
     /// The turn between spokes `i` and `i + 1` of a closed walk that starts at the corner point.
     fn turn_after(&self, walk: &[usize], i: usize) -> usize {
-        self.turn(walk[i], walk[(i + 1) % walk.len()], i % 2 == 0)
+        self.turn(walk[i], walk[(i + 1) % walk.len()], i.is_multiple_of(2))
     }
 
     /// Push a closed walk across the quad between its spokes `i` and `i + 1`.
     fn push(&self, walk: &mut [usize], i: usize) {
         let j = (i + 1) % walk.len();
-        [walk[i], walk[j]] = self.over(walk[i], walk[j], i % 2 == 0);
+        [walk[i], walk[j]] = self.over(walk[i], walk[j], i.is_multiple_of(2));
     }
 
     /// The spoke across the quad on the right of spoke `i + 1`, where spoke `i` turns by 2.
     fn far_side(&self, walk: &[usize], i: usize) -> usize {
         let n = self.sides();
-        let middle = i % 2 == 0;
+        let middle = i.is_multiple_of(2);
         // The spoke between the two quads on the right.
         let rung = if middle {
             (walk[i] + 1) % n
