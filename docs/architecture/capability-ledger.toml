@@ -165,13 +165,6 @@ effort = "High"
 number = 371
 
 [[issue]]
-key = "medial-axis-hatching"
-title = "2D medial axis, bisectors and hatching"
-priority = "Low"
-effort = "Medium"
-number = 139
-
-[[issue]]
 key = "partial-turn-revolution"
 title = "Exact partial-turn revolution"
 priority = "Medium"
@@ -677,22 +670,20 @@ id = "C19"
 area = "brep"
 name = "medial axis / bisector 2D"
 level = "narrow"
-summary = "Approximate medial axis of straight-edged regions with holes (axiolid-route skeleton): Voronoi vertices of finely sampled walls over a constrained Delaunay triangulation, lambda-pruned of corner spurs, as a graph with path ends, junctions and, for each end, the wall ahead of it; every node is decided inside exactly and carries a certified clearance interval. Its position is not certified. Not built: the exact medial axis (parabolic arcs), straight skeletons, curved boundaries, and 2D hatching (C20)."
+summary = "Approximate medial axis of straight-edged regions with holes (axiolid-route skeleton): Voronoi vertices of finely sampled walls over a constrained Delaunay triangulation, lambda-pruned of corner spurs, as a graph with path ends, junctions and, for each end, the wall ahead of it; every node is decided inside exactly and carries a certified clearance interval. Its position is not certified. Not built: the exact medial axis (parabolic arcs), straight skeletons and curved boundaries."
 evidence = ["crates/algorithms/planar/route/src/skeleton.rs::skeleton", "crates/algorithms/planar/route/tests/skeleton.rs"]
 occt = ["src/ModelingAlgorithms/TKTopAlgo/MAT2d", "src/ModelingAlgorithms/TKTopAlgo/Bisector"]
 cgal = ["Straight_skeleton_2"]
-issue = "medial-axis-hatching"
 
 [[capability]]
 id = "C20"
 area = "brep"
 name = "2D hatching"
-level = "absent"
-summary = "No hatching implementation found; the one text hit for \"hatch\" is an unrelated code comment (\"standard escape hatch\")"
-evidence = ["crates/facade/axiolid/tests/pay_for_what_you_use.rs"]
+level = "implemented"
+summary = "Families of parallel lines cut to a region with holes, its arcs cut as arcs (axiolid-overlay::hatch, hatch_region): each line an offset from the one before, whole or in a dash pattern that starts at the line's own point, so patterns stagger and match across regions. Which lines pass a boundary vertex on which side is an exact sign and a line through a vertex or along an edge counts on one side of it, so strokes pair without a tolerance and a line along a shared edge is one region's; where on an edge a line meets it is f64. A family without spacing, a pattern without length and more strokes than asked for are refused by name. OCCT's hatchers cut the same lines to 2D curves of any family; here a boundary is lines and circular arcs."
+evidence = ["crates/algorithms/planar/overlay/src/hatch.rs::hatch", "crates/algorithms/planar/overlay/tests/hatch.rs::strokes_cover_what_is_inside", "scripts/probe_hatch_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKGeomAlgo/Hatch", "src/ModelingAlgorithms/TKGeomAlgo/Geom2dHatch"]
 cgal = []
-issue = "medial-axis-hatching"
 
 [[capability]]
 id = "D1"

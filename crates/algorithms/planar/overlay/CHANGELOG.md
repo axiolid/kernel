@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `hatch` and `hatch_region`: the strokes of a family of parallel lines inside a region, its arcs
+  and holes included, whole or in a dash pattern that starts at each line's own point. A line
+  through a corner or along an edge is paired exactly, on one side of it (#139).
+
 ## [0.4.4] - 2026-12-23
 
 ### Changed
