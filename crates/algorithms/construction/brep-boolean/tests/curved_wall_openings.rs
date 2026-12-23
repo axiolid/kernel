@@ -318,3 +318,32 @@ fn a_door_a_fraction_of_a_micrometre_from_the_end_of_a_curved_wall_is_cut() {
         assert!(report.linear() <= tol().linear(), "gap {gap}: {report:?}");
     }
 }
+
+/// Tens of kilometres out the finer tolerance is less than the room the rounding
+/// floor leaves, and still more than the coordinates round by: abutting openings
+/// are cut at it there too (#461).
+#[test]
+fn abutting_openings_far_from_the_origin_are_cut_at_the_finer_tolerance() {
+    let tolerance = Tolerance::new(1e-5, 1e-9).expect("a tolerance");
+    let place = Transform3::from_translation(Vec3::new(5e4, 3.5e4, 0.0));
+    let placed = |solid: ExactBRep| solid.transformed(&place).expect("rigid");
+    let drift = 3e-6 / OUTER;
+    let mut wall = placed(extruded(&sector(OUTER, INNER, 0.0, SWEEP), 0.0, HEIGHT));
+    let spans = [(10.0, 14.0), (14.0, 18.0), (18.0, 22.0)];
+    for (index, (from, to)) in spans.into_iter().enumerate() {
+        let from = deg(from) - if index > 0 { drift } else { 0.0 };
+        let opening = extruded(&wedge(INNER - 0.1, OUTER + 0.1, from, deg(to)), 0.2, 0.5);
+        let opening = placed(opening);
+        let cut = boolean_with_report(&wall, &opening, BooleanOperator::Difference, tolerance);
+        let (next, report) = cut.unwrap_or_else(|e| panic!("opening {index}: {e}"));
+        assert_eq!(report.finer(), index > 0, "opening {index}: {report:?}");
+        assert!(report.linear() <= tolerance.linear() * FINER_FACTOR);
+        let topology = axiolid_topology::audit_brep(next.topology());
+        assert!(topology.is_closed_manifold(), "opening {index}");
+        wall = next;
+    }
+    let want =
+        sector_volume(OUTER, INNER, SWEEP, HEIGHT) - sector_volume(OUTER, INNER, deg(12.0), 0.5);
+    let got = volume(&wall);
+    assert!((got - want).abs() <= 1e-6, "expected {want}, got {got}");
+}

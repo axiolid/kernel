@@ -14,6 +14,10 @@ at a site of (6e5, 5.6e6, 200) it cuts 40 triangles instead of 28 and
 certifies 9.1e-5 instead of 3.2e-5, both within the budget. (E2 is the
 exact compiler's version: there the far faces coincide, and the report
 stops reading exact.)
+
+Not listed, as equivalent since #457: a sliver tool apart from the subject cut
+all the same (`compile_clip`, `lies_apart`). The cut at zero tolerance that a
+sliver falls back to leaves the subject whole, or nothing, as the shortcut says.
 """
 import pathlib
 
@@ -216,9 +220,6 @@ MUTANTS = [
     ("F6z the prism along z met only within the tolerance shares nothing", CLIP,
      "                        Err(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),",
      "                        Err(_) => return Ok(Cover::Misses),"),
-    ("F7 a sliver tool apart from the subject is cut", CLIP,
-     "            Cover::Cuts(tool) if lies_apart(&tool.solid, envelope) => Cover::Misses,",
-     "            Cover::Cuts(tool) if false && lies_apart(&tool.solid, envelope) => Cover::Misses,"),
     ("F8 a sliver the tolerance reads away cuts at no tolerance", CLIP,
      "            Err(_) if tool.sliver => match at_zero_tolerance(&subject, &solid, operator) {",
      "            Err(_) if tool.sliver && false => match at_zero_tolerance(&subject, &solid, operator) {"),

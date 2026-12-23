@@ -19,7 +19,8 @@ B = "crates/algorithms/construction/brep-boolean/src/"
 S, P, R, L = B + "section.rs", B + "split.rs", B + "report.rs", B + "lib.rs"
 D = "crates/algorithms/query/measure/src/exact_domain.rs"
 SLAB = ["-p", "axiolid-mesh-compile", "--release", "--test", "flush_through_cut", "the_exact_compiler_cuts"]
-FAR = ["-p", "axiolid-brep-boolean", "--release", "--test", "far_origin", "--test", "tangent_contact", "--test", "cone_apex"]
+FAR = ["-p", "axiolid-brep-boolean", "--release", "--test", "far_origin", "--test", "tangent_contact", "--test", "cone_apex",
+       "--test", "curved_wall_openings"]
 LIB = ["-p", "axiolid-brep-boolean", "--release", "--lib"]
 ALL = [LIB, FAR, SLAB]
 

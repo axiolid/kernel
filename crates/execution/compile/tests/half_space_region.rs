@@ -280,6 +280,20 @@ fn stand_ins_met_only_within_the_tolerance_cut_at_zero_tolerance() {
     let (solid, exact) = compile(&graph, root).unwrap_or_else(|e| panic!("{e}"));
     assert!(exact);
     assert_eq!(solid.topology().solids().len(), 2);
+    // A slab thinner than that boolean can tell apart is refused by name, not
+    // taken for nothing.
+    let thinner = |d: f64| {
+        let mut g = Graph::new();
+        let block = unit_block(&mut g);
+        let above = g.local_side(Point3::new(0.0, 0.0, 0.5), n);
+        let below = g.local_side(Point3::new(0.0, 0.0, 0.5 + d), -n);
+        let slab = g.meet(above, below);
+        let root = g.minus(block, slab);
+        refusal(g, root)
+    };
+    for d in [1e-12, 1e-14, 1e-16] {
+        named(&thinner(d), "only within the tolerance");
+    }
     // `d` of its unit height, all the way across.
     let volume = exact_properties(&solid, Tolerance::ZERO)
         .expect("measurable")

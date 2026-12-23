@@ -1890,6 +1890,33 @@ mod tests {
         assert_eq!(kept.len(), 2);
     }
 
+    /// Two parameters are one within the tolerance along the curve, however
+    /// large they are, and always within their own rounding (#461).
+    #[test]
+    fn a_slack_is_a_length_and_never_less_than_rounding() {
+        let along = |speed: Scalar| {
+            Curve3::Line(Line3 {
+                origin: Point3::ZERO,
+                direction: Vec3::X * speed,
+            })
+        };
+        let at = |curve: &Curve3, t: Scalar, linear: Scalar| {
+            let tolerance = Tolerance::new(linear, 1e-9).expect("a tolerance");
+            slack_at(curve, t, 1e-9 * (1.0 + t), tolerance)
+        };
+        // Near the origin the share, far out the tolerance, over the speed.
+        assert_eq!(at(&along(1.0), 1.0, 1e-6), 2e-9);
+        assert_eq!(at(&along(1.0), 1e6, 1e-6), 1e-6);
+        assert_eq!(at(&along(4.0), 1e6, 1e-6), 2.5e-7);
+        // A tolerance below what the parameter rounds by does not part it.
+        let rounding = 8.0 * Scalar::EPSILON * (1.0 + 1e6);
+        assert_eq!(at(&along(1.0), 1e6, 1e-13), rounding);
+        let tolerance = Tolerance::new(1e-13, 1e-9).expect("a tolerance");
+        let cuts = vec![0.0, 1e6, (1e6 as Scalar).next_up()];
+        let found = pieces(&along(1.0), cuts, tolerance).expect("pieces");
+        assert_eq!(found.len(), 1);
+    }
+
     fn tol() -> Tolerance {
         Tolerance::METRE
     }
