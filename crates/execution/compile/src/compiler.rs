@@ -1748,10 +1748,9 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
     /// touches itself (#194), and, for a union, where it holds two bodies
     /// within the linear tolerance of each other (#356, #357): the operands
     /// meet there and the boolean, which has no tolerance, left them apart.
-    /// That union is refused by name, [`crate::UNMERGED_UNION_CONTACT`]. A
-    /// difference or an intersection is refused where its result holds a
-    /// skin thinner than the rounding `reach`, [`crate::SKIN_WITHIN_ROUNDING`]
-    /// (#400).
+    /// That union is refused by name, [`crate::UNMERGED_UNION_CONTACT`]. Any
+    /// result that holds a skin thinner than the rounding `reach` is left to
+    /// the referee, or refused, [`crate::SKIN_WITHIN_ROUNDING`] (#400, #434).
     fn cut(
         &self,
         subject: &TriMesh,
@@ -1789,20 +1788,13 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 return Err(CutRefusal::Contact(crate::contact::refusal(&found, eps)));
             }
         }
-        // A difference or an intersection leaves no skin its coordinates
-        // cannot carry (#400): two faces facing each other within the
-        // rounding are residue, and a Solid with them is not decided here.
-        let skin = if matches!(
-            operator,
-            axiolid_core::BooleanOperator::Difference | axiolid_core::BooleanOperator::Intersection
-        ) {
-            axiolid_inspect::thin_sheet(&outcome.mesh, reach).map(|found| PendingSkin {
-                error: crate::skin::refusal(&found, &outcome.mesh, reach, operator),
-                reach,
-            })
-        } else {
-            None
-        };
+        // No boolean leaves a skin its coordinates cannot carry (#400, #434):
+        // two faces facing each other within the rounding are residue, and a
+        // Solid with them is not decided here.
+        let skin = axiolid_inspect::thin_sheet(&outcome.mesh, reach).map(|found| PendingSkin {
+            error: crate::skin::refusal(&found, &outcome.mesh, reach, operator),
+            reach,
+        });
         Ok((outcome, skin))
     }
 

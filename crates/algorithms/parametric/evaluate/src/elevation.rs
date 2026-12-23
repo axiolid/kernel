@@ -129,6 +129,81 @@ pub fn elevation_grade(law: &ElevationLaw, distance: Scalar) -> GeomResult<Scala
     }
 }
 
+/// An intrinsic profile as a plane curve certified below vertical over
+/// `[0, curve.length]`, which reaches past the plan distance it was asked for,
+/// with suprema of the height's first three derivatives in plan distance there
+/// (the third infinite where the curvature law has a seam).
+#[derive(Debug, Clone)]
+pub(crate) struct IntrinsicSpan {
+    pub(crate) curve: Intrinsic2,
+    /// The angle of its start grade.
+    theta0: Scalar,
+    pub(crate) derivatives: [Scalar; 3],
+}
+
+/// [`IntrinsicSpan`] of an [`ElevationLaw::Intrinsic`] over plan distances
+/// `[0, end]` and at least `margin` more; `None` for another law, where it turns
+/// vertical, or for a curvature law with no bound.
+pub(crate) fn intrinsic_span(
+    law: &ElevationLaw,
+    end: Scalar,
+    margin: Scalar,
+) -> Option<IntrinsicSpan> {
+    let ElevationLaw::Intrinsic {
+        height,
+        grade,
+        curvature,
+    } = law
+    else {
+        return None;
+    };
+    checked(*height, *grade, curvature).ok()?;
+    if !(end.is_finite() && end >= 0.0) {
+        return None;
+    }
+    let theta0 = grade.atan();
+    let past = end + margin + 16.0 * INVERSION_TOLERANCE * end.max(1.0);
+    let curve = profile_curve(*height, *grade, curvature, past);
+    let upper = bracket(&curve, theta0, past).ok()?;
+    let derivatives = arc_bounds(&curve, theta0, 0.0, upper)?;
+    Some(IntrinsicSpan {
+        curve: profile_curve(*height, *grade, curvature, upper),
+        theta0,
+        derivatives,
+    })
+}
+
+impl IntrinsicSpan {
+    /// The suprema of the height's first three derivatives in plan distance
+    /// over the arc lengths `[lo, hi]` of the span.
+    pub(crate) fn bounds(&self, lo: Scalar, hi: Scalar) -> Option<[Scalar; 3]> {
+        let end = self.curve.length;
+        arc_bounds(
+            &self.curve,
+            self.theta0,
+            lo.clamp(0.0, end),
+            hi.clamp(0.0, end),
+        )
+    }
+}
+
+/// [`profile_bounds`] of an intrinsic profile over its own arc lengths `[lo,
+/// hi]`, the third infinite where a seam of the curvature law lies inside.
+fn arc_bounds(curve: &Intrinsic2, theta0: Scalar, lo: Scalar, hi: Scalar) -> Option<[Scalar; 3]> {
+    let law = &curve.curvature;
+    let floor = cos_floor(curve, theta0, lo, hi).ok()?;
+    let kappa = curvature_sup(&law.shifted(lo)?, hi - lo)?;
+    let sin = ((1.0 - floor) * (1.0 + floor)).max(0.0).sqrt();
+    let third = if law.seams_within(hi).iter().any(|&seam| seam > lo) {
+        Scalar::INFINITY
+    } else {
+        let rate = curvature_sup(&law.derivative().shifted(lo)?, hi - lo)?;
+        rate / floor.powi(4) + 3.0 * kappa * kappa * sin / floor.powi(5)
+    };
+    let out = [sin / floor, kappa / floor.powi(3), third].map(|v| v * (1.0 + 1e-12));
+    (out[0].is_finite() && out[1].is_finite()).then_some(out)
+}
+
 /// The innermost piece at `distance`, or a named refusal.
 fn leaf(law: &ElevationLaw, distance: Scalar) -> GeomResult<(&ElevationLaw, Scalar)> {
     if !distance.is_finite() {

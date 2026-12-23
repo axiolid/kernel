@@ -153,6 +153,12 @@ fn exact_centre(curve: &Curve3, t: Scalar) -> Point3 {
         Curve3::Banked(b) => (&b.base, b.pivot_at(t).unwrap().0),
         _ => return axiolid_reference::curve::evaluate3(curve, t).unwrap(),
     };
+    if base.elevation == vertical_clothoid() {
+        let level = Elevated3::new(base.plan.as_ref().clone(), ElevationLaw::level(0.0));
+        let mut centre = exact_centre(&Curve3::Elevated(level), t);
+        centre.z = vertical_clothoid_height(t) + pivot;
+        return centre;
+    }
     if matches!(base.plan.as_ref(), Curve2::Chain(_)) {
         let local = chain_local(t);
         let w = world();
@@ -801,27 +807,44 @@ fn chain_local(d: Scalar) -> Vec2 {
     join + Vec2::new(cos * arc.x - sin * arc.y, sin * arc.x + cos * arc.y)
 }
 
-/// A tube along an elevated curve under an intrinsic profile reads points
-/// with no certified error (#481): unbounded by name, where the exact tube
-/// lay 2.8 mm from a mesh certified at 1 mm.
-#[test]
-fn a_disk_under_an_intrinsic_profile_is_unbounded_by_name() {
-    let curve = elevated(
-        &straight(),
-        &ElevationLaw::intrinsic(0.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0)),
-    );
-    let (mesh, report) = compile(
-        |g| disk(g, curve.clone(), 0.3, Some((5.0, 55.0))),
-        &options(1e-3),
-    )
-    .unwrap();
-    volume(&mesh, "intrinsic profile");
-    assert_eq!(report.contributions[0].path, DeviationPath::SweptDisk);
-    assert!(report.bound.is_none(), "{report:?}");
-    let DeviationBound::Unbounded(reason) = &report.contributions[0].bound else {
-        panic!("{:?}", report.contributions[0].bound);
+/// The vertical clothoid of the fixtures below: from grade 1 % into a radius of
+/// 300 over 60 m of its own length.
+fn vertical_clothoid() -> ElevationLaw {
+    ElevationLaw::intrinsic(0.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0))
+}
+
+/// Its exact height at plan distance `t`: the Fresnel series turned by the
+/// start grade, its arc length by bisection.
+fn vertical_clothoid_height(t: Scalar) -> Scalar {
+    let (sin, cos) = 0.01_f64.atan().sin_cos();
+    let at = |s: Scalar| {
+        let f = fresnel(1.0 / 36_000.0, s);
+        Vec2::new(cos * f.x - sin * f.y, sin * f.x + cos * f.y)
     };
-    assert!(reason.contains("no certified error"), "{reason}");
+    let (mut lo, mut hi) = (0.0, 2.0 * t + 1.0);
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        if at(mid).x < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    at(0.5 * (lo + hi)).y
+}
+
+/// A tube under a vertical clothoid is certified against the exact one, over a
+/// straight plan, an arc and a clothoid: its heights are read from a certified
+/// table (#481). They carried no error of their own, and such a tube was
+/// unbounded by name.
+#[test]
+fn a_disk_under_a_vertical_clothoid_is_certified() {
+    for (name, plan) in plans() {
+        let curve = elevated(&plan, &vertical_clothoid());
+        // The last stretch, where the clothoid bends most.
+        let report = assert_tube(name, &curve, 0.3, 1e-3, (40.0, 55.0), "elevated curve");
+        assert!(report.bound.is_some_and(|b| b <= 1e-3), "{report:?}");
+    }
 }
 
 /// A tube along an elevated curve over a chain plan of a line, a cubic and

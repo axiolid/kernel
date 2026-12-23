@@ -9,6 +9,27 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-23
+
+### Added
+
+- `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
+  `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
+- The heights of a profile given by its own curvature (`ElevationLaw::Intrinsic`,
+  a vertical clothoid) are certified: `ElevatedPositionTable` reads them within a
+  bound, over a line or circle plan too, `chord_bound3` charges the evaluated
+  ends their distance from them, and `certifies_flattening3` claims such curves
+  (#481).
+- `ElevatedPositionTable::derivative_bounds`.
+
+### Fixed
+
+- `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law
+  that oscillates fast with a small amplitude. The panels were counted from the
+  turning alone, so `k(s) = 0.01 sin(50 s)` was integrated on panels of two
+  hundred periods each, 1.4e-2 off and discontinuous in `s`. The phase every
+  harmonic runs through is counted as well, and the panel limit is 65,536 (#480).
+
 ## [0.3.25] - 2026-12-22
 
 ### Fixed

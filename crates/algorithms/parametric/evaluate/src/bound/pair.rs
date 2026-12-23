@@ -34,6 +34,11 @@
 //!   `|G(s_i, x_i)| / mu` of the evaluated end, the residual enclosed in
 //!   outward-rounded arithmetic (`SurfaceBoundOracle::point_enclosure`).
 //!
+//! - **In space** (#437) the curve is `c = S1(a)`, so in scaled parameters
+//!   `|c'| <= k |y'|` and `|c''| <= q1 |y'|^2 + k |y''|`, `k^2 = (sup |S1_u| /
+//!   |S1_u|)^2 + (sup |S1_v| / |S1_v|)^2` over the box, and an evaluated point
+//!   lies within `k |G| / mu` of the exact one.
+//!
 //! The boxes are clamped to a B-spline's knot domain: the section lies in
 //! it over the span, as `FaceBound::lens` assumes, and an evaluated end
 //! outside it is refused.
@@ -68,6 +73,71 @@ pub(super) fn chord_bound(
     }
     let chord = Chord::new(section, first, lo, hi)?;
     split_chord(lo, hi, |a, b| chord.piece(a, b))
+}
+
+/// [`chord_bound`] for the section itself, in space (#437): the distance from
+/// it over `[lo, hi]` to the chord of its evaluated ends.
+pub(super) fn space_chord_bound(section: &PairSection3, lo: Scalar, hi: Scalar) -> Option<Scalar> {
+    if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+        return None;
+    }
+    let chord = Chord::new(section, true, lo, hi)?;
+    split_chord(lo, hi, |a, b| chord.certified(a, b)?.in_space())
+}
+
+/// A piece whose system is certified over its boxes, in scaled parameters `y`.
+struct Certified {
+    jets: [BoxJet; 2],
+    mu: Scalar,
+    /// `sup |y'|` and `sup |y''|`.
+    speed: Scalar,
+    bend: Scalar,
+    /// `|G|` at the two evaluated ends.
+    residuals: [Scalar; 2],
+}
+
+impl Certified {
+    /// The piece of one side's pcurve, in that surface's own parameters.
+    fn on_side(&self, side: usize) -> PieceBound {
+        let m = Iv::point(self.jets[side].scale[0].min(self.jets[side].scale[1]));
+        let floor = Iv::point(self.mu).mul(m);
+        PieceBound {
+            slope: Iv::point(self.speed).div(m).hi,
+            bend: Some(Iv::point(self.bend).div(m).hi),
+            start: Iv::point(self.residuals[0]).div(floor).hi,
+            end: Iv::point(self.residuals[1]).div(floor).hi,
+        }
+    }
+
+    /// The piece of the section in space, read off the first surface.
+    fn in_space(&self) -> Option<PieceBound> {
+        let jet = &self.jets[0];
+        let growth = |sup: Scalar, scale: Scalar| Iv::point(sup).div(Iv::point(scale)).sq();
+        let k = growth(jet.bounds.du, jet.scale[0])
+            .add(growth(jet.bounds.dv, jet.scale[1]))
+            .sqrt();
+        let error = |residual: Scalar| k.mul(Iv::point(residual)).div(Iv::point(self.mu)).hi;
+        let bend = turn(jet)
+            .mul(Iv::point(self.speed).sq())
+            .add(k.mul(Iv::point(self.bend)))
+            .hi;
+        let piece = PieceBound {
+            slope: k.mul(Iv::point(self.speed)).hi,
+            bend: jet.bounds.smooth.then_some(bend),
+            start: error(self.residuals[0]),
+            end: error(self.residuals[1]),
+        };
+        (piece.slope.is_finite() && bend.is_finite()).then_some(piece)
+    }
+}
+
+/// `sup |Q[y', y']| / |y'|^2` of one surface in scaled parameters.
+fn turn(jet: &BoxJet) -> Iv {
+    let (a, b) = (Iv::point(jet.scale[0]), Iv::point(jet.scale[1]));
+    Iv::point(jet.bounds.duu)
+        .div(a.mul(a))
+        .add(Iv::point(2.0 * jet.bounds.duv).div(a.mul(b)))
+        .add(Iv::point(jet.bounds.dvv).div(b.mul(b)))
 }
 
 /// A chord of the section, with the oracles of its two surfaces.
@@ -164,12 +234,19 @@ impl Chord<'_> {
         })
     }
 
-    /// One piece `[a, b]`; see the module docs.
+    /// One piece `[a, b]` of the pcurve.
     fn piece(&self, a: Scalar, b: Scalar) -> Option<PieceBound> {
+        Some(
+            self.certified(a, b)?
+                .on_side(if self.first { 0 } else { 1 }),
+        )
+    }
+
+    /// The system certified over a piece `[a, b]`; see the module docs.
+    fn certified(&self, a: Scalar, b: Scalar) -> Option<Certified> {
         let (start, finish) = (self.end(a)?, self.end(b)?);
         let h = Iv::point(b).add(Iv::point(-a)).hi;
         let residual = start.residual.max(finish.residual);
-        let side = if self.first { 0 } else { 1 };
         let hull = |x: Scalar, y: Scalar| (x.min(y), x.max(y));
         let hulls = [0, 1].map(|k| {
             (
@@ -197,13 +274,12 @@ impl Chord<'_> {
                 .hi;
             let reaches = m.map(|m| Iv::point(reach).div(Iv::point(m)).hi);
             if reaches[0] < rho[0] && reaches[1] < rho[1] {
-                let floor = Iv::point(mu).mul(Iv::point(m[side]));
-                let bend = bend(&jets, speed, mu)?;
-                return Some(PieceBound {
-                    slope: Iv::point(speed).div(Iv::point(m[side])).hi,
-                    bend: Some(Iv::point(bend).div(Iv::point(m[side])).hi),
-                    start: Iv::point(start.residual).div(floor).hi,
-                    end: Iv::point(finish.residual).div(floor).hi,
+                return Some(Certified {
+                    bend: bend(&jets, speed, mu)?,
+                    jets,
+                    mu,
+                    speed,
+                    residuals: [start.residual, finish.residual],
                 });
             }
             for k in 0..2 {
@@ -291,13 +367,7 @@ impl Chord<'_> {
 
 /// `sup |y''|` from `|y''| <= |y'|^2 (sqrt 2 q1 + q2) / mu`.
 fn bend(jets: &[BoxJet; 2], speed: Scalar, mu: Scalar) -> Option<Scalar> {
-    let q = jets.map(|j| {
-        let (a, b) = (Iv::point(j.scale[0]), Iv::point(j.scale[1]));
-        Iv::point(j.bounds.duu)
-            .div(a.mul(a))
-            .add(Iv::point(2.0 * j.bounds.duv).div(a.mul(b)))
-            .add(Iv::point(j.bounds.dvv).div(b.mul(b)))
-    });
+    let q = [turn(&jets[0]), turn(&jets[1])];
     let bend = Iv::point(core::f64::consts::SQRT_2.next_up())
         .mul(q[0])
         .add(q[1])
@@ -341,4 +411,4 @@ fn inverse(mut m: [[Scalar; 4]; 4]) -> Option<[[Scalar; 4]; 4]> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

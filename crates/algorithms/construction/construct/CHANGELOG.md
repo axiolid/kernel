@@ -9,6 +9,24 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
+### Added
+
+- A partial turn revolves an arc ending on the axis, centred on it, into a
+  sphere's sector: a half disc about its diameter, as one arc or several, a domed
+  column. It was refused as "centred on the far side" (#464).
+- `revolve_profile_within_rounding`: the exact revolution of an input whose axis,
+  corners on the axis or edges perpendicular to it are off by rounding only, with
+  how far that moved any point of the solid (#465).
+
+### Changed
+
+- A partial turn decides which vertices lie on the axis by the exact sign, as a
+  full turn does. One off it by no more than the tolerance was moved onto it
+  without a word and is refused by name, as is an axis origin out of the profile
+  plane, which was ignored (#464).
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed

@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-brep-boolean"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-construct"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-evaluate"
-version = "0.3.25"
+version = "0.3.26"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.54"
+version = "0.3.55"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -682,7 +682,7 @@ version = "0.1.4"
 
 [[package]]
 name = "axiolid-nurbs"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-overlay"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-reference"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -850,7 +850,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-spatial"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "axiolid-core",
 ]
@@ -893,11 +893,12 @@ dependencies = [
 
 [[package]]
 name = "axiolid-triangulate"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "axiolid-core",
  "axiolid-guarantees",
  "axiolid-predicates",
+ "num-bigint",
 ]
 
 [[package]]

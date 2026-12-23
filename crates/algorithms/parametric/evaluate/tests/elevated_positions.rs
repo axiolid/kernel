@@ -286,18 +286,18 @@ fn a_chord_bound_covers_the_evaluated_ends_of_a_fast_harmonic_plan() {
         let exact = worst_chord_gap(&curve, AMPLITUDE, lo, hi);
         let bound = chord_bound3(&curve, lo, hi).expect("a bound");
         eprintln!("{name}: exact {exact:e}, bound {bound:e}");
-        // The exact curve lies 2.8348e-3 from the chord of the evaluated
-        // ends, 145 times the exact-chord bound `h^2 / 8 k`, 1.95e-5.
-        assert!(exact >= 2.8348e-3, "{name}: the reference moved: {exact:e}");
+        // The exact curve bends 5.85e-6 off its chord, and `h^2 / 8 k` is
+        // 1.95e-5. The evaluated ends were once 2.8e-3 off (#480); the bound
+        // covers the chord between them, whatever they are.
+        assert!(exact >= 5.8e-6, "{name}: the reference moved: {exact:e}");
         assert!(
             bound >= exact,
             "{name}: {bound:e} below the exact {exact:e}"
         );
-        assert!(bound <= 2.9e-3, "{name}: {bound:e} is not tight");
-        // At a point the bound is the evaluated point's distance from the
-        // exact one, 1.4e-2 at 96.5.
+        assert!(bound <= 2.2e-5, "{name}: {bound:e} is not tight");
+        // At a point the bound is what is known of the evaluated point.
         let at = chord_bound3(&curve, 96.5, 96.5).expect("a bound at a point");
-        assert!(at >= 1.39e-2, "{name}: {at:e} at a point");
+        assert!(at > 0.0 && at <= 1e-5, "{name}: {at:e} at a point");
     }
 }
 
@@ -308,8 +308,7 @@ fn a_chord_bound_over_a_smaller_amplitude_still_covers_the_exact_chord() {
     let exact = worst_chord_gap(&curve, 0.002, lo, hi);
     let bound = chord_bound3(&curve, lo, hi).expect("a bound");
     eprintln!("exact {exact:e}, bound {bound:e}");
-    // On main: 2.5e-6 against 5.68e-4.
-    assert!(exact >= 5.6e-4, "the reference moved: {exact:e}");
+    assert!(exact >= 1.1e-6, "the reference moved: {exact:e}");
     assert!(bound >= exact, "{bound:e} below the exact {exact:e}");
 }
 
@@ -349,8 +348,7 @@ fn a_chord_bound_over_a_line_or_a_circle_plan_is_the_exact_chord_bound() {
 
 // --- chain plans (#438) ----------------------------------------------------------
 
-/// A straight 20 m, then the fast harmonic over 100 m: the evaluator's point
-/// is 1.4e-2 off at 116.5.
+/// A straight 20 m, then the fast harmonic over 100 m.
 fn harmonic_chain() -> Curve2 {
     Curve2::Chain(Chain2::new(
         world(),
@@ -402,9 +400,7 @@ fn chain_points(from: Scalar, to: Scalar) -> Vec<(Scalar, Point3)> {
 
 #[test]
 fn a_chord_bound_over_a_chain_plan_covers_the_evaluated_ends() {
-    // The exact-chord bound is 1.95e-5 here, the exact arc 2.8348e-3 from
-    // the chord of the evaluated ends: the chain's evaluated ends are as
-    // far off as the harmonic's alone.
+    // As over the harmonic alone.
     let (lo, hi) = (116.4375, 116.5625);
     for (name, curve) in [("elevated", chain_elevated()), ("banked", chain_banked())] {
         // A banked curve is never claimed whole; the elevated one is.
@@ -421,17 +417,14 @@ fn a_chord_bound_over_a_chain_plan_covers_the_evaluated_ends() {
             })
             .fold(0.0, Scalar::max);
         let bound = chord_bound3(&curve, lo, hi).expect("a bound");
-        assert!(exact >= 2.8348e-3, "{name}: the reference moved: {exact:e}");
+        assert!(exact >= 5.8e-6, "{name}: the reference moved: {exact:e}");
         assert!(
             bound >= exact,
             "{name}: {bound:e} below the exact {exact:e}"
         );
-        assert!(bound <= 2.9e-3, "{name}: {bound:e} is not tight");
+        assert!(bound <= 2.2e-5, "{name}: {bound:e} is not tight");
         let at = chord_bound3(&curve, 116.5, 116.5).expect("a bound at a point");
-        assert!(
-            (1.39e-2..=1.5e-2).contains(&at),
-            "{name}: {at:e} at a point"
-        );
+        assert!(at > 0.0 && at <= 1e-5, "{name}: {at:e} at a point");
     }
 }
 
@@ -641,4 +634,100 @@ fn a_shared_reader_covers_the_evaluated_ends_of_a_fast_harmonic_plan() {
             );
         }
     }
+}
+
+/// The bound of a short span covers how far its evaluated ends are off, both of
+/// them: at a site's coordinates each is rounded by up to half a nanometre,
+/// where the curve bends less than a femtometre off its chord.
+#[test]
+fn a_short_chord_bound_covers_the_rounding_of_both_ends() {
+    let site = Point2::new(612_345.0, 5_612_345.0);
+    let axes = world();
+    let at = |origin: Point2| Frame2 {
+        origin,
+        x: axes.x,
+        y: axes.y,
+    };
+    let law = CurvatureLaw::Sinusoid {
+        mean: 0.0,
+        amplitude: AMPLITUDE,
+        angular_frequency: FREQUENCY,
+        phase: 0.0,
+    };
+    let plan = |origin| Curve2::Intrinsic(Intrinsic2::new(at(origin), law.clone(), 100.0));
+    let chain = |origin| {
+        Curve2::Chain(Chain2::new(
+            at(origin),
+            vec![ChainPiece2::Intrinsic {
+                curvature: law.clone(),
+                length: 100.0,
+            }],
+        ))
+    };
+    let elevated = |plan| {
+        Curve3::Elevated(Elevated3::new(
+            plan,
+            ElevationLaw::constant_grade(0.0, 0.04),
+        ))
+    };
+    let mut uneven = 0;
+    for (far, near) in [
+        (elevated(plan(site)), elevated(plan(Point2::ZERO))),
+        (elevated(chain(site)), elevated(chain(Point2::ZERO))),
+    ] {
+        // The site's coordinates are whole, so taking them off is exact.
+        let off = |s: Scalar| {
+            let p = evaluate3(&far, s).unwrap() - Vec3::new(site.x, site.y, 0.0);
+            p.distance(evaluate3(&near, s).unwrap())
+        };
+        for k in 0..60 {
+            let (lo, hi) = (1.61 * Scalar::from(k), 1.61 * Scalar::from(k) + 1e-6);
+            let bound = chord_bound3(&far, lo, hi).expect("a bound");
+            let (a, b) = (off(lo), off(hi));
+            // The near point is good to a picometre.
+            assert!(
+                bound + 1e-12 >= a.max(b),
+                "[{lo}, {hi}]: {bound:e}, {a:e}, {b:e}"
+            );
+            assert!(bound < 1e-6, "[{lo}, {hi}]: {bound:e}");
+            uneven += usize::from((a - b).abs() > 1e-10);
+        }
+    }
+    assert!(
+        uneven > 20,
+        "{uneven} spans with ends of different rounding"
+    );
+}
+
+/// A long straight span starts where its evaluated point is exact and ends
+/// where it is rounded: the bound is the far end's, not the near one's.
+#[test]
+fn a_long_straight_span_is_charged_the_end_that_is_off() {
+    let direction = Vec2::new(0.6, 0.8);
+    let mut charged = 0;
+    for k in 1..40 {
+        let length = 123_456.789 * Scalar::from(k);
+        let plan = Curve2::Intrinsic(Intrinsic2::new(
+            Frame2 {
+                origin: Point2::ZERO,
+                x: direction,
+                y: Vec2::new(-direction.y, direction.x),
+            },
+            CurvatureLaw::straight(),
+            length,
+        ));
+        let curve = Curve3::Elevated(Elevated3::new(plan, ElevationLaw::constant_grade(0.0, 0.0)));
+        let end = evaluate3(&curve, length).unwrap();
+        // `end - direction * length`, exactly: one rounding each.
+        let off = Vec2::new(
+            direction.x.mul_add(length, -end.x),
+            direction.y.mul_add(length, -end.y),
+        )
+        .length();
+        let bound = chord_bound3(&curve, 0.0, length).expect("a bound");
+        let start = chord_bound3(&curve, 0.0, 0.0).expect("a bound at the start");
+        assert!(bound >= off, "{length}: {bound:e} below {off:e}");
+        charged += usize::from(off > start);
+    }
+    assert!(charged > 10, "{charged} ends off by more than the start");
 }

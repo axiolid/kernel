@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-23
+
+### Changed
+
+- `Region::new` and `Region::translate` write a polygon whose own rings cut its
+  inside apart, such as a hole touching its outer ring twice, as its pieces, and
+  leave out one its holes cover. `component_count` counted it as one component,
+  and it compared unequal to the same set given piece by piece (#467).
+
 ## [0.4.3] - 2026-12-22
 
 ### Fixed

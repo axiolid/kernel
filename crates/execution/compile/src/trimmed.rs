@@ -37,16 +37,22 @@
 //! counts are chosen from the bounds over the whole rectangle so that each
 //! half fits half the chord budget, and every cell is then certified with
 //! its own bounds; the worst is the reported [`DeviationBound::Certified`].
-//! A cell a B-spline knot line of full multiplicity crosses has no
-//! second-derivative bound across it and is reported
+//! Lines where the surface's tangent may jump (a B-spline's knot of full
+//! multiplicity, a corner of a swept curve) are grid lines, since a cell across
+//! one has no second-derivative bound and would be reported
 //! [`DeviationBound::Unbounded`] by name.
+//!
+//! The basis is read through the tessellator's [`Support`], so a
+//! surface of revolution or of linear extrusion is trimmed as an atomic surface
+//! is (#455): along `u` a revolution turns and along `v` its profile runs, and an
+//! extrusion the other way round.
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation};
 use axiolid_core::Scalar;
 use axiolid_mesh::TriMesh;
 use axiolid_model::{GeometryGraph, GeometryNode, NodeId};
-use axiolid_reference::bound::SurfaceBoundOracle;
 
+use crate::brep::{relation_support, Support, SupportOracle};
 use crate::deviation::DeviationBound;
 
 /// Cells along one parameter.
@@ -65,7 +71,9 @@ pub(crate) struct Trim {
 }
 
 /// Mesh `basis` over the trim within the options' chord budget: the mesh,
-/// the basis's surface family, and the certified bound.
+/// the basis's surface family, and the certified bound. The basis is an atomic
+/// surface or a relation the tessellator reads: a surface of revolution, one of
+/// linear extrusion or a ruled one (#455).
 pub(crate) fn rectangular(
     graph: &GeometryGraph,
     basis: NodeId,
@@ -73,11 +81,14 @@ pub(crate) fn rectangular(
     options: &ExecutionOptions,
 ) -> GeomResult<(TriMesh, &'static str, DeviationBound)> {
     let surface = match graph.get(basis) {
-        Some(GeometryNode::Surface(surface)) => surface,
-        Some(GeometryNode::SurfaceRelation(_)) => {
-            return Err(refused(
-                "a rectangular trim of a surface relation: only an atomic surface is trimmed",
-            ))
+        Some(GeometryNode::Surface(surface)) => Support::Surface(surface),
+        Some(GeometryNode::SurfaceRelation(node)) => {
+            relation_support(graph, node)?.ok_or_else(|| {
+                refused(
+                    "a rectangular trim of a surface relation other than a revolution, a linear \
+                     extrusion or a ruled surface",
+                )
+            })?
         }
         Some(_) => {
             return Err(GeomError::InvalidInput(format!(
@@ -90,34 +101,50 @@ pub(crate) fn rectangular(
             )))
         }
     };
-    let (u_period, v_period) = crate::brep::surface_periods(surface);
+    let (u_period, v_period) = surface.periods();
     let (u0, u1) = span(trim.u, trim.u_sense, u_period, "u")?;
     let (v0, v1) = span(trim.v, trim.v_sense, v_period, "v")?;
-    let oracle = SurfaceBoundOracle::new(surface).ok_or_else(|| {
+    let (u_domain, v_domain) = surface.open_domain();
+    let holds = |(lo, hi): (Scalar, Scalar), (from, to): (Scalar, Scalar)| {
+        let slack = 1e-12 * (1.0 + from.abs().max(to.abs()));
+        lo <= from + slack && to - slack <= hi
+    };
+    if !(holds(u_domain, (u0, u1)) && holds(v_domain, (v0, v1))) {
+        return Err(outside());
+    }
+    let oracle = SupportOracle::new(surface).ok_or_else(|| {
         refused("a rectangular trim of a surface with no certified derivative bounds")
     })?;
-    let whole = oracle.bounds((u0, u1), (v0, v1)).ok_or_else(|| {
-        GeomError::InvalidInput(
-            "the trimmed surface is not defined over its whole rectangle (a cone past its apex)"
-                .into(),
-        )
-    })?;
     let chord = crate::compiler::chord_error(options);
-    let [a, b, c] = whole.interpolation;
-    let nu = cells(u1 - u0, a + b, chord)?;
-    let nv = cells(v1 - v0, c + b, chord)?;
+    // The grid's lines run along the surface's breaks (#466), so that no cell
+    // is bounded to first order across one; the partials are the worst of the
+    // stretches between them.
+    let [u_breaks, v_breaks] = surface.breaks();
+    let us = stretches(u0, u1, u_period, &u_breaks);
+    let vs = stretches(v0, v1, v_period, &v_breaks);
+    let [mut a, mut b, mut c] = [0.0; 3];
+    for u in us.windows(2) {
+        for v in vs.windows(2) {
+            let whole = oracle
+                .bounds((u[0], u[1]), (v[0], v[1]))
+                .ok_or_else(outside)?;
+            let [x, y, z] = whole.interpolation;
+            (a, b, c) = (x.max(a), y.max(b), z.max(c));
+        }
+    }
+    let us = grid(&us, a + b, chord)?;
+    let vs = grid(&vs, c + b, chord)?;
+    let (nu, nv) = (us.len() - 1, vs.len() - 1);
     if nu.saturating_mul(nv) > MAX_CELLS {
         return Err(GeomError::BudgetExceeded {
             resource: "trimmed surface cells",
         });
     }
-    let us = grid(u0, u1, nu);
-    let vs = grid(v0, v1, nv);
 
     let mut positions = Vec::with_capacity((nu + 1) * (nv + 1));
     for &u in &us {
         for &v in &vs {
-            positions.push(axiolid_reference::surface::evaluate(surface, u, v)?);
+            positions.push(surface.evaluate(u, v)?);
         }
     }
     let flip = trim.u_sense != trim.v_sense;
@@ -134,9 +161,7 @@ pub(crate) fn rectangular(
                     let bound = 0.125 * ((a + b) * hu * hu + (c + b) * hv * hv);
                     worst = worst.max(bound * (1.0 + 1e-12));
                 }
-                Some(_) => {
-                    unbounded = Some("a B-spline knot line of full multiplicity crosses a cell")
-                }
+                Some(_) => unbounded = Some("a break of the surface's tangent crosses a cell"),
                 None => unbounded = Some("the surface has no certified bound over a cell"),
             }
             let corners = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
@@ -162,11 +187,15 @@ pub(crate) fn rectangular(
         Some(reason) => DeviationBound::Unbounded(reason),
         None => DeviationBound::Certified(worst),
     };
-    Ok((
-        TriMesh::new(positions, indices),
-        crate::brep::surface_family(surface),
-        bound,
-    ))
+    Ok((TriMesh::new(positions, indices), surface.family(), bound))
+}
+
+fn outside() -> GeomError {
+    GeomError::InvalidInput(
+        "the trimmed surface is not defined over its whole rectangle (a cone past its apex, a \
+         spline past its knots, a swept curve past its end)"
+            .into(),
+    )
 }
 
 fn refused(input: &'static str) -> GeomError {
@@ -230,15 +259,34 @@ fn cells(length: Scalar, k: Scalar, chord: Scalar) -> GeomResult<usize> {
     Ok((count as usize).max(1))
 }
 
-/// `n + 1` parameters from `lo` to `hi`, both ends exact.
-fn grid(lo: Scalar, hi: Scalar, n: usize) -> Vec<Scalar> {
-    (0..=n)
-        .map(|i| {
-            if i == n {
-                hi
-            } else {
-                lo + (hi - lo) * (i as Scalar / n as Scalar)
-            }
-        })
+/// `lo`, the breaks strictly inside, moved by whole periods, and `hi`.
+fn stretches(lo: Scalar, hi: Scalar, period: Option<Scalar>, breaks: &[Scalar]) -> Vec<Scalar> {
+    let slack = 1e-12 * (1.0 + lo.abs().max(hi.abs()));
+    let mut inner: Vec<Scalar> = Vec::new();
+    for &at in breaks {
+        let turns = period.map_or(0..=0, |p| {
+            ((lo - at) / p).ceil() as i64..=((hi - at) / p).floor() as i64
+        });
+        inner.extend(turns.map(|k| at + k as Scalar * period.unwrap_or(0.0)));
+    }
+    inner.retain(|&at| at > lo + slack && at < hi - slack);
+    inner.sort_by(Scalar::total_cmp);
+    inner.dedup_by(|b, a| *b - *a <= slack);
+    core::iter::once(lo)
+        .chain(inner)
+        .chain(core::iter::once(hi))
         .collect()
+}
+
+/// The parameters of a grid through every line of `stretches`, each stretch cut
+/// into cells for `k` ([`cells`]); its ends exact.
+fn grid(stretches: &[Scalar], k: Scalar, chord: Scalar) -> GeomResult<Vec<Scalar>> {
+    let mut out = vec![stretches[0]];
+    for ends in stretches.windows(2) {
+        let (lo, hi) = (ends[0], ends[1]);
+        let n = cells(hi - lo, k, chord)?;
+        out.extend((1..n).map(|i| lo + (hi - lo) * (i as Scalar / n as Scalar)));
+        out.push(hi);
+    }
+    Ok(out)
 }

@@ -369,3 +369,62 @@ fn arc_length_outside_the_curve_is_refused() {
         "the end itself is inside"
     );
 }
+
+/// The space curve resolves a fast ripple in either law: without torsion it is
+/// the planar curve, and one in the torsion follows an integration on shorter
+/// panels (#480).
+#[test]
+fn a_fast_ripple_is_resolved_in_space() {
+    let ripple = |amplitude: f64, angular_frequency: f64| CurvatureLaw::Sinusoid {
+        mean: 0.0,
+        amplitude,
+        angular_frequency,
+        phase: 0.3,
+    };
+    let start = start_frame();
+    let flat = Intrinsic3 {
+        start,
+        curvature: ripple(0.01, 50.0),
+        torsion: CurvatureLaw::straight(),
+        length: 100.0,
+    };
+    let plan = Intrinsic2::new(
+        Frame2 {
+            origin: Point2::ZERO,
+            x: Vec2::X,
+            y: Vec2::Y,
+        },
+        ripple(0.01, 50.0),
+        100.0,
+    );
+    for s in [12.3, 77.7, 96.5] {
+        let (space, plane) = (
+            frenet_point(&flat, s).expect("evaluates") - start.origin,
+            intrinsic_point(&plan, s).expect("evaluates"),
+        );
+        let off = (space.dot(start.x) - plane.x).hypot(space.dot(start.y) - plane.y);
+        assert!(off < 1e-7, "{off:e} off at {s}");
+    }
+    // The torsion's ripple alone asks for the same panels: against the same law
+    // cut into pieces, whose seams force panels of a quarter radian.
+    let torsion = ripple(4.0, 50.0);
+    let seams: Vec<f64> = (1..800).map(|k| 0.005 * f64::from(k)).collect();
+    let pieces = core::iter::once(0.0)
+        .chain(seams.iter().copied())
+        .map(|at| torsion.shifted(at).expect("a finite shift"))
+        .collect();
+    let twisted = |torsion: CurvatureLaw| Intrinsic3 {
+        start,
+        curvature: CurvatureLaw::circular(0.5),
+        torsion,
+        length: 4.0,
+    };
+    let fine = twisted(CurvatureLaw::piecewise(seams, pieces));
+    let whole = twisted(torsion);
+    for s in [3.3, 4.0] {
+        let off = (frenet_point(&whole, s).expect("evaluates")
+            - frenet_point(&fine, s).expect("evaluates"))
+        .length();
+        assert!(off < 5e-7, "{off:e} off at {s}");
+    }
+}

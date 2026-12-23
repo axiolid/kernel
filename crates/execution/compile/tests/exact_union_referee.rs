@@ -26,7 +26,8 @@ use axiolid_mesh_compile::deviation::{
     SNAPPED_OPERANDS, TOLERANCE_READINGS,
 };
 use axiolid_mesh_compile::{
-    DeviationBound, DeviationReport, ReferenceMeshCompiler, UNMERGED_UNION_CONTACT,
+    DeviationBound, DeviationReport, ReferenceMeshCompiler, SKIN_WITHIN_ROUNDING,
+    UNMERGED_UNION_CONTACT,
 };
 use axiolid_mesh_compile_contract::{MeshClosure, MeshCompiler};
 use axiolid_model::{
@@ -248,6 +249,40 @@ fn a_union_under_differently_composed_turns_is_one_solid() {
     }
 }
 
+/// A prism over `corners`, moved by `place`, written in place.
+fn in_place(
+    g: &mut Graph,
+    corners: &[(Scalar, Scalar)],
+    place: Transform3,
+    depth: Scalar,
+) -> NodeId {
+    let corners: Vec<Point2> = corners
+        .iter()
+        .map(|&(x, y)| {
+            let p = place.transform_point3(Vec3::new(x, y, 0.0));
+            Point2::new(p.x, p.y)
+        })
+        .collect();
+    let n = corners.len();
+    let sides = (0..n)
+        .map(|i| ProfileSegment {
+            curve: Curve2::Line(Line2 {
+                origin: corners[i],
+                direction: corners[(i + 1) % n] - corners[i],
+            }),
+            domain: Interval::UNIT,
+            same_sense: true,
+        })
+        .collect();
+    let profile = Profile::Contour(ContourProfile {
+        outer: Contour::new(sides),
+        holes: Vec::new(),
+    });
+    g.extruded(profile, depth)
+}
+
+const COLUMN: [(Scalar, Scalar); 4] = [(-0.2, -0.25), (0.2, -0.25), (0.2, 0.25), (-0.2, 0.25)];
+
 /// A column written in place, its turn in its profile, and a corbel placed on
 /// one of its faces: no frame, so the mesh boolean cuts them in the world. The
 /// referee fuses what that leaves cracked, pinched or apart.
@@ -258,25 +293,7 @@ fn a_union_without_a_frame_the_mesh_cut_cracks_is_decided_by_the_referee() {
         let face = k % FACES.len();
         let (column_at, corbel_at) = placements(theta(k), face, Vec3::ZERO);
         let mut g = Graph::new();
-        let corners = [(-0.2, -0.25), (0.2, -0.25), (0.2, 0.25), (-0.2, 0.25)].map(|(x, y)| {
-            let p = column_at.transform_point3(Vec3::new(x, y, 0.0));
-            Point2::new(p.x, p.y)
-        });
-        let sides = (0..4)
-            .map(|i| ProfileSegment {
-                curve: Curve2::Line(Line2 {
-                    origin: corners[i],
-                    direction: corners[(i + 1) % 4] - corners[i],
-                }),
-                domain: Interval::UNIT,
-                same_sense: true,
-            })
-            .collect();
-        let profile = Profile::Contour(ContourProfile {
-            outer: Contour::new(sides),
-            holes: Vec::new(),
-        });
-        let column = g.extruded(profile, 6.0);
+        let column = in_place(&mut g, &COLUMN, column_at, 6.0);
         let corbel = g.prism(FACES[face].1, 0.5);
         let corbel = g.placed(corbel, corbel_at);
         let root = g.union(column, corbel, BooleanOperator::Union);
@@ -672,5 +689,60 @@ fn a_shared_frame_that_holds_unsettled_contact_yields_to_the_referee() {
             || detail_bound(&report, REFEREED_UNION_EXACT).is_some(),
         "{:?}",
         report.contributions
+    );
+}
+
+/// A corbel let into the column on one half and flush with its face on the
+/// other is one body whatever the faces do, so nothing about its bodies shows a
+/// crack left between the flush ones. A union that holds one, thinner than its
+/// coordinates' rounding, is decided by the exact referee or refused by name,
+/// as a difference is; it was returned as a Solid where the referee refused
+/// (#434).
+#[test]
+fn a_union_never_holds_a_crack_within_rounding() {
+    let (mut whole, mut refused) = (0, 0);
+    // The column stands on z = 0, as its profile does.
+    for site in [Vec3::ZERO, Vec3::new(FAR.x, FAR.y, 0.0)] {
+        for k in 200..220 {
+            let turn = 0.001 + k as Scalar * 0.010_415_9;
+            let half = Transform3::from_rotation_z(turn / 2.0);
+            let place = Transform3::from_translation(site);
+            let mut g = Graph::new();
+            let column_at = place * Transform3::from_rotation_z(turn);
+            let column = in_place(&mut g, &COLUMN, column_at, 6.0);
+            let corbel = [
+                (0.1, -0.1),
+                (0.5, -0.1),
+                (0.5, 0.15),
+                (0.2, 0.15),
+                (0.2, 0.0),
+                (0.1, 0.0),
+            ];
+            let corbel = in_place(&mut g, &corbel, Transform3::IDENTITY, 0.5);
+            let lift = Transform3::from_translation(Vec3::new(0.0, 0.0, 3.0));
+            let corbel = g.placed(corbel, place * half * half * lift);
+            let root = g.union(column, corbel, BooleanOperator::Union);
+            let (graph, root) = g.finish(root);
+            match compile(&graph, root) {
+                Ok((mesh, closure)) => {
+                    assert_eq!(closure, MeshClosure::Solid);
+                    assert_eq!(component_count(&mesh), 1);
+                    let crack = axiolid_inspect::thin_sheet(&mesh, 1e-8);
+                    assert!(crack.is_none(), "turn {k}: {crack:?}");
+                    whole += 1;
+                }
+                Err(GeomError::Degenerate(text)) => {
+                    assert!(text.starts_with(SKIN_WITHIN_ROUNDING), "{text}");
+                    assert!(text.contains("Union result"), "{text}");
+                    assert!(text.contains("the exact referee refused"), "{text}");
+                    refused += 1;
+                }
+                Err(error) => panic!("turn {k}: {error}"),
+            }
+        }
+    }
+    assert!(
+        whole >= 30 && refused >= 1,
+        "{whole} whole, {refused} refused"
     );
 }

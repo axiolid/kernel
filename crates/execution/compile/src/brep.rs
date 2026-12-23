@@ -135,7 +135,7 @@
 //! caps beyond which the bound is reported as it stands.
 
 use self::pole::{fan_rows, pole_ring, split_fan, Fan, UseSamples};
-use self::support::{Support, SupportOracle};
+pub(crate) use self::support::{Support, SupportOracle};
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Vec3};
 
@@ -162,6 +162,7 @@ mod view;
 #[cfg(test)]
 mod exact_tests;
 
+pub(crate) use view::relation_support;
 use view::{Pcurve, ResolvedBRep};
 
 const MAX_BREP_FACES: usize = 1 << 16;

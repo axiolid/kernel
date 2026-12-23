@@ -6,7 +6,11 @@
 //! random order, which made the walk the dominant cost once adjacency was
 //! kept locally (#268). A coarse grid over the input's bounding box
 //! remembers, per cell, the last vertex inserted there; the walk starts
-//! from a triangle at that vertex, a few triangles from the target.
+//! from a triangle at that vertex, a few triangles from the target. While the
+//! grid is still mostly empty the first quarter of the points would find
+//! nothing in their cell and walk the long way, so coarser grids stand above
+//! it, each a quarter as wide: the finest one with a vertex in the point's cell
+//! answers (#495).
 //!
 //! The hint only changes where the walk starts, never what it finds when
 //! the point lies strictly inside a triangle: that triangle is the only one
@@ -21,57 +25,75 @@ use axiolid_core::Point2;
 /// No vertex recorded for a cell.
 const EMPTY: u32 = u32::MAX;
 
-/// The last vertex inserted in each cell of a grid over the input.
+/// The last vertex inserted in each cell of a grid over the input, and of
+/// coarser grids above it.
 #[derive(Debug, Clone)]
 pub(crate) struct CellHints {
     min: Point2,
-    /// Cells per unit length.
+    /// Cells of the finest grid per unit length.
     scale: f64,
-    /// Cells along each axis.
-    side: usize,
-    cells: Vec<u32>,
+    /// The grids, finest first: cells along each axis, and the cells.
+    levels: Vec<(usize, Vec<u32>)>,
 }
+
+/// How many cells of one grid, along each axis, one cell of the next holds.
+const COARSER: usize = 4;
 
 impl CellHints {
     /// A grid of about one cell per four points over `[min, max]`.
     pub(crate) fn new(min: Point2, max: Point2, points: usize) -> Self {
-        let side = ((points / 4) as f64).sqrt().ceil().max(1.0) as usize;
+        let mut side = ((points / 4) as f64).sqrt().ceil().max(1.0) as usize;
         let span = (max.x - min.x).max(max.y - min.y);
         let scale = if span > 0.0 && span.is_finite() {
             side as f64 / span
         } else {
             0.0
         };
-        Self {
-            min,
-            scale,
-            side,
-            cells: vec![EMPTY; side * side],
+        let mut levels = Vec::new();
+        loop {
+            levels.push((side, vec![EMPTY; side * side]));
+            if side <= COARSER {
+                break;
+            }
+            side = side.div_ceil(COARSER);
         }
+        Self { min, scale, levels }
     }
 
-    /// The cell `p` falls in, clamped to the grid.
-    fn cell(&self, p: Point2) -> usize {
+    /// The cell of the finest grid `p` falls in along each axis, clamped to it.
+    fn cell(&self, p: Point2) -> [usize; 2] {
         // `as usize` saturates, and maps NaN to 0.
-        let ix = (((p.x - self.min.x) * self.scale) as usize).min(self.side - 1);
-        let iy = (((p.y - self.min.y) * self.scale) as usize).min(self.side - 1);
-        iy * self.side + ix
+        let last = self.levels[0].0 - 1;
+        [
+            (((p.x - self.min.x) * self.scale) as usize).min(last),
+            (((p.y - self.min.y) * self.scale) as usize).min(last),
+        ]
     }
 
-    /// The last vertex recorded in `p`'s cell.
+    /// The last vertex recorded in `p`'s cell of the finest grid that has one.
     pub(crate) fn get(&self, p: Point2) -> Option<u32> {
         #[cfg(test)]
         if tests::UNHINTED.with(std::cell::Cell::get) {
             return None;
         }
-        let v = self.cells[self.cell(p)];
-        (v != EMPTY).then_some(v)
+        let [mut x, mut y] = self.cell(p);
+        for (side, cells) in &self.levels {
+            let v = cells[y * side + x];
+            if v != EMPTY {
+                return Some(v);
+            }
+            (x, y) = (x / COARSER, y / COARSER);
+        }
+        None
     }
 
-    /// Record `v`, at `p`, as its cell's last vertex.
+    /// Record `v`, at `p`, as its cells' last vertex.
     pub(crate) fn set(&mut self, p: Point2, v: u32) {
-        let cell = self.cell(p);
-        self.cells[cell] = v;
+        let [mut x, mut y] = self.cell(p);
+        for (side, cells) in &mut self.levels {
+            cells[y * *side + x] = v;
+            (x, y) = (x / COARSER, y / COARSER);
+        }
     }
 }
 
@@ -121,6 +143,11 @@ pub(crate) mod tests {
             "hinted walks took {hinted} steps, unhinted {unhinted}"
         );
         assert!(hinted < 12 * points.len(), "{hinted} steps for 1500 points");
+        // A walk stays as short for more points: the early ones find a vertex in
+        // a coarser cell.
+        let points = random(6_000, 1.0, 0x2684);
+        let (_, hinted) = run(&points, &[], true);
+        assert!(hinted < 7 * points.len(), "{hinted} steps for 6000 points");
     }
 
     #[test]

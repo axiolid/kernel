@@ -12,7 +12,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation};
 use axiolid_core::{BooleanOperator, Frame3, Point3, Scalar, Tolerance, Vec3};
-use axiolid_curve::KnotSpec;
+use axiolid_curve::{BSplineCurve3, Circle3, Curve3, Ellipse3, KnotSpec};
 use axiolid_measure::proximity::closest_point_on_triangle;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
@@ -106,12 +106,25 @@ fn distance_to_mesh(mesh: &TriMesh, p: Point3) -> Scalar {
         .fold(Scalar::INFINITY, Scalar::min)
 }
 
-/// The report's bound is certified, within the budget, and no sampled
-/// exact point lies farther from the mesh; the largest sampled distance.
+/// [`within_bound_of`] an atomic surface, by its exact evaluation.
 fn within_bound(
     outcome: &CompileOutcome,
     report: &DeviationReport,
     surface: &Surface,
+    u: (Scalar, Scalar),
+    v: (Scalar, Scalar),
+    family: &str,
+) -> Scalar {
+    let exact = |u, v| axiolid_reference::surface::evaluate(surface, u, v).unwrap();
+    within_bound_of(outcome, report, &exact, u, v, family)
+}
+
+/// The report's bound is certified, within the budget, and no sampled
+/// exact point lies farther from the mesh; the largest sampled distance.
+fn within_bound_of(
+    outcome: &CompileOutcome,
+    report: &DeviationReport,
+    exact: &dyn Fn(Scalar, Scalar) -> Point3,
     (u0, u1): (Scalar, Scalar),
     (v0, v1): (Scalar, Scalar),
     family: &str,
@@ -130,7 +143,7 @@ fn within_bound(
         for j in 0..=n {
             let u = u0 + (u1 - u0) * (i as Scalar + 0.37) / (n as Scalar + 1.0);
             let v = v0 + (v1 - v0) * (j as Scalar + 0.61) / (n as Scalar + 1.0);
-            let p = axiolid_reference::surface::evaluate(surface, u, v).unwrap();
+            let p = exact(u, v);
             let d = distance_to_mesh(&outcome.mesh, p);
             assert!(
                 d <= bound + 1e-12 * p.abs().max_element().max(1.0),
@@ -259,20 +272,18 @@ fn a_trimmed_bspline_and_a_sphere_over_its_pole_are_within_their_bounds() {
     assert!(within_bound(&outcome, &report, &spline, u, v, "B-spline surface") > 0.0);
 
     // A knot of full multiplicity is a crease no second derivative
-    // crosses: the cells over it are unbounded, by name, not guessed.
+    // crosses: a line of the grid runs along it, off the uniform cells, so
+    // every cell keeps its bound (#466).
     let Surface::BSpline(mut creased) = spline else {
         unreachable!()
     };
-    creased.v_knots = vec![0.0, 0.5, 1.0];
+    creased.v_knots = vec![0.0, 0.437, 1.0];
     creased.v_multiplicities = vec![3, 2, 3];
-    let t = trimmed(Surface::BSpline(creased), u, v, true, true);
+    let creased = Surface::BSpline(creased);
+    let t = trimmed(creased.clone(), u, v, true, true);
     let (outcome, report) = compile(&t).unwrap();
     assert_eq!(outcome.closure, MeshClosure::Surface);
-    assert_eq!(report.bound, None);
-    assert!(report.unbounded().any(|c| matches!(
-        c.bound,
-        DeviationBound::Unbounded(reason) if reason.contains("knot line")
-    )));
+    within_bound(&outcome, &report, &creased, u, v, "B-spline surface");
 
     // A cap of a sphere from 30 degrees below its pole over the top: the
     // pole row collapses, and no triangle there has two equal corners.
@@ -291,6 +302,166 @@ fn a_trimmed_bspline_and_a_sphere_over_its_pole_are_within_their_bounds() {
         );
     }
     within_bound(&outcome, &report, &sphere, u, v, "sphere");
+}
+
+/// A trim of a relation swept from `curve`, built by `relation`.
+fn trimmed_relation(
+    curve: Curve3,
+    relation: impl Fn(NodeId) -> SurfaceRelation,
+    u: (Scalar, Scalar),
+    v: (Scalar, Scalar),
+    senses: (bool, bool),
+) -> Trimmed {
+    let mut b = GeometryGraphBuilder::new();
+    let curve = b.push(GeometryNode::Curve3(curve)).unwrap();
+    let basis = b
+        .push(GeometryNode::SurfaceRelation(relation(curve)))
+        .unwrap();
+    let root = b
+        .push(GeometryNode::SurfaceRelation(
+            SurfaceRelation::RectangularTrimmed {
+                basis,
+                u,
+                v,
+                u_sense: senses.0,
+                v_sense: senses.1,
+            },
+        ))
+        .unwrap();
+    Trimmed {
+        graph: b.finish(vec![root]).unwrap(),
+        root,
+    }
+}
+
+/// The polyline through `points` as a spline of degree 1, a corner at every
+/// whole parameter.
+fn polyline(points: Vec<Point3>) -> Curve3 {
+    let last = points.len() - 1;
+    let ends = |k: usize| if k == 0 || k == last { 2 } else { 1 };
+    Curve3::BSpline(BSplineCurve3 {
+        degree: 1,
+        knots: (0..=last).map(|k| k as Scalar).collect(),
+        multiplicities: (0..=last).map(ends).collect(),
+        control_points: points,
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    })
+}
+
+/// The sheet's middle faces `S_u x S_v` of the closed form, turned by the
+/// senses.
+fn faces(
+    mesh: &TriMesh,
+    exact: &dyn Fn(Scalar, Scalar) -> Point3,
+    (u, v): (Scalar, Scalar),
+) -> bool {
+    let h = 1e-6;
+    let su = exact(u + h, v) - exact(u - h, v);
+    let sv = exact(u, v + h) - exact(u, v - h);
+    mean_normal(mesh).dot(su.cross(sv)) > 0.0
+}
+
+/// Rectangular trims of a surface of revolution and of linear extrusion are
+/// meshed like an atomic surface's, against their closed forms (#455).
+#[test]
+fn a_trimmed_relation_is_within_its_bound_of_its_closed_form() {
+    let f = frame();
+    let at = |p: Vec3| f.origin + f.x * p.x + f.y * p.y + f.z * p.z;
+    // A circle of radius 0.5 beside the axis, turned about it: a torus. The
+    // trim runs across the seam of the turn and of the profile.
+    let profile = Curve3::Circle(Circle3 {
+        frame: Frame3 {
+            origin: at(Vec3::new(2.0, 0.0, 0.0)),
+            x: f.x,
+            y: f.z,
+            z: -f.y,
+        },
+        radius: 0.5,
+    });
+    let torus = |u: Scalar, v: Scalar| {
+        let r = 2.0 + 0.5 * v.cos();
+        at(Vec3::new(r * u.cos(), r * u.sin(), 0.5 * v.sin()))
+    };
+    let turned = |curve| SurfaceRelation::Revolution {
+        swept_curve: curve,
+        axis_origin: f.origin,
+        axis_direction: f.z * 3.0,
+    };
+    let (u, v) = ((5.9, 0.4), (5.0, 1.0));
+    let spans = ((5.9, 0.4 + TAU), (5.0, 1.0 + TAU));
+    let t = trimmed_relation(profile, turned, u, v, (true, true));
+    let (outcome, report) = compile(&t).unwrap();
+    assert_eq!(outcome.closure, MeshClosure::Surface);
+    let worst = within_bound_of(
+        &outcome,
+        &report,
+        &torus,
+        spans.0,
+        spans.1,
+        "surface of revolution",
+    );
+    assert!(worst > 0.2 * report.bound.unwrap(), "{worst}");
+    assert!(faces(&outcome.mesh, &torus, (0.01 + TAU, 0.01 + TAU)));
+
+    // A profile with a corner: a cylinder below a cone. The corner's circle is
+    // a line of the grid, and no triangle spans it.
+    let corner = 0.7371;
+    let profile = polyline(vec![
+        at(Vec3::new(1.0, 0.0, 0.0)),
+        at(Vec3::new(1.0, 0.0, corner)),
+        at(Vec3::new(0.4, 0.0, 1.5)),
+    ]);
+    let kinked = |u: Scalar, v: Scalar| {
+        let (r, z) = if v <= 1.0 {
+            (1.0, corner * v)
+        } else {
+            (1.0 - 0.6 * (v - 1.0), corner + (1.5 - corner) * (v - 1.0))
+        };
+        at(Vec3::new(r * u.cos(), r * u.sin(), z))
+    };
+    let (u, v) = ((0.2, 1.9), (0.3, 1.8));
+    let t = trimmed_relation(profile, turned, u, v, (true, true));
+    let (outcome, report) = compile(&t).unwrap();
+    within_bound_of(&outcome, &report, &kinked, u, v, "surface of revolution");
+    for t in outcome.mesh.indices.as_chunks::<3>().0 {
+        let z = t.map(|i| (outcome.mesh.positions[i as usize] - f.origin).dot(f.z) - corner);
+        assert!(z.iter().all(|&z| z < 1e-9) || z.iter().all(|&z| z > -1e-9));
+    }
+
+    // An ellipse's quarter along a slanted direction, against `u`: the sheet
+    // faces the other way.
+    let direction = Vec3::new(0.3, -0.2, 0.9);
+    let swept = Curve3::Ellipse(Ellipse3 {
+        frame: f,
+        semi_axis_x: 1.4,
+        semi_axis_y: 0.8,
+    });
+    let slanted =
+        |u: Scalar, v: Scalar| at(Vec3::new(1.4 * u.cos(), 0.8 * u.sin(), 0.0)) + direction * v;
+    let along = |curve| SurfaceRelation::LinearExtrusion {
+        swept_curve: curve,
+        direction,
+    };
+    let (u, v) = ((0.3, 1.8), (-1.0, 2.0));
+    for against in [false, true] {
+        let given = if against { (u.1, u.0) } else { u };
+        let t = trimmed_relation(swept.clone(), along, given, v, (!against, true));
+        let (outcome, report) = compile(&t).unwrap();
+        let family = "surface of linear extrusion";
+        within_bound_of(&outcome, &report, &slanted, u, v, family);
+        assert_eq!(faces(&outcome.mesh, &slanted, (1.0, 0.5)), !against);
+    }
+
+    // Past the end of a swept curve that has one there is no surface.
+    let line = polyline(vec![at(Vec3::X), at(Vec3::Y)]);
+    let t = trimmed_relation(line, along, (0.5, 1.5), (0.0, 1.0), (true, true));
+    assert!(matches!(
+        compile(&t),
+        Err(GeomError::InvalidInput(m)) if m.contains("whole rectangle")
+    ));
 }
 
 #[test]

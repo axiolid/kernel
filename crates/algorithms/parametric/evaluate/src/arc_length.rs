@@ -28,7 +28,7 @@
 
 use axiolid_contracts::{BackendId, GeomError, GeomResult, Operation};
 use axiolid_core::{Frame2, Point2, Point3, Scalar, Vec2, Vec3};
-use axiolid_curve::{Curve2, Elevated3, Intrinsic2};
+use axiolid_curve::{CurvatureLaw, Curve2, Elevated3, Intrinsic2};
 
 /// Nodes and weights of the 8-point Gauss-Legendre rule on `[-1, 1]`.
 ///
@@ -65,8 +65,15 @@ const GAUSS_WEIGHTS: [Scalar; 8] = [
 /// unbounded amount of work.
 const PANELS_PER_RADIAN: Scalar = 4.0;
 
+/// Panels per radian of a harmonic term's phase: half a period each.
+///
+/// The rule's error on `sin` over half a period is about `5e-15` of its
+/// amplitude; over a whole one it is `6e-10`, and over many it is the
+/// amplitude itself.
+const PANELS_PER_PHASE: Scalar = core::f64::consts::FRAC_1_PI;
+
 /// Upper bound on panels, so a malformed law refuses rather than hangs.
-const MAX_PANELS: usize = 4096;
+const MAX_PANELS: usize = 65_536;
 
 fn unsupported() -> GeomError {
     GeomError::Unsupported {
@@ -88,15 +95,66 @@ fn invalid(detail: &str) -> GeomError {
 /// `[0, pi]`: signed turning is 0, which bought one panel and left the
 /// endpoint 2.1e-1 wrong; the variation bound buys 26 panels and lands it
 /// to 4.9e-15.
-fn panel_count(curve: &Intrinsic2, s: Scalar) -> GeomResult<usize> {
+///
+/// The variation does not say how FAST the heading swings: a law of small
+/// amplitude and high frequency turns through little and wiggles often. On
+/// `k(s) = 0.01 sin(50 s)` over `[0, 96.5]` the variation bought four panels of
+/// two hundred periods each, and the point was 1.4e-2 off. So the phase every
+/// harmonic runs through on `[lo, hi]` is resolved as well (#480).
+fn panel_count(curve: &Intrinsic2, lo: Scalar, hi: Scalar) -> GeomResult<usize> {
     let variation = curve
-        .turning_variation_bound(s)
+        .turning_variation_bound(hi)
         .ok_or_else(|| invalid("curvature law does not integrate over the requested span"))?;
-    let wanted = (variation * PANELS_PER_RADIAN).ceil().max(1.0);
+    let phase = harmonic_phase(&curve.curvature, lo, hi);
+    let wanted = (variation * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE)
+        .ceil()
+        .max(1.0);
     if !wanted.is_finite() || wanted > MAX_PANELS as Scalar {
         return Err(invalid("curvature law needs an unbounded number of panels"));
     }
     Ok(wanted as usize)
+}
+
+/// The phase the harmonic terms of a law run through on `[lo, hi]`, summed.
+pub(crate) fn harmonic_phase(law: &CurvatureLaw, lo: Scalar, hi: Scalar) -> Scalar {
+    let span = hi - lo;
+    let swept = |amplitude: Scalar, frequency: Scalar| {
+        if amplitude == 0.0 {
+            0.0
+        } else {
+            frequency.abs() * span
+        }
+    };
+    match law {
+        CurvatureLaw::Constant { .. } | CurvatureLaw::Polynomial { .. } => 0.0,
+        CurvatureLaw::Sinusoid {
+            amplitude,
+            angular_frequency,
+            ..
+        } => swept(*amplitude, *angular_frequency),
+        CurvatureLaw::Composite { harmonics, .. } => harmonics
+            .iter()
+            .map(|h| swept(h.amplitude, h.angular_frequency))
+            .sum(),
+        CurvatureLaw::Piecewise { breaks, laws } => laws
+            .iter()
+            .enumerate()
+            .map(|(index, piece)| {
+                let start = index.checked_sub(1).map_or(0.0, |before| {
+                    breaks.get(before).copied().unwrap_or(Scalar::INFINITY)
+                });
+                let end = breaks.get(index).copied().unwrap_or(Scalar::INFINITY);
+                let (from, to) = (lo.max(start), hi.min(end));
+                if from < to {
+                    harmonic_phase(piece, from - start, to - start)
+                } else {
+                    0.0
+                }
+            })
+            .sum(),
+        // A law this crate cannot resolve is refused by the panel limit.
+        _ => Scalar::INFINITY,
+    }
 }
 
 /// Position on an intrinsic curve at arc length `s` from its start.
@@ -120,10 +178,10 @@ pub fn intrinsic_point(curve: &Intrinsic2, s: Scalar) -> GeomResult<Point2> {
             continue;
         }
         let span = hi - lo;
-        // Budget from variation over [0, hi]: an upper bound for this
+        // The variation is taken over [0, hi]: an upper bound for this
         // sub-span, since variation is monotone in the span. Never from
         // `span` alone, which would ignore how far along the curve we are.
-        let panels = panel_count(curve, hi)?.max(1);
+        let panels = panel_count(curve, lo, hi)?;
         let step = span / panels as Scalar;
         for panel in 0..panels {
             let a = lo + step * panel as Scalar;
@@ -180,7 +238,7 @@ fn rotate2(frame: &Frame2, local: Vec2) -> Vec2 {
 /// because the law is written against distance along the plan. A line, an
 /// intrinsic curve and an arc-length chain qualify; a B-spline's parameter is not arc length, so
 /// pairing one would silently mean something else and is refused.
-fn plan_point(plan: &Curve2, d: Scalar) -> GeomResult<Point2> {
+pub(crate) fn plan_point(plan: &Curve2, d: Scalar) -> GeomResult<Point2> {
     match plan {
         Curve2::Line(line) => {
             let direction = unit2(line.direction)?;

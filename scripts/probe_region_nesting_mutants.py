@@ -10,6 +10,8 @@ Equivalent mutants, deliberately not listed:
 - leaving out the early return for fewer than two arranged rings: the
   arrangement of one ring has every piece held by that ring alone, which
   no rule refuses;
+- naming a polygon as meeting itself when it does not: it is united with
+  nothing in vain and, not being cut, keeps its rings;
 - dropping the dedup of `held`: carriers and the rings
   holding a piece are disjoint, so no ring is listed twice.
 """
@@ -29,11 +31,21 @@ TESTS = [
 
 MUTANTS = [
     ("Region::new runs no check", G,
-     "tolerance)?;\n        crate::nesting::check(&polygons)?;\n        let mut region",
-     "tolerance)?;\n        let _ = crate::nesting::check(&polygons);\n        let mut region", TESTS),
+     "        let meeting = crate::nesting::check(&polygons)?;\n        let (polygons, cut)",
+     "        let meeting = crate::nesting::check(&polygons).unwrap_or_default();\n        let (polygons, cut)", TESTS),
     ("translate skips the check", G,
-     "        crate::nesting::check(&polygons)?;\n        Ok(Self::from_valid(polygons, !self.is_empty()))",
-     "        Ok(Self::from_valid(polygons, !self.is_empty()))", TESTS),
+     "        let meeting = crate::nesting::check(&polygons)?;\n        // A rounding",
+     "        let meeting = crate::nesting::check(&polygons).unwrap_or_default();\n        // A rounding", TESTS),
+    # Polygons cut apart by their own rings (#467).
+    ("a polygon cut apart is kept as one", G,
+     "    if meeting.is_empty() {\n", "    if true || meeting.is_empty() {\n", TESTS),
+    ("a polygon its holes cover is kept", G,
+     "            if pieces.len() != 1 {\n", "            if pieces.len() > 1 {\n", TESTS),
+    ("a polygon touched once is rewritten", G,
+     "            if pieces.len() != 1 {\n", "            if true {\n", TESTS),
+    ("only the outer ring's contacts are counted", N,
+     "            edge.sources.iter().flat_map(move |s| {\n",
+     "            edge.sources.iter().filter(|s| !roles[s.0].hole || edge.sources.len() > 1).flat_map(move |s| {\n", TESTS),
     ("a region of two rings not checked", N,
      ".sum::<usize>() < 2 {",
      ".sum::<usize>() < 3 {", TESTS),

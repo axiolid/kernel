@@ -106,18 +106,8 @@ MUTANTS = [
      "                let (du, duu) = (a1, a2);\n"),
     # The view and the tessellator.
     ("the view's arm for a revolution is guarded off", V,
-     "            node @ SurfaceRelation::Revolution {\n"
-     "                swept_curve,\n"
-     "                axis_origin,\n"
-     "                axis_direction,\n"
-     "            },\n"
-     "        )) => Ok(Some(Support::Relation {\n",
-     "            node @ SurfaceRelation::Revolution {\n"
-     "                swept_curve,\n"
-     "                axis_origin,\n"
-     "                axis_direction,\n"
-     "            },\n"
-     "        )) if false => Ok(Some(Support::Relation {\n"),
+     "            axis_direction,\n        } => RelationSurface::revolution(",
+     "            axis_direction,\n        } if false => RelationSurface::revolution("),
     ("a ruled box across a break keeps the Lipschitz twist", S,
      "                let duv = if smooth_box {\n"
      "                    lipschitz.min(a1 + b1)\n"
@@ -129,17 +119,11 @@ MUTANTS = [
      "                    .map(|t| (t - start) / (end - start))\n",
      "                    .map(|t| t)\n"),
     ("the view's arm for a linear extrusion is guarded off", V,
-     "                direction,\n"
-     "            },\n"
-     "        )) => Ok(Some(Support::Relation {\n",
-     "                direction,\n"
-     "            },\n"
-     "        )) if false => Ok(Some(Support::Relation {\n"),
+     "            direction,\n        } => RelationSurface::extrusion(",
+     "            direction,\n        } if false => RelationSurface::extrusion("),
     ("the view's arm for a ruled surface is guarded off", V,
-     "        Some(GeometryNode::SurfaceRelation(node @ SurfaceRelation::Ruled { first, second })) => {\n",
-     "        Some(GeometryNode::SurfaceRelation(node @ SurfaceRelation::Ruled { first, second }))\n"
-     "            if false =>\n"
-     "        {\n"),
+     "        SurfaceRelation::Ruled { first, second } => RelationSurface::ruled(",
+     "        SurfaceRelation::Ruled { first, second } if false => RelationSurface::ruled("),
     ("the family of a revolution is named a surface", S,
      '            Self::Revolution { .. } => "surface of revolution",\n',
      '            Self::Revolution { .. } => "surface",\n'),

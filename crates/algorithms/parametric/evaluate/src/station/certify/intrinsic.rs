@@ -75,7 +75,7 @@ impl<'c> Base<'c> {
                 let Curve2::Intrinsic(plan) = elevated.plan.as_ref() else {
                     return None;
                 };
-                (orthonormal(&plan.start) && crate::elevated::certifies_elevated(elevated))
+                (orthonormal(&plan.start) && crate::elevated::certifies_closed_heights(elevated))
                     .then_some(Self::Elevated(elevated, plan))
             }
             StationCurve::Three(Curve3::Banked(banked)) => {
@@ -83,7 +83,7 @@ impl<'c> Base<'c> {
                     return None;
                 };
                 (orthonormal(&plan.start)
-                    && crate::elevated::certifies_elevated(&banked.base)
+                    && crate::elevated::certifies_closed_heights(&banked.base)
                     && banked.cant.is_well_formed()
                     && banked.pivot.is_well_formed()
                     && !banked.cant.has_rail_pieces())

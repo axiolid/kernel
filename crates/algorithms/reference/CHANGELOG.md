@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-23
+
+### Changed
+
+- Requires `axiolid-evaluate` 0.3.26, whose `ElevatedPositionTable` covers
+  vertical clothoids and has `derivative_bounds` (#481).
+
 ## [0.3.20] - 2026-12-22
 
 ### Changed

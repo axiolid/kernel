@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-23
+
+### Added
+
+- `alpha_shape`: the outline of a planar point set for a radius, as regions of
+  simple rings of input indices. Whether a triangle's circle fits is decided
+  exactly, and points left out are named (#495, ADR 0114).
+- `simplify_rings` and `AlphaShape::simplified`: rings with fewer points, within a
+  tolerance both ways and without a crossing (#495).
+
+### Changed
+
+- Point location starts from a coarser cell while the grid is still empty, so the
+  first quarter of many points no longer walks across the triangulation. The
+  output is the same (#495).
+
 ## [0.3.7] - 2026-11-03
 
 ### Added

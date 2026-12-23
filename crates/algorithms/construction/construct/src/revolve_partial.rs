@@ -22,12 +22,20 @@
 //! # Touching the axis
 //!
 //! A station ON the axis sweeps no arc: `S_i = E_i` is one vertex and the
-//! adjacent walls lose that edge (a cone wall closes at its apex, a planar
-//! wall becomes a sector). A straight segment lying ON the axis sweeps no
-//! wall at all; its start and end copies are the same edge, shared by the
-//! two caps. A section CROSSING the axis would sweep through itself and is
-//! refused, as is an arc whose circle reaches the axis (a spindle or horn
-//! torus), exactly as the full turn refuses it.
+//! adjacent walls lose that edge (a cone wall closes at its apex, a sphere's
+//! at its pole, a planar wall becomes a sector). A straight segment lying ON
+//! the axis sweeps no wall at all; its start and end copies are the same edge,
+//! shared by the two caps. Unlike a full turn, a partial one may touch the axis
+//! at a single vertex: the caps separate the walls there.
+//!
+//! Whether a vertex is on the axis is the exact `side_of_axis` sign, as for the
+//! full turn (#379, #464). A vertex off it by no more than the tolerance is
+//! neither on it nor clear of it and is refused by name; it was moved onto the
+//! axis without a word before. A section CROSSING the axis would sweep through
+//! itself and is refused. An arc ending on the axis is a sphere's meridian when
+//! its circle is centred there to rounding (`meridian`); any other whose
+//! circle reaches the axis is a spindle or horn torus, refused as the full
+//! turn refuses it.
 //!
 //! # Orientation
 //!
@@ -46,15 +54,17 @@ use axiolid_brep::{ExactBRep, ExactBRepBuilder, SurfaceId};
 use axiolid_contracts::{GeomError, GeomResult, Operation};
 use axiolid_core::{Frame2, Frame3, Interval, Point2, Point3, Scalar, Tolerance, Vec2, Vec3};
 use axiolid_curve::{Circle2, Circle3, Curve2, Curve3, Line2, Line3};
+use axiolid_guarantees::Sign;
 use axiolid_overlay::{ArcRing, ArcVertex};
-use axiolid_surface::{Cone, Cylinder, Plane, Surface, Torus};
+use axiolid_surface::{Cone, Cylinder, Plane, Sphere, Surface, Torus};
 use axiolid_topology::{
     Edge, EdgeId, EdgeUse, Face, FaceBound, FaceId, Loop, Orientation, Shell, Solid, Vertex,
     VertexId,
 };
 
 use crate::contour_lower::arc_ring_signed_area;
-use crate::revolve_contour::frame_at;
+use crate::revolve::side_of_axis;
+use crate::revolve_contour::{cone_angle, frame_at, meridian, split_axis_semicircles, Station};
 use crate::BACKEND_ID;
 
 const TAU: Scalar = core::f64::consts::TAU;
@@ -68,13 +78,9 @@ fn unsupported(input: &'static str) -> GeomError {
     }
 }
 
-/// One section vertex in the axis frame: distance from the axis, height
-/// along it, and the bulge of the segment leaving it.
-#[derive(Debug, Clone, Copy)]
-struct Station {
-    radius: Scalar,
-    height: Scalar,
-    bulge: Scalar,
+/// A lemon or an apple: no two-manifold solid.
+fn arc_between_axis_points() -> GeomError {
+    unsupported("exact revolution of a section with an arc with both ends on the axis")
 }
 
 /// The topology one revolved ring contributes, kept for its two cap loops.
@@ -90,8 +96,9 @@ struct RingEdges {
 /// `angle` radians by the right-hand rule, into an exact closed B-rep.
 ///
 /// `0 < |angle| < 2 pi`. A negative angle sweeps the other way. The section
-/// may lie on either side of the axis and may touch it along straight
-/// segments or at vertices; it must not cross it. Each hole becomes a
+/// may lie on either side of the axis and may touch it, exactly, along straight
+/// segments, at vertices or where an arc centred on it ends (a sphere's pole);
+/// it must not cross it. Each hole becomes a
 /// tunnel running from the start cap to the end cap, not a void: a partial
 /// turn does not close round it.
 ///
@@ -100,11 +107,26 @@ struct RingEdges {
 /// [`GeomError::InvalidInput`] for a zero, non-finite or full-turn angle,
 /// [`GeomError::Degenerate`] for a section without area or an angle whose
 /// sweep is below the tolerance, and [`GeomError::UnsupportedInput`] for a
-/// section crossing the axis or an arc whose circle reaches it.
+/// section crossing the axis or off it by no more than the tolerance, or an arc
+/// whose circle reaches it without being centred on it.
 pub fn revolve_section_partial(
     outer: &ArcRing,
     holes: &[ArcRing],
     axis_origin: Point3,
+    angle: Scalar,
+    tolerance: Tolerance,
+) -> GeomResult<ExactBRep> {
+    revolve_section_partial_scaled(outer, holes, axis_origin, 0.0, angle, tolerance)
+}
+
+/// [`revolve_section_partial`] for a section whose coordinates were computed
+/// from magnitudes up to `magnitude` (one mapped into an axis frame was a
+/// difference of larger numbers), which the rounding gates read (#450).
+pub(crate) fn revolve_section_partial_scaled(
+    outer: &ArcRing,
+    holes: &[ArcRing],
+    axis_origin: Point3,
+    magnitude: Scalar,
     angle: Scalar,
     tolerance: Tolerance,
 ) -> GeomResult<ExactBRep> {
@@ -124,41 +146,68 @@ pub fn revolve_section_partial(
             "revolution axis origin must be finite".to_owned(),
         ));
     }
+    // The axis is the line along +y through `axis_origin`: in the profile
+    // plane only when the origin is (#450).
+    if axis_origin.z != 0.0 {
+        return Err(unsupported(
+            "exact revolution about an axis out of the profile plane",
+        ));
+    }
 
     // Which side of the axis the section lies on. A full turn makes the two
     // sides the same solid; a partial turn does not, so the side becomes the
     // base angle the sweep starts from rather than a mirror.
-    let offsets = || {
-        core::iter::once(outer)
-            .chain(holes)
-            .flat_map(|ring| ring.vertices.iter())
-            .map(|vertex| vertex.point.x - axis_origin.x)
-    };
-    let min = offsets().fold(Scalar::INFINITY, Scalar::min);
-    let max = offsets().fold(Scalar::NEG_INFINITY, Scalar::max);
-    if !min.is_finite() || !max.is_finite() {
-        return Err(GeomError::InvalidInput(
-            "revolved section must have finite vertices".to_owned(),
-        ));
+    // Half a circle standing on the axis has no vertex off it to say so until it
+    // is split.
+    let outer = &split_axis_semicircles(outer, axis_origin);
+    let holes: Vec<ArcRing> = holes
+        .iter()
+        .map(|hole| split_axis_semicircles(hole, axis_origin))
+        .collect();
+    let axis_point = Point2::new(axis_origin.x, axis_origin.y);
+    let (mut right, mut left) = (false, false);
+    for vertex in core::iter::once(outer)
+        .chain(&holes)
+        .flat_map(|ring| ring.vertices.iter())
+    {
+        if !vertex.point.is_finite() {
+            return Err(GeomError::InvalidInput(
+                "revolved section must have finite vertices".to_owned(),
+            ));
+        }
+        match side_of_axis(axis_point, Vec3::Y, vertex.point) {
+            // Left of the upward axis is the negative radius.
+            Sign::Positive => left = true,
+            Sign::Negative => right = true,
+            _ => continue,
+        }
+        if (vertex.point.x - axis_origin.x).abs() <= epsilon {
+            return Err(unsupported(
+                "exact revolution of a section within tolerance of the axis but not on it to the bit",
+            ));
+        }
     }
-    if min < -epsilon && max > epsilon {
+    if left && right {
         return Err(unsupported(
             "exact revolution of a section crossing the axis",
         ));
     }
-    let side = if max > epsilon { 1.0 } else { -1.0 };
-    if max.abs().max(min.abs()) <= epsilon {
+    if !(left || right) {
+        if outer.vertices.iter().any(|vertex| vertex.bulge != 0.0) {
+            return Err(arc_between_axis_points());
+        }
         return Err(GeomError::Degenerate(
             "revolved section lies on the axis".to_owned(),
         ));
     }
+    let side = if right { 1.0 } else { -1.0 };
     let base = if side > 0.0 { 0.0 } else { PI };
     let (u0, u1) = (base + angle.min(0.0), base + angle.max(0.0));
 
-    let outer_stations = stations(outer, axis_origin.x, side, true, epsilon)?;
+    let outer_stations = stations(outer, axis_origin, side, true, magnitude, epsilon)?;
     let hole_stations = holes
         .iter()
-        .map(|hole| stations(hole, axis_origin.x, side, false, epsilon))
+        .map(|hole| stations(hole, axis_origin, side, false, magnitude, epsilon))
         .collect::<GeomResult<Vec<_>>>()?;
 
     let reach = outer_stations
@@ -235,18 +284,26 @@ pub fn revolve_section_partial(
 /// left: anticlockwise in `(r, h)` for the outer ring, clockwise for a hole.
 fn stations(
     ring: &ArcRing,
-    axis_x: Scalar,
+    axis_origin: Point3,
     side: Scalar,
     outer: bool,
+    magnitude: Scalar,
     epsilon: Scalar,
 ) -> GeomResult<Vec<Station>> {
     // Measured from the axis on the section's own side; mirroring the far
     // side flips every arc's turning direction with it.
+    let axis_point = Point2::new(axis_origin.x, axis_origin.y);
     let mut mapped: Vec<ArcVertex> = Vec::with_capacity(ring.vertices.len());
+    let mut magnitude = magnitude.max(axis_origin.x.abs());
     for vertex in &ring.vertices {
-        let radius = side * (vertex.point.x - axis_x);
-        // A vertex within tolerance of the axis is ON it: it sweeps no arc.
-        let radius = if radius <= epsilon { 0.0 } else { radius };
+        // On the axis, exactly, the difference is zero, and only there: a
+        // vertex within the tolerance of it was refused.
+        let radius = if side_of_axis(axis_point, Vec3::Y, vertex.point) == Sign::Zero {
+            0.0
+        } else {
+            side * (vertex.point.x - axis_origin.x)
+        };
+        magnitude = magnitude.max(vertex.point.abs().max_element());
         let point = Point2::new(radius, vertex.point.y);
         let bulge = side * vertex.bulge;
         // A straight run of zero length states nothing.
@@ -302,6 +359,8 @@ fn stations(
                 radius: mapped[source].point.x,
                 height: mapped[source].point.y,
                 bulge,
+                on_axis: mapped[source].point.x == 0.0,
+                magnitude,
             }
         })
         .collect())
@@ -358,7 +417,7 @@ impl Sweep {
             let start = builder.topology_mut().add_vertex(Vertex {
                 position: self.place(u0, station.radius, station.height),
             });
-            if station.radius == 0.0 {
+            if station.on_axis {
                 starts.push(start);
                 ends.push(start);
                 arcs.push(None);
@@ -393,7 +452,7 @@ impl Sweep {
 
             let start = self.profile_edge(builder, u0, &segment, starts[index], starts[next]);
             edges.start.push(start.clone());
-            if here.bulge == 0.0 && here.radius == 0.0 && there.radius == 0.0 {
+            if here.bulge == 0.0 && here.on_axis && there.on_axis {
                 // On the axis: no wall, and the end copy is the same edge.
                 edges.end.push(start);
                 continue;
@@ -487,6 +546,18 @@ impl Sweep {
                 start,
                 end,
             } => {
+                if here.on_axis || there.on_axis {
+                    // A sphere's meridian, or [`Segment::of`] refused it.
+                    let surface = builder.add_surface(Surface::Sphere(Sphere {
+                        frame: frame_at(self.axis_x, centre.y),
+                        radius,
+                    }));
+                    return Ok(Wall::Ruled {
+                        surface,
+                        from: start,
+                        to: end,
+                    });
+                }
                 // As in the full turn: a tube reaching the axis is a spindle
                 // or horn torus, which self-intersects there.
                 if radius >= centre.x.abs() - Scalar::EPSILON {
@@ -517,6 +588,13 @@ impl Sweep {
                 }
             }
             Segment::Line { .. } if (here.height - there.height).abs() <= epsilon => {
+                // Its rise is rounding, not geometry: as the full turn, an edge
+                // ending on the axis is a sector exactly or not at all.
+                if (here.on_axis || there.on_axis) && here.height != there.height {
+                    return Err(unsupported(
+                        "exact revolution of an edge ending on the axis within the tolerance of perpendicular to it but not exactly",
+                    ));
+                }
                 let surface = builder.add_surface(Surface::Plane(Plane {
                     frame: frame_at(self.axis_x, here.height),
                 }));
@@ -526,12 +604,11 @@ impl Sweep {
                 // A cone. Its frame sits at the apex when one end is on the
                 // axis, so the apex is `v = 0` exactly rather than a radius
                 // rounded a hair below zero, which the surface refuses.
-                let basis = if there.radius == 0.0 { there } else { here };
+                let basis = if there.on_axis { there } else { here };
                 let surface = builder.add_surface(Surface::Cone(Cone {
                     frame: frame_at(self.axis_x, basis.height),
                     radius: basis.radius,
-                    semi_angle: ((there.radius - here.radius) / (there.height - here.height))
-                        .atan(),
+                    semi_angle: cone_angle(here, there, epsilon)?,
                 }));
                 Wall::Ruled {
                     surface,
@@ -692,6 +769,18 @@ impl Segment {
         let to = Point2::new(there.radius, there.height);
         if here.bulge == 0.0 {
             return Ok(Self::Line { from, to });
+        }
+        if here.on_axis && there.on_axis {
+            return Err(arc_between_axis_points());
+        }
+        if here.on_axis || there.on_axis {
+            let arc = meridian(here, there)?;
+            return Ok(Self::Arc {
+                centre: Point2::new(0.0, arc.centre),
+                radius: arc.radius,
+                start: arc.start,
+                end: arc.end,
+            });
         }
         let arc = crate::extrude_arc::arc_geometry(from, to, here.bulge)?;
         if arc.centre.x <= 0.0 {

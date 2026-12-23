@@ -28,7 +28,7 @@ fn patch(rows: Vec<Vec<Point3>>, u_degree: u16) -> BSplineSurface {
 
 /// `z = x^2` and `z = 1/4 + y/2 + k (x^2 - 1/2)`, `x = 2u - 1`, `y = v`,
 /// meeting where `(1 - k) x^2 = 1/4 - k/2 + y/2`.
-fn section(k: Scalar) -> PairSection3 {
+pub(in crate::bound) fn section(k: Scalar) -> PairSection3 {
     let z = [1.0, -1.0, 1.0];
     let x = [-1.0, 0.0, 1.0];
     let cylinder: Vec<Vec<Point3>> = (0..3)
@@ -58,7 +58,7 @@ fn section(k: Scalar) -> PairSection3 {
 
 /// The section with its surfaces, and the nodes' parameters on them,
 /// exchanged.
-fn swapped(section: &PairSection3) -> PairSection3 {
+pub(in crate::bound) fn swapped(section: &PairSection3) -> PairSection3 {
     PairSection3 {
         first: section.second.clone(),
         second: section.first.clone(),
@@ -207,6 +207,16 @@ fn a_piece_holds_the_sampled_rates_of_the_section() {
                     bend <= p.bend.unwrap(),
                     "k {k} first {first}: {bend} over {p:?}"
                 );
+                // The same in space, whichever surface the curve is read off.
+                let q = chord.certified(lo, hi).unwrap().in_space().unwrap();
+                let (mut slope, mut bend): (Scalar, Scalar) = (0.0, 0.0);
+                for i in 0..=SAMPLES {
+                    let t = lo + (hi - lo) * i as Scalar / SAMPLES as Scalar;
+                    slope = slope.max(section.rates(t).unwrap().2.length());
+                    bend = bend.max(section.second_rates(t).unwrap().2.length());
+                }
+                assert!(slope <= q.slope, "k {k}: {slope} over {q:?}");
+                assert!(bend <= q.bend.unwrap(), "k {k}: {bend} over {q:?}");
                 // The nodes are exact: the ends carry rounding only.
                 assert!(p.start < 1e-8 && p.end < 1e-8, "{p:?}");
             }

@@ -13,9 +13,11 @@ import probe_lib
 
 R = "crates/algorithms/parametric/nurbs/src/root_chain.rs"
 T = "crates/algorithms/parametric/nurbs/src/curve_tower.rs"
+O = "crates/algorithms/parametric/nurbs/src/implicit_ops.rs"
 DOUBLE = ["-p", "axiolid-nurbs", "--test", "double_root"]
 CHAIN = ["-p", "axiolid-nurbs", "--lib", "root_chain"]
 GAPS = ["-p", "axiolid-nurbs", "--test", "contact_gaps"]
+BRIDGE = ["-p", "axiolid-nurbs", "--lib", "bridge"]
 TOWER = ["-p", "axiolid-nurbs", "--lib", "curve_tower"]
 
 MUTANTS = [
@@ -104,6 +106,19 @@ MUTANTS = [
      "                if j == 0 {",
      "                if false {",
      CHAIN),
+    # Bridge cells (#441).
+    ("a bridge's cubic loses its last term", T,
+     "                a.add(b).sub(rise.scale(2.0)),\n",
+     "                I::point(0.0),\n", BRIDGE),
+    ("a bridge's enclosure holds only its middle", T,
+     "    shifted(&shifted(c, middle), reach)\n",
+     "    let _ = reach;\n    shifted(c, middle)\n", BRIDGE),
+    ("a bridge's free parameter stands still", T,
+     "                        term[k - 1].mul(free[1])\n",
+     "                        zero\n", BRIDGE),
+    ("a bridge is joined to its neighbours", O,
+     "        while bridge.is_none() && index < cells && own.cells[index].bridge.is_none() {\n",
+     "        while index < cells && own.cells[index].bridge.is_some() == bridge.is_some() {\n", BRIDGE),
 ]
 
 probe_lib.main(MUTANTS, tests=DOUBLE, timeout=1800, reject_uncompiled=True)

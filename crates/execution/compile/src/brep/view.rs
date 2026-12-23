@@ -249,42 +249,14 @@ fn face_surface<'g>(
         // A relation (a ruled or swept surface) is a model node with no
         // `Surface` value to tessellate a face over; a refusal by name, not
         // a malformed graph (#402).
-        Some(GeometryNode::SurfaceRelation(
-            node @ SurfaceRelation::Revolution {
-                swept_curve,
-                axis_origin,
-                axis_direction,
-            },
-        )) => Ok(Some(Support::Relation {
-            node,
-            surface: RelationSurface::revolution(
-                graph,
-                *swept_curve,
-                *axis_origin,
-                *axis_direction,
-            )?,
-        })),
-        Some(GeometryNode::SurfaceRelation(
-            node @ SurfaceRelation::LinearExtrusion {
-                swept_curve,
-                direction,
-            },
-        )) => Ok(Some(Support::Relation {
-            node,
-            surface: RelationSurface::extrusion(graph, *swept_curve, *direction)?,
-        })),
-        Some(GeometryNode::SurfaceRelation(node @ SurfaceRelation::Ruled { first, second })) => {
-            Ok(Some(Support::Relation {
-                node,
-                surface: RelationSurface::ruled(graph, first, second)?,
-            }))
-        }
-        Some(GeometryNode::SurfaceRelation(_)) => Err(GeomError::UnsupportedInput {
-            backend: crate::BACKEND_ID,
-            operation: Operation::Tessellation,
-            input: "a B-rep face on a surface relation other than a revolution, a linear \
-                    extrusion or a ruled surface",
-        }),
+        Some(GeometryNode::SurfaceRelation(node)) => relation_support(graph, node)?
+            .map(Some)
+            .ok_or(GeomError::UnsupportedInput {
+                backend: crate::BACKEND_ID,
+                operation: Operation::Tessellation,
+                input: "a B-rep face on a surface relation other than a revolution, a linear \
+                        extrusion or a ruled surface",
+            }),
         Some(_) => Err(GeomError::InvalidInput(format!(
             "face support {id:?} is not a Surface node"
         ))),
@@ -292,6 +264,28 @@ fn face_surface<'g>(
             "face support {id:?} does not belong to this graph"
         ))),
     }
+}
+
+/// A surface relation as a support: a revolution, a linear extrusion or a
+/// ruled surface; `None` for a relation the tessellator does not read.
+pub(crate) fn relation_support<'g>(
+    graph: &'g GeometryGraph,
+    node: &'g SurfaceRelation,
+) -> GeomResult<Option<Support<'g>>> {
+    let surface = match node {
+        SurfaceRelation::Revolution {
+            swept_curve,
+            axis_origin,
+            axis_direction,
+        } => RelationSurface::revolution(graph, *swept_curve, *axis_origin, *axis_direction)?,
+        SurfaceRelation::LinearExtrusion {
+            swept_curve,
+            direction,
+        } => RelationSurface::extrusion(graph, *swept_curve, *direction)?,
+        SurfaceRelation::Ruled { first, second } => RelationSurface::ruled(graph, first, second)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(Support::Relation { node, surface }))
 }
 
 #[cfg(test)]

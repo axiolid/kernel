@@ -58,10 +58,10 @@
       "description": "General exact B-rep booleans over analytic faces (ADR 0075)",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/brep-boolean",
-      "released": "0.1.15",
-      "released_date": "2026-11-13",
+      "released": "0.1.16",
+      "released_date": "2026-12-23",
       "role": "algorithm.construction",
-      "version": "0.1.15"
+      "version": "0.1.16"
     },
     "axiolid-capi": {
       "description": "Versioned, memory-safe C ABI for the Axiolid application facade.",
@@ -94,10 +94,10 @@
       "description": "Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/construct",
-      "released": "0.4.1",
-      "released_date": "2026-12-22",
+      "released": "0.4.2",
+      "released_date": "2026-12-23",
       "role": "algorithm.construction",
-      "version": "0.4.1"
+      "version": "0.4.2"
     },
     "axiolid-contracts": {
       "description": "Common backend-neutral execution and diagnostic contracts",
@@ -166,10 +166,10 @@
       "description": "Analytic and spline curve/surface evaluation, jets, and inversion",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/evaluate",
-      "released": "0.3.25",
-      "released_date": "2026-12-22",
+      "released": "0.3.26",
+      "released_date": "2026-12-23",
       "role": "algorithm.parametric",
-      "version": "0.3.25"
+      "version": "0.3.26"
     },
     "axiolid-exact": {
       "description": "Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c)",
@@ -337,10 +337,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.54",
-      "released_date": "2026-12-22",
+      "released": "0.3.55",
+      "released_date": "2026-12-23",
       "role": "execution.orchestration",
-      "version": "0.3.54"
+      "version": "0.3.55"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -409,19 +409,19 @@
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.10",
-      "released_date": "2026-11-13",
+      "released": "0.3.11",
+      "released_date": "2026-12-23",
       "role": "algorithm.parametric",
-      "version": "0.3.10"
+      "version": "0.3.11"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.3",
-      "released_date": "2026-12-22",
+      "released": "0.4.4",
+      "released_date": "2026-12-23",
       "role": "algorithm.planar",
-      "version": "0.4.3"
+      "version": "0.4.4"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",
@@ -499,10 +499,10 @@
       "description": "Portable scalar reference implementation and certified predicates",
       "layer": "algorithms",
       "path": "crates/algorithms/reference",
-      "released": "0.3.20",
-      "released_date": "2026-12-22",
+      "released": "0.3.21",
+      "released_date": "2026-12-23",
       "role": "algorithm.reference",
-      "version": "0.3.20"
+      "version": "0.3.21"
     },
     "axiolid-refine": {
       "description": "Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdivision surfaces",
@@ -526,10 +526,10 @@
       "description": "Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/spatial",
-      "released": "0.3.7",
-      "released_date": "2026-12-22",
+      "released": "0.3.8",
+      "released_date": "2026-12-23",
       "role": "algorithm.query",
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "axiolid-surface": {
       "description": "Exact, format-neutral surface values: planes, quadrics, tori, and B-spline patches.",
@@ -571,10 +571,10 @@
       "description": "Constrained Delaunay triangulation with bounded quality refinement",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/triangulate",
-      "released": "0.3.7",
-      "released_date": "2026-11-03",
+      "released": "0.3.8",
+      "released_date": "2026-12-23",
       "role": "algorithm.planar",
-      "version": "0.3.7"
+      "version": "0.3.8"
     }
   },
   "crates": {

@@ -191,8 +191,8 @@ supports), and snapping the axis within the tolerance and reporting a
 reading (a tilt of 1.4 mrad over a 10 m extent moves geometry by 14 mm, which
 is not within tolerance, and construct has no reading channel). This agrees
 with the rule that an axis above rounding keeps its exact coordinates;
-re-expressing an axis within rounding, with a reading, waits on a reading
-kind for it.
+re-expressing an axis within rounding, with a reading, is the amendment of
+2026-12 (#465).
 
 A semicircle (a bulge of exactly one) between two vertices on the axis is a
 sphere's meridian and is split at its midpoint, as `lower_arc` splits a half
@@ -200,3 +200,35 @@ turn; any other bulge between them is a lemon and stays refused. The joint
 check of the lowering reads an arc's radius times `max(1, |t|)`, since the
 quadrant snap and an unsnapped `sin_cos` of a large parameter differ by that
 much.
+
+## Amendment 2026-12: partial turns, and residues of rounding (#464, #465)
+
+**A partial turn decides contact as a full one does (#464).** A vertex is on the
+axis by the exact `side_of_axis` sign. It used to be moved onto the axis from
+anywhere within the tolerance, without a word. A vertex off the axis by no more
+than the tolerance is refused by name, and so is an edge ending on the axis and
+rising by no more than it. An arc ending on the axis centred on it sweeps a
+sphere's sector, by the same `meridian` and the same gate as the full turn; a
+semicircle between two axis vertices is split at its equator. A cone must carry
+its edge's slope there too. A vertex touching the axis alone stays allowed: the
+caps separate its walls, so nothing is pinched.
+
+**What rounding hides is read, and said (#465).** An exporter that turns a
+placement into the profile's plane leaves an axis a few units in the last place
+out of it, a corner as far off the axis, or an edge as far off perpendicular.
+`revolve_profile_exact` still refuses all three: it revolves the input as given.
+`revolve_profile_within_rounding` asks it first and, where it refuses, takes
+residues up to `64 * EPSILON` of the largest coordinate (of one, for the tilt) as
+zero. It answers with the solid and how far that moved any of its points at most:
+`2 (lift + tilt * reach)` for the axis, since turning about an axis moved by `d`
+moves a point by at most `2 d`; the distance to the axis for a corner, times the
+diameter over the chord where it ends an arc of more than half a circle; and the
+rise for an edge. A move above the tolerance, so any at `Tolerance::ZERO`, is
+refused. The exact compiler uses it and reports the move as a
+`ToleranceDecisionKind::RevolutionAxis`, which a boolean above it carries on.
+
+| Option | Why not |
+| --- | --- |
+| Read residues inside `revolve_profile_exact` | It promises the input as given and has no way to say otherwise. |
+| Read up to the linear tolerance | A tilt within an angular tolerance moves geometry by its reach, 14 mm over 10 m at 1.4 mrad; and a corner a micrometre off the axis is a pinhole somebody may have drawn. |
+| Report through a new type in construct | The reading is one length. The boolean's report already has a kind for each thing read and is what consumers widen by. |

@@ -5,7 +5,7 @@
 //! `scripts/probe_region_nesting_mutants.py` lists the faults these tests
 //! must catch.
 
-use axiolid_core::{Point2, Tolerance};
+use axiolid_core::{Point2, Tolerance, Vec2};
 use axiolid_overlay::{OverlayError, Polygon, Region, Ring};
 
 fn t() -> Tolerance {
@@ -140,6 +140,46 @@ fn holes_inside_their_outer_ring_are_accepted_however_they_touch_it() {
             "{name}"
         );
     }
+}
+
+/// A polygon its own rings cut apart is written as its pieces, each one
+/// component, equal to the same set given piece by piece (#467).
+#[test]
+fn a_polygon_cut_apart_by_its_holes_is_written_as_its_pieces() {
+    let region = |polygons| Region::new(polygons, t()).expect("a region");
+    // A diamond touching every side leaves the four corners.
+    let diamond = vec![(2.0, 0.0), (4.0, 2.0), (2.0, 4.0), (0.0, 2.0)];
+    let cut = region(vec![polygon(SQUARE, &[&diamond])]);
+    let corner = |a, b, c| polygon(&[a, b, c], &[]);
+    let corners = region(vec![
+        corner((0.0, 0.0), (2.0, 0.0), (0.0, 2.0)),
+        corner((2.0, 0.0), (4.0, 0.0), (4.0, 2.0)),
+        corner((4.0, 2.0), (4.0, 4.0), (2.0, 4.0)),
+        corner((2.0, 4.0), (0.0, 4.0), (0.0, 2.0)),
+    ]);
+    assert_eq!(cut, corners);
+    assert_eq!((cut.component_count(), cut.evidence().holes), (4, 0));
+    // Two holes touching each other and the outer ring, and a third apart.
+    let cut = region(vec![polygon(
+        SQUARE,
+        &[
+            &rect(0.0, 1.0, 2.0, 2.0),
+            &rect(2.0, 2.0, 4.0, 3.0),
+            &rect(3.0, 0.5, 3.5, 1.0),
+        ],
+    )]);
+    assert_eq!((cut.component_count(), cut.evidence().holes), (2, 1));
+    assert_eq!(cut.area(), 16.0 - 2.0 - 2.0 - 0.25);
+    // Touching once, or along one stretch, cuts nothing: kept as given.
+    for hole in [
+        vec![(1.0, 4.0), (3.0, 3.0), (2.0, 2.0)],
+        rect(1.0, 0.0, 3.0, 1.0),
+    ] {
+        let kept = region(vec![polygon(SQUARE, &[&hole])]);
+        assert_eq!((kept.component_count(), kept.evidence().holes), (1, 1));
+    }
+    // A hole over the whole polygon leaves nothing.
+    assert!(region(vec![polygon(SQUARE, &[SQUARE])]).is_empty());
 }
 
 #[test]
@@ -305,6 +345,37 @@ fn cell_oracle(rects: &[([i64; 4], Vec<[i64; 4]>)]) -> Vec<Result<(), OverlayErr
     found
 }
 
+/// The cells of an outer rectangle outside its holes.
+fn cells((outer, holes): &([i64; 4], Vec<[i64; 4]>)) -> std::collections::BTreeSet<(i64, i64)> {
+    let holds = |r: &[i64; 4], x: i64, y: i64| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+    (outer[0]..outer[2])
+        .flat_map(|x| (outer[1]..outer[3]).map(move |y| (x, y)))
+        .filter(|&(x, y)| !holes.iter().any(|h| holds(h, x, y)))
+        .collect()
+}
+
+fn cell_count(rect: &([i64; 4], Vec<[i64; 4]>)) -> i64 {
+    cells(rect).len() as i64
+}
+
+/// The connected components of a polygon's inside: cells joined by a side.
+fn cell_components(rect: &([i64; 4], Vec<[i64; 4]>)) -> usize {
+    let mut left = cells(rect);
+    let mut count = 0;
+    while let Some(first) = left.pop_first() {
+        count += 1;
+        let mut stack = vec![first];
+        while let Some((x, y)) = stack.pop() {
+            for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if left.remove(&next) {
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    count
+}
+
 /// Random rectangles on a 9 x 9 grid, as outer rings and holes (most holes
 /// inside their outer ring), touching, sharing edges and overlapping in
 /// every way the grid allows. Each case runs as given, or turned by the
@@ -321,6 +392,7 @@ fn the_verdict_agrees_with_a_cell_oracle_on_rectangles() {
         s % n
     };
     let mut seen = std::collections::BTreeMap::new();
+    let mut cut = 0;
     for case in 0..4000u64 {
         let mut rects: Vec<([i64; 4], Vec<[i64; 4]>)> = Vec::new();
         for _ in 0..1 + next(3) {
@@ -375,15 +447,29 @@ fn the_verdict_agrees_with_a_cell_oracle_on_rectangles() {
                 holes: holes.iter().map(&mut to_ring).collect(),
             })
             .collect();
-        let got = verdict(polygons);
+        let built = Region::new(polygons, t());
+        let got = built.as_ref().map(|_| ()).map_err(Clone::clone);
         assert!(
             want.contains(&got),
             "case {case}: {got:?}, want one of {want:?}: {rects:?}"
         );
+        if let Ok(region) = built {
+            let pieces = rects.iter().map(cell_components).sum::<usize>();
+            assert_eq!(region.component_count(), pieces, "case {case}: {rects:?}");
+            cut += usize::from(pieces > rects.len());
+            // As every boolean reads it: the same set with nothing added.
+            let area: i64 = rects.iter().map(cell_count).sum::<i64>() * if turn { 25 } else { 1 };
+            assert!((region.area() - area as f64).abs() < 1e-6, "case {case}");
+            let moved = region
+                .translate(Vec2::new(16.0, -8.0))
+                .expect("a translate");
+            assert_eq!(moved.component_count(), pieces, "case {case}");
+        }
         *seen.entry(format!("{got:?}")).or_insert(0usize) += 1;
     }
     // Every verdict occurs often.
     assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(cut >= 20, "{cut} regions with a polygon cut apart");
     assert!(seen.values().all(|&n| n >= 300), "{seen:?}");
 }
 

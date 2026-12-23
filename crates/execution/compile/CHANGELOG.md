@@ -9,6 +9,30 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.55] - 2026-12-23
+
+### Added
+
+- A rectangular trim of a surface of revolution, of linear extrusion or of a
+  ruled surface compiles as an open sheet with a certified bound, where only an
+  atomic surface was trimmed (#455).
+- The exact compiler revolves a profile whose axis, or whose contact with it, is
+  off by rounding only, and reports the move as a `RevolutionAxis` reading. It
+  refused such input (#465).
+- A swept disk along an elevated or banked curve under a vertical clothoid is
+  certified. It was unbounded by name, its heights carrying no error (#481).
+
+### Changed
+
+- A union whose result holds a crack thinner than its coordinates' rounding,
+  between faces that should have fused, is decided by the exact compiler or
+  refused as `SKIN_WITHIN_ROUNDING`, as a difference is. It was returned as a
+  Solid where the exact compiler refused (#434).
+- A rectangular trim's grid runs along the surface's creases (a B-spline's knot
+  of full multiplicity, a corner of a swept curve), so a creased patch is
+  certified instead of unbounded by name. A trim past a surface's parameter
+  range is refused as such (#455).
+
 ## [0.3.54] - 2026-12-22
 
 ### Changed

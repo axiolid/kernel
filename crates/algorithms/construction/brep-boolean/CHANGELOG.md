@@ -9,6 +9,21 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-23
+
+### Added
+
+- `ToleranceDecisionKind::RevolutionAxis` and `BooleanReport::of_reading`, for a
+  reading taken by what built an operand (#465).
+
+### Fixed
+
+- A block grazing a cone's axis within a micrometre of its apex is decided, or
+  refused by the name of what is undecided. Its faces also meet the cone's other
+  nappe there, which was looked up on the wall and refused as a surface that
+  could not be evaluated. A plane's branch on that nappe is no longer cut at all,
+  which halves the time of such a cut (#472).
+
 ## [0.1.15] - 2026-11-13
 
 ### Added

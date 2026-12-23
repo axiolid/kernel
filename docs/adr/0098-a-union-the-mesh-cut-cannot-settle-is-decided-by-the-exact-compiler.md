@@ -56,7 +56,8 @@ world path re-reads and referees the union.
 `MeshClosure::Solid` with no pinch and no two bodies within the tolerance.
 Where the exact compiler refuses, or its result fails those guards:
 
-- an unsettled but valid mesh result is returned as before;
+- an unsettled but valid mesh result is returned as before (one holding a skin
+  within rounding is not valid since #434, see the amendment);
 - a contact refusal keeps its message and is extended with
   `; the exact referee refused: {reason}`, so it still starts with
   `UNMERGED_UNION_CONTACT` or names the pinch;
@@ -221,3 +222,22 @@ intersection: the thin-sheet refusal of its guard, for bounded half-space
 tools too. It is accepted only where the referee reads
 nothing above the rounding reach, so D7 of ADR 0096 holds. Unions are
 unchanged; whether the guard reaches them is #434.
+
+## Amendment: a union holds no crack within rounding (#434, 2026-12-22)
+
+The skin guard of #400 (ADR 0096, D7) read differences and intersections only.
+D2 above returned a union the referee refused as the mesh cut left it, and D1's
+own case was still open: one body, held together where the operands overlap, with
+a crack a rounding wide where their faces are flush. At a site 5,600 km out 8 of
+300 turned corbels, half let into a column and half flush with it, came back like
+that, closed and labelled a Solid.
+
+The guard now reads every boolean. A union whose faces face each other within the
+rounding reach goes to the referee at that reach, as a difference does, and is
+refused as `SKIN_WITHIN_ROUNDING` with the referee's reason where that refuses.
+D2 stands for every other unsettled union: near contact that leaves no such pair
+is a valid mesh result.
+
+Rejected: returning the cracked union with a note in its report. The mesh would
+still be labelled a Solid, and what reads a Solid (volumes, containment, the next
+boolean) does not read notes.

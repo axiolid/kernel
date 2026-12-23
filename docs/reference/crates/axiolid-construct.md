@@ -8,7 +8,7 @@ Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.1 (2026-12-22) |
+| Latest release | 0.4.2 (2026-12-23) |
 | crates.io | [`axiolid-construct`](https://crates.io/crates/axiolid-construct) |
 | Facade | [`axiolid`](./axiolid) feature `generate` |
 | Layer | algorithms (`algorithm.construction`) |
@@ -73,12 +73,22 @@ dependencies, so the allowlist in `Cargo.toml` is what keeps it out.
 
 ## Changes
 
-Latest release, 0.4.1 (2026-12-22):
+Latest release, 0.4.2 (2026-12-23):
 
-### Fixed
+### Added
 
-- A planar sector swept by a partial turn is used reversed where its profile
-  segment leaves the axis, with its loop anticlockwise about its surface's
-  normal, as the full turn's annulus and cap are (#503).
+- A partial turn revolves an arc ending on the axis, centred on it, into a
+  sphere's sector: a half disc about its diameter, as one arc or several, a domed
+  column. It was refused as "centred on the far side" (#464).
+- `revolve_profile_within_rounding`: the exact revolution of an input whose axis,
+  corners on the axis or edges perpendicular to it are off by rounding only, with
+  how far that moved any point of the solid (#465).
+
+### Changed
+
+- A partial turn decides which vertices lie on the axis by the exact sign, as a
+  full turn does. One off it by no more than the tolerance was moved onto it
+  without a word and is refused by name, as is an axis origin out of the profile
+  plane, which was ignored (#464).
 
 Full history: [`crates/algorithms/construction/construct/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/construct/CHANGELOG.md)

@@ -22,6 +22,8 @@ A = "crates/algorithms/parametric/evaluate/src/arc_length.rs"
 B = "crates/algorithms/parametric/evaluate/src/banked.rs"
 CURVE = ["-p", "axiolid-curve", "--test", "elevation"]
 EVAL = ["-p", "axiolid-evaluate", "--test", "elevation_laws"]
+F = "crates/algorithms/parametric/evaluate/src/frenet.rs"
+RIPPLE = ["-p", "axiolid-evaluate", "--test", "arc_length", "--test", "frenet", "ripple"]
 
 MUTANTS = [
     ('arc height by the cancelling form', C,
@@ -75,6 +77,21 @@ MUTANTS = [
     ('banked tangent reads only closed-form grades', B,
      '    let grade = crate::elevation::elevation_grade(&curve.base.elevation, d)?;',
      '    let grade = curve\n        .base\n        .elevation\n        .grade_at(d)\n        .ok_or_else(|| invalid("no grade"))?;', EVAL),
+    # Panels resolve a law's ripple, not only its turning (#480).
+    ('a ripple gets no panels of its own', A,
+     '    let wanted = (variation * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE)\n',
+     '    let wanted = (variation * PANELS_PER_RADIAN + 0.0 * phase * PANELS_PER_PHASE)\n', RIPPLE),
+    ('a piece reads its phase from the curve start', A,
+     '                    harmonic_phase(piece, from - start, to - start)\n',
+     '                    harmonic_phase(piece, from.min(0.0), to.min(0.0))\n', RIPPLE),
+    ('a term of no amplitude asks for panels', A,
+     '        if amplitude == 0.0 {\n', '        if false && amplitude == 0.0 {\n', RIPPLE),
+    ('a space curve gets no panels for a ripple in its curvature', F,
+     '    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);\n',
+     '    let phase = harmonic_phase(&curve.torsion, lo, hi);\n', RIPPLE),
+    ('a space curve gets no panels for a ripple in its torsion', F,
+     '    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);\n',
+     '    let phase = harmonic_phase(&curve.curvature, lo, hi);\n', RIPPLE),
 ]
 
 probe_lib.main(MUTANTS, timeout=1200)

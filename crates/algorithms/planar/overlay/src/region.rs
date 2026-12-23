@@ -126,6 +126,65 @@ fn normalise(mut polygons: Vec<Polygon>) -> Vec<Polygon> {
     polygons
 }
 
+/// `polygons` with each of `meeting` whose inside its own rings cut apart, or
+/// leave nothing of, replaced by its pieces, and whether there was one.
+///
+/// The pieces are the faces of the polygon's exact arrangement, as every
+/// boolean returns them; their corners are corners of its rings.
+fn in_pieces(
+    polygons: Vec<Polygon>,
+    meeting: &[usize],
+    tolerance: Tolerance,
+) -> Result<(Vec<Polygon>, bool), OverlayError> {
+    if meeting.is_empty() {
+        return Ok((polygons, false));
+    }
+    let (mut out, mut cut) = (Vec::with_capacity(polygons.len()), false);
+    for (index, polygon) in polygons.into_iter().enumerate() {
+        if meeting.binary_search(&index).is_ok() {
+            let pieces = union_with_nothing(&polygon, tolerance)?;
+            if pieces.len() != 1 {
+                cut = true;
+                out.extend(pieces);
+                continue;
+            }
+        }
+        out.push(polygon);
+    }
+    Ok((out, cut))
+}
+
+fn union_with_nothing(
+    polygon: &Polygon,
+    tolerance: Tolerance,
+) -> Result<Vec<Polygon>, OverlayError> {
+    let input = |polygons| crate::OverlayInput {
+        frame: IDENTITY,
+        polygons,
+    };
+    let (reported, _) = crate::overlay_known(
+        &input(vec![polygon.clone()]),
+        &input(Vec::new()),
+        crate::OverlayOperation::Union,
+        crate::FillRule::EvenOdd,
+        tolerance,
+        crate::OverlayOptions::new(),
+        &mut crate::budget::Charge::unlimited(),
+        [true, true],
+    )
+    .map_err(crate::budget::unbudgeted)?;
+    Ok(reported.result.polygons)
+}
+
+/// The identity frame. A region carries no frame of its own: it is a point set
+/// in whatever frame the caller established, and overlay only requires both
+/// operands to agree.
+const IDENTITY: axiolid_core::Frame2 = axiolid_core::Frame2 {
+    origin: Point2::new(0.0, 0.0),
+    x: Vec2::new(1.0, 0.0),
+    y: Vec2::new(0.0, 1.0),
+};
+
 impl Region {
     /// The empty region. Not a failure: the identity for union.
     #[must_use]
@@ -145,6 +204,11 @@ impl Region {
     /// do. An `overlay` operand is not held to this: its rings may overlap,
     /// read by its fill rule.
     ///
+    /// A polygon whose rings meet so that they cut its inside apart, such as a
+    /// hole touching its outer ring twice, is written as its pieces (#467), so
+    /// that every polygon of a region is one component. One whose holes leave
+    /// nothing of it is left out.
+    ///
     /// # Errors
     ///
     /// A ring's own refusal ([`OverlayError::RingTooShort`] and the
@@ -155,11 +219,12 @@ impl Region {
     /// overlap. With several defects, one is named.
     pub fn new(polygons: Vec<Polygon>, tolerance: Tolerance) -> Result<Self, OverlayError> {
         let validated = Validated::check(&polygons, tolerance)?;
-        crate::nesting::check(&polygons)?;
+        let meeting = crate::nesting::check(&polygons)?;
+        let (polygons, cut) = in_pieces(polygons, &meeting, tolerance)?;
         let mut region = Self::from_valid(normalise(polygons), false);
         // Turning and rotating a ring, and ordering rings, change nothing
-        // validation reads.
-        region.validated = Some(validated);
+        // validation reads. The rings of pieces are new ones.
+        region.validated = (!cut).then_some(validated);
         Ok(region)
     }
 
@@ -256,9 +321,10 @@ impl Region {
     /// Number of disjoint connected components.
     ///
     /// One polygon is one component: [`Self::new`] refuses polygons that
-    /// overlap (#448) and every operation returns polygons that do not, so
-    /// counting them is the component count rather than an approximation
-    /// of it. Polygons touching at a point or along an edge count apart.
+    /// overlap (#448) and writes one whose inside is cut apart as its pieces
+    /// (#467), and every operation returns such polygons, so counting them is
+    /// the component count rather than an approximation of it. Polygons
+    /// touching at a point or along an edge count apart.
     #[must_use]
     pub fn component_count(&self) -> usize {
         self.polygons.len()
@@ -323,20 +389,12 @@ impl Region {
             }
             _ => {}
         }
-        // The identity frame. A region carries no frame of its own: it is a
-        // point set in whatever frame the caller established, and overlay
-        // only requires both operands to agree.
-        let frame = axiolid_core::Frame2 {
-            origin: Point2::new(0.0, 0.0),
-            x: Vec2::new(1.0, 0.0),
-            y: Vec2::new(0.0, 1.0),
-        };
         let subject = crate::OverlayInput {
-            frame,
+            frame: IDENTITY,
             polygons: self.polygons.clone(),
         };
         let clip = crate::OverlayInput {
-            frame,
+            frame: IDENTITY,
             polygons: other.polygons.clone(),
         };
         // Rings known valid under this tolerance are not validated again
@@ -413,7 +471,9 @@ impl Region {
     /// 0.34 s for a floor of 100,000 corners with 200 holes.
     pub fn translate(&self, offset: Vec2) -> Result<Self, OverlayError> {
         let polygons = self.shifted(offset)?;
-        crate::nesting::check(&polygons)?;
+        let meeting = crate::nesting::check(&polygons)?;
+        // A rounding can close a gap between two rings as well.
+        let (polygons, _) = in_pieces(polygons, &meeting, Tolerance::ZERO)?;
         Ok(Self::from_valid(polygons, !self.is_empty()))
     }
 

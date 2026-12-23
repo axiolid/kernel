@@ -48,6 +48,8 @@ use axiolid_contracts::{BackendId, GeomError, GeomResult, Operation};
 use axiolid_core::{Frame3, Point3, Scalar, Vec3};
 use axiolid_curve::Intrinsic3;
 
+use crate::arc_length::harmonic_phase;
+
 /// Gauss-Legendre nodes on `[0, 1]` for the two-point rule, which are the
 /// collocation points the fourth-order Magnus expansion is built on.
 const C1: Scalar = 0.211_324_865_405_187_1; // 1/2 - sqrt(3)/6
@@ -59,8 +61,12 @@ const MAGNUS_COMMUTATOR: Scalar = 0.144_337_567_297_406_4;
 /// Panels per radian of total variation of the frame's rotation angle.
 const PANELS_PER_RADIAN: Scalar = 4.0;
 
+/// Panels per radian of a harmonic term's phase. The Magnus step reads the
+/// laws at two nodes, so it needs shorter panels than the tangent's rule.
+const PANELS_PER_PHASE: Scalar = 4.0;
+
 /// Upper bound on panels, so a malformed law refuses rather than hangs.
-const MAX_PANELS: usize = 4096;
+const MAX_PANELS: usize = 65_536;
 
 /// Eight-point Gauss-Legendre nodes on `[-1, 1]`, used for the tangent
 /// integral inside one panel.
@@ -241,11 +247,14 @@ fn magnus_generator(curve: &Intrinsic3, s0: Scalar, h: Scalar) -> GeomResult<Vec
     Ok((a + b) * (h / 2.0) - cross * (MAGNUS_COMMUTATOR * h * h))
 }
 
-/// How many panels to spend on `[0, s]`.
+/// How many panels to spend on `[lo, hi]`.
 ///
-/// Budgeted from the total variation of BOTH laws, since either one rotating
-/// the frame is work the quadrature has to resolve.
-fn panel_count(curve: &Intrinsic3, s: Scalar) -> GeomResult<usize> {
+/// Budgeted from the total variation of BOTH laws over `[0, hi]`, since either
+/// one rotating the frame is work the quadrature has to resolve, and from the
+/// phase their harmonics run through on `[lo, hi]`: a law of small amplitude
+/// and high frequency turns through little and wiggles often (#480).
+fn panel_count(curve: &Intrinsic3, lo: Scalar, hi: Scalar) -> GeomResult<usize> {
+    let s = hi;
     let planar = axiolid_curve::Intrinsic2::new(
         axiolid_core::Frame2 {
             origin: axiolid_core::Point2::new(0.0, 0.0),
@@ -270,7 +279,10 @@ fn panel_count(curve: &Intrinsic3, s: Scalar) -> GeomResult<usize> {
     let twist = twist
         .turning_variation_bound(s)
         .ok_or_else(|| invalid("torsion law does not integrate over the requested span"))?;
-    let wanted = ((bend + twist) * PANELS_PER_RADIAN).ceil().max(1.0);
+    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);
+    let wanted = ((bend + twist) * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE)
+        .ceil()
+        .max(1.0);
     if !wanted.is_finite() || wanted > MAX_PANELS as Scalar {
         return Err(invalid(
             "natural equations need an unbounded number of panels",
@@ -336,10 +348,10 @@ fn integrate(curve: &Intrinsic3, s: Scalar) -> GeomResult<(Rotation, Point3)> {
             continue;
         }
         let span = hi - lo;
-        // Budget from variation over [0, hi]: an upper bound for this
+        // The variation is taken over [0, hi]: an upper bound for this
         // sub-span, since variation is monotone in the span. Never from
         // `span` alone, which would ignore how far along the curve we are.
-        let panels = panel_count(curve, hi)?.max(1);
+        let panels = panel_count(curve, lo, hi)?;
         let h = span / panels as Scalar;
         for panel in 0..panels {
             let s0 = lo + panel as Scalar * h;

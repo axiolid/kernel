@@ -285,3 +285,90 @@ fn an_oscillating_law_is_budgeted_by_variation_not_signed_turning() {
         got.y
     );
 }
+
+/// Position by compensated Simpson over the closed-form heading: independent of
+/// the quadrature under test.
+fn simpson(curve: &Intrinsic2, s: Scalar, steps: usize) -> [Scalar; 2] {
+    let h = s / steps as Scalar;
+    let mut sum = [0.0; 2];
+    let mut lost = [0.0; 2];
+    for k in 0..=steps {
+        let weight = match k {
+            0 => 1.0,
+            k if k == steps => 1.0,
+            k if k % 2 == 1 => 4.0,
+            _ => 2.0,
+        };
+        let heading = curve.heading_at(h * k as Scalar).expect("a heading");
+        for (axis, value) in [heading.cos(), heading.sin()].into_iter().enumerate() {
+            let add = weight * value - lost[axis];
+            let next = sum[axis] + add;
+            lost[axis] = (next - sum[axis]) - add;
+            sum[axis] = next;
+        }
+    }
+    sum.map(|x| x * h / 3.0)
+}
+
+fn ripple(amplitude: Scalar, angular_frequency: Scalar) -> CurvatureLaw {
+    CurvatureLaw::Sinusoid {
+        mean: 0.0,
+        amplitude,
+        angular_frequency,
+        phase: 0.0,
+    }
+}
+
+/// A law of small amplitude and high frequency turns through little and wiggles
+/// often. Budgeted by turning alone it got four panels of two hundred periods
+/// each, and the point was 1.4e-2 off (#480).
+#[test]
+fn a_fast_ripple_is_resolved_at_every_arc_length() {
+    let composite = CurvatureLaw::Composite {
+        polynomial: vec![0.002, 1e-4],
+        harmonics: vec![
+            axiolid_curve::Harmonic {
+                amplitude: 0.05,
+                angular_frequency: -31.0,
+                phase: 0.4,
+            },
+            axiolid_curve::Harmonic {
+                amplitude: 0.0,
+                angular_frequency: 1e9,
+                phase: 0.0,
+            },
+        ],
+    };
+    // Its ripple starts at a seam, so its phase is the piece's own.
+    let late = CurvatureLaw::piecewise(
+        vec![40.0],
+        vec![CurvatureLaw::circular(0.01), ripple(0.02, 40.0)],
+    );
+    for law in [ripple(0.01, 50.0), composite, late] {
+        let curve = Intrinsic2::new(origin_frame(), law, 100.0);
+        for s in [0.7, 12.345, 40.0, 77.7, 96.5, 100.0] {
+            let got = intrinsic_point(&curve, s).expect("evaluates");
+            // Simpson per smooth piece: the curvature jumps at the seam.
+            let want = simpson(&curve, s, 400_000);
+            let off = (got.x - want[0]).hypot(got.y - want[1]);
+            assert!(off < 1e-10, "{off:e} off at {s}");
+        }
+        // Continuous: a step of a nanometre moves the point no farther, also
+        // where the number of panels changes.
+        for k in 0..2000 {
+            let s = 50.0 + 0.02 * f64::from(k);
+            let (a, b) = (
+                intrinsic_point(&curve, s).expect("evaluates"),
+                intrinsic_point(&curve, s + 1e-9).expect("evaluates"),
+            );
+            assert!((b - a).length() < 1.5e-9, "a jump at {s}");
+        }
+    }
+}
+
+/// A ripple too fast for any panel budget is refused, not integrated wrong.
+#[test]
+fn a_ripple_beyond_the_panel_limit_is_refused() {
+    let curve = Intrinsic2::new(origin_frame(), ripple(0.01, 1e7), 100.0);
+    assert!(intrinsic_point(&curve, 100.0).is_err());
+}

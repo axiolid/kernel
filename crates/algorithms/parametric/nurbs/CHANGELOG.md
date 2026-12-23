@@ -9,6 +9,16 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-23
+
+### Fixed
+
+- The roots of a surface along a traced section are certified on its bridge
+  cells, the last stretch into a crossing, as on the others. They were scanned
+  by 64 samples, so a touch or a pair of close roots there could be missed. A
+  root on the joint between a bridge and its neighbour is refused as
+  `ExactCurveRefusal::Undecided` (#441).
+
 ## [0.3.10] - 2026-11-13
 
 ### Added

@@ -10,7 +10,7 @@ mod common;
 
 use axiolid_brep::ExactBRep;
 use axiolid_brep_audit::geometric_audit;
-use axiolid_brep_boolean::boolean;
+use axiolid_brep_boolean::{boolean, BooleanError};
 use axiolid_construct::boolean_exact::{boolean_arc_prisms_exact, ArcPrism};
 use axiolid_construct::revolve_exact::revolve_profile_exact;
 use axiolid_core::{BooleanOperator, Frame2, Interval, Point2, Point3, Tolerance, Vec2, Vec3};
@@ -233,4 +233,99 @@ fn a_domed_column_loses_a_half() {
         0.19792033717615695,
         "half",
     );
+}
+
+/// A block takes the tip of a cone but for a sliver `d` past its axis (#472).
+/// Its faces meet both nappes of the cone, a hair apart from a micrometre down,
+/// and the branch past the apex is no part of the wall: the cut was refused as
+/// a surface that could not be evaluated. It is decided, to `O(d)` of the
+/// quarter tip, or refused by the name of what is left undecided.
+#[test]
+fn a_cone_loses_a_quarter_of_its_tip_to_a_block_grazing_its_axis() {
+    let cone = revolved(&polygon(&[(0.0, 0.0), (1.5, 0.0), (0.0, 2.0)]), 2.0 * PI);
+    let quarter = PI * 0.75 * 0.75 / 12.0;
+    let grazed = |d: f64| {
+        let result = boolean(
+            &cone,
+            &block((d, 6.0), (1.0, 6.0), (d, 6.0)),
+            BooleanOperator::Difference,
+            tol(),
+        );
+        match result {
+            Ok(solid) => {
+                audited(&solid, "a grazed cone");
+                let left = volume(&solid) - (1.5 * PI - quarter);
+                // Two slabs d thick over the tip's half profile, 0.375 each.
+                assert!(
+                    (left - 0.75 * d).abs() <= 0.02 * d + 1e-10,
+                    "{d:e}: {left:e}"
+                );
+                true
+            }
+            Err(error) => {
+                assert_ne!(error, BooleanError::Evaluation, "{d:e}");
+                false
+            }
+        }
+    };
+    let decided = std::thread::scope(|scope| {
+        [1e-3, 3.3e-5, 1e-6, 1e-7, 3.3e-8, 1e-9, 1e-10]
+            .map(|d| scope.spawn(move || (d, grazed(d))))
+            .map(|thread| thread.join().expect("no panic"))
+    });
+    let left: Vec<f64> = decided.iter().filter(|r| !r.1).map(|r| r.0).collect();
+    assert!(left.len() <= 2, "refused at {left:?}");
+    assert!(decided[0].1 && decided[2].1 && decided[3].1 && decided[6].1);
+}
+
+/// A drill parallel to the axis, its wall `d` past it: a curved cutter's section
+/// has a branch on the other nappe too, and points of it are no part of the
+/// wall (#472).
+#[test]
+fn a_cone_loses_its_flank_to_a_drill_grazing_its_axis() {
+    let cone = revolved(&polygon(&[(0.0, 0.0), (1.5, 0.0), (0.0, 2.0)]), 2.0 * PI);
+    let radius = 0.3;
+    for d in [1e-2, 1e-6, 1e-7] {
+        let centre = d + radius;
+        let drill = revolve_profile_exact(
+            &polygon(&[
+                (centre, 1.0),
+                (centre + radius, 1.0),
+                (centre + radius, 6.0),
+                (centre, 6.0),
+            ]),
+            Point3::new(centre, 0.0, 0.0),
+            Vec3::Y,
+            2.0 * PI,
+            tol(),
+        )
+        .expect("a drill");
+        // The cone's height over y = 1, integrated over the drill's disc in
+        // polar coordinates about its axis by the midpoint rule.
+        let n = 1500;
+        let mut removed = 0.0;
+        for i in 0..n {
+            let r = radius * (f64::from(i) + 0.5) / f64::from(n);
+            for k in 0..n {
+                let angle = 2.0 * PI * (f64::from(k) + 0.5) / f64::from(n);
+                let out = (centre + r * angle.cos()).hypot(r * angle.sin());
+                removed += (1.0 - out * 4.0 / 3.0).max(0.0) * r;
+            }
+        }
+        removed *= radius * 2.0 * PI / f64::from(n).powi(2);
+        match boolean(&cone, &drill, BooleanOperator::Difference, tol()) {
+            Ok(solid) => {
+                audited(&solid, "a drilled cone");
+                let got = volume(&solid);
+                let want = 1.5 * PI - removed;
+                assert!((got - want).abs() < 1e-6, "{d:e}: {got} vs {want}");
+            }
+            // Refused by the name of what is undecided, never as a wall that
+            // cannot be evaluated.
+            Err(error) => {
+                assert_ne!(error, BooleanError::Evaluation, "{d:e}");
+                assert!(d < 1e-3, "{d:e}: {error}");
+            }
+        }
+    }
 }

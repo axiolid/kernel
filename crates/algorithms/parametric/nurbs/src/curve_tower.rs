@@ -78,8 +78,8 @@ impl<'a> CurveTower<'a> {
     }
 
     /// The tower over local parameters `[s0, s1]` of one cell: enclosures of
-    /// `H_0..=H_order`. `None` for a bridge, or where the solved parameter's
-    /// partial is not bounded away from zero.
+    /// `H_0..=H_order`. `None` for a bridge (see [`BridgeTower`]), or where
+    /// the solved parameter's partial is not bounded away from zero.
     fn cell_enclose(&self, index: usize, s0: Scalar, s1: Scalar, order: usize) -> Option<Vec<I>> {
         let cell = &self.curve.cells[index];
         if cell.bridge.is_some() {
@@ -296,6 +296,121 @@ impl Tower for CurveTower<'_> {
             .map(|k| k as Scalar)
             .filter(|&k| k > t0 && k < t1)
             .collect()
+    }
+}
+
+/// The tower along one bridge cell (#441).
+///
+/// There the curve is no zero of its field but the cell's own cubic, so
+/// nothing is solved: with `s` the cell's parameter both coordinates are
+/// polynomials of it, and `H_j` is the second field's Taylor coefficient of
+/// order `j` along them, its `j`-th derivative by `s` over `j!`. Its values are not those of [`CurveTower`] beyond `H_0`,
+/// so a bridge is isolated by itself and not joined to its neighbours.
+pub(crate) struct BridgeTower<'a> {
+    tower: &'a CurveTower<'a>,
+    index: usize,
+    axis: Axis,
+    /// The free parameter at `s = 0` and its rate.
+    free: [I; 2],
+    /// The cubic of the solved parameter, in powers of `s`.
+    solved: [I; 4],
+}
+
+impl<'a> BridgeTower<'a> {
+    /// The tower of cell `index`, or `None` when it is no bridge.
+    pub(crate) fn new(tower: &'a CurveTower<'a>, index: usize) -> Option<Self> {
+        let cell = &tower.curve.cells[index];
+        let (m0, m1) = cell.bridge?;
+        let p = I::point;
+        let span = p(cell.to).sub(p(cell.from));
+        let (w0, w1) = (p(cell.low), p(cell.high));
+        let (a, b) = (p(m0).mul(span), p(m1).mul(span));
+        let rise = w1.sub(w0);
+        Some(Self {
+            tower,
+            index,
+            axis: cell.axis,
+            free: [p(cell.from), span],
+            solved: [
+                w0,
+                a,
+                rise.scale(3.0).sub(a.scale(2.0)).sub(b),
+                a.add(b).sub(rise.scale(2.0)),
+            ],
+        })
+    }
+}
+
+/// The Taylor coefficients of a polynomial enclosed over `[s0, s1]`, centred.
+fn taylor_over(c: &[I], s0: Scalar, s1: Scalar) -> Vec<I> {
+    let middle = I::point(0.5 * (s0 + s1));
+    let reach = I::point(s0).sub(middle).hull(I::point(s1).sub(middle));
+    let shifted = |c: &[I], by: I| -> Vec<I> {
+        let mut c = c.to_vec();
+        for low in 0..c.len() {
+            for k in (low..c.len() - 1).rev() {
+                c[k] = c[k].add(c[k + 1].mul(by));
+            }
+        }
+        c
+    };
+    shifted(&shifted(c, middle), reach)
+}
+
+impl Tower for BridgeTower<'_> {
+    fn enclose(&self, t0: Scalar, t1: Scalar, order: usize) -> Option<Vec<I>> {
+        let start = self.index as Scalar;
+        if order > MAX_CONTACT_ORDER || !(start <= t0 && t0 <= t1 && t1 <= start + 1.0) {
+            return None;
+        }
+        let (s0, s1) = (t0 - start, t1 - start);
+        let free = taylor_over(&self.free, s0, s1);
+        let solved = taylor_over(&self.solved, s0, s1);
+        let (u, v) = match self.axis {
+            Axis::U => (free[0], solved[0]),
+            Axis::V => (solved[0], free[0]),
+        };
+        let hull = Cell {
+            lo: Point2::new(u.lo, v.lo),
+            hi: Point2::new(u.hi, v.hi),
+        };
+        // The coefficients of `h` in `(rate h)^a (w1 h + w2 h^2 + w3 h^3)^b`,
+        // against the field's own.
+        let zero = I::point(0.0);
+        let mut out = vec![zero; order + 1];
+        let mut power = vec![zero; order + 1];
+        power[0] = I::point(1.0);
+        for b in 0..=order {
+            let mut term = power.clone();
+            for a in 0..=order - b {
+                let c = self.tower.taylor(false, self.axis, &hull, a, b)?;
+                for (sum, x) in out.iter_mut().zip(&term) {
+                    *sum = sum.add(c.mul(*x));
+                }
+                // One more factor of `rate h`.
+                for k in (0..=order).rev() {
+                    term[k] = if k == 0 {
+                        zero
+                    } else {
+                        term[k - 1].mul(free[1])
+                    };
+                }
+            }
+            let mut next = vec![zero; order + 1];
+            for (k, slot) in next.iter_mut().enumerate() {
+                for (i, w) in solved.iter().enumerate().skip(1) {
+                    if i <= k {
+                        *slot = slot.add(w.mul(power[k - i]));
+                    }
+                }
+            }
+            power = next;
+        }
+        out.iter().all(|x| x.is_finite()).then_some(out)
+    }
+
+    fn joins(&self, _: Scalar, _: Scalar) -> Vec<Scalar> {
+        Vec::new()
     }
 }
 

@@ -17,12 +17,13 @@
 //! B-spline carrier crossing a crease it is unknown (`second: None`), and
 //! the first-order bound stands alone. The box of a spline carrier is
 //! clamped to the knot domain, which holds the section by construction.
-//! Every other family has no bound here; `chord_bound3` and the derivative
-//! bounds of these sections in 3D are #437.
+//! Every other family has no bound here. [`chord_bound`] is `chord_bound3` for
+//! these sections, from the same bounds over a split of the span (#437).
 
 use axiolid_core::Scalar;
 use axiolid_curve::{Carrier, Curve3};
 
+use super::continuation::{split_chord, PieceBound};
 use super::graph::{angle_bounds, quadratic_bounds, PlaneBounds};
 use super::interval::Iv;
 use super::{curve_derivative_bounds3, implicit, SurfaceBoundOracle};
@@ -59,6 +60,28 @@ pub(super) fn space_bounds(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<Spa
             second: Some(d.second),
         }),
     }
+}
+
+/// The distance from a section over `[lo, hi]` to the chord of its ends, or
+/// `None` for another family or where no split of the span certifies (#437).
+///
+/// The ends are the closed forms' or a bracketed root's, good to their
+/// rounding, as every other family's are taken.
+pub(super) fn chord_bound(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<Scalar> {
+    if !matches!(
+        curve,
+        Curve3::RuledSection(_) | Curve3::TorusSection(_) | Curve3::ImplicitSection(_)
+    ) {
+        return None;
+    }
+    split_chord(lo, hi, |a, b| {
+        space_bounds(curve, a, b).map(|d| PieceBound {
+            slope: d.first,
+            bend: d.second,
+            start: 0.0,
+            end: 0.0,
+        })
+    })
 }
 
 /// `sum a_i b_i`, rounded up.

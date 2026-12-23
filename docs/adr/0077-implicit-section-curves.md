@@ -428,8 +428,13 @@ The multiplicity of a root at the curve's own end is the order seen at the
 end, at rounding distance from a contact the curve may stop short of; it is
 documented as such on the hit types, not as a crossing/touch class.
 
-The bridge cells of a crossing keep their 64-sample sign scan, which is not
-certified (#441). The caller's merge of close cuts (#381) stays, as the
+A bridge cell is isolated by itself (#441). Along it the curve is the cell's
+cubic and no zero of its field, so nothing is solved: both coordinates are
+polynomials of the cell's parameter, and `H_j` is the second field's Taylor
+coefficient of order `j` along them, which the same chain takes. Its orders above zero
+are not those of the neighbouring cells, so no chain crosses the joint, and a
+root sitting on it is refused rather than dropped or counted twice; one at the
+curve's own end, the crossing itself, is reported. The caller's merge of close cuts (#381) stays, as the
 tolerance reading for cuts that are not one root; the roots themselves are
 no longer merged within 1e-9, since zones are disjoint by construction.
 
@@ -638,7 +643,10 @@ trims as unbounded. No boundary or dependency changes: everything is in
   parts of `c''` and of the carrier's curvature separately, which the
   derivative suprema do not give.
 
-Not done here: the mesh compiler samples pcurve edges at uniform spans and
-ignores their breaks, so it still reports such trims unbounded (#436);
-`chord_bound3` and derivative bounds of the sections in space (#437); the
-chain bound's evaluated ends (#438).
+Done since: the mesh compiler samples pcurve edges at their breaks (#436); the
+chain bound charges its evaluated ends (#438); and `chord_bound3` covers the
+sections in space (#437), from the same bounds. A ruled, torus or implicit
+section takes `space_bounds` over a split of the span. A pair section is `S1(a)`,
+so its pcurve's certified speed and bend carry over through the first surface's
+derivatives, with the evaluated ends' residual. Their third derivative is not
+bounded, so `curve_derivative_bounds3` still leaves them out.
