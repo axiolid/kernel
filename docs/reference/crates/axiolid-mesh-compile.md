@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.57 (2026-12-23) |
+| Latest release | 0.3.58 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,25 +128,15 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.57 (2026-12-23):
-
-### Added
-
-- Faces over swept and ruled surfaces whose edges carry no pcurves are certified
-  where they end at or cross a corner of the swept curve. They were unbounded by
-  name (#498, ADR 0110).
-- Holes that reach a pole of a curved face are cut out of it, where they were
-  refused by name (#501, ADR 0112).
+Latest release, 0.3.58 (2026-12-23):
 
 ### Fixed
 
-- A face with a pole, a seam and a hole is a manifold: the triangles between two
-  samples of the seam and the pole are gone (#501).
-
-### Changed
-
-- A boolean of two curved operands meshes both by the angle they meet at, so pipe
-  tees and oblique branches keep to the chord budget; they missed it by up to three
-  times and have about twice the triangles now (#505, ADR 0080).
+- A faceted operand whose corners are no binary fractions, or lie a rounding off the
+  planes its faces name, has an exact boolean to be measured against again (#519).
+- An opening flush with a round wall along arcs given by three points leaves no skins
+  across it (#520).
+- The distance from a mesh to its exact result no longer misses faces whose loop
+  keeps a slit, and says so where a face cannot be triangulated (#523).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.58] - 2026-12-23
+
 ### Fixed
 
 - A faceted operand whose corners are no binary fractions, or lie a rounding off the
