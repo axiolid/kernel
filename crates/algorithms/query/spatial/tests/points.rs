@@ -314,3 +314,33 @@ fn a_point_exactly_on_the_radius_is_included() {
         "points exactly at the radius are inside it; the one beyond is not"
     );
 }
+
+#[test]
+fn the_nearest_of_a_far_query_are_found() {
+    // A cloud no larger than one, asked from far outside it on every side.
+    let points: Vec<Point3> = (0..60)
+        .map(|k| {
+            let k = f64::from(k);
+            Point3::new((k * 0.37).fract(), (k * 0.61).fract(), (k * 0.17).fract())
+        })
+        .collect();
+    let index = PointIndex::build(&points);
+    for far in [3.0, 50.0, 1e6] {
+        for way in [
+            Point3::X,
+            -Point3::Y,
+            Point3::ONE,
+            Point3::new(1.0, -1.0, 0.2),
+        ] {
+            let query = way * far;
+            let mut out = Vec::new();
+            index.nearest_into(query, 5, &mut out).expect("query");
+            let mut all: Vec<(f64, usize)> = (0..points.len())
+                .map(|k| ((points[k] - query).length(), k))
+                .collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let wanted: Vec<usize> = all[..5].iter().map(|a| a.1).collect();
+            assert_eq!(indices(&out), wanted, "{query}");
+        }
+    }
+}

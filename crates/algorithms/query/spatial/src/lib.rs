@@ -23,13 +23,16 @@
 //!
 //! Beside the indices, [`barycentric`] locates a point in a triangle,
 //! tetrahedron or polygon by weights of its corners, for interpolating
-//! values given there, and [`thin_points`] keeps one point for each cell of a
-//! grid.
+//! values given there. Of a point set, [`thin_points`] keeps one point for each
+//! cell of a grid, [`mod@principal`] finds the principal axes and the nearest plane and
+//! line, and [`scan`] the normals, outliers and noise of a scanned surface.
 
 pub mod barycentric;
 pub mod bvh;
 pub mod index;
 pub mod points;
+pub mod principal;
+pub mod scan;
 pub mod thin;
 
 pub use barycentric::{
@@ -40,4 +43,6 @@ pub use barycentric::{
 pub use bvh::{Bvh, CandidatePair, FromTop, NearestCandidate, PairCandidates, SpatialQueryStats};
 pub use index::{RayHit, SpatialIndex, SpatialItem};
 pub use points::{PointHit, PointIndex, PointQueryError};
+pub use principal::{fit_line, fit_plane, principal_axes, Fit, PrincipalAxes, PrincipalError};
+pub use scan::{estimate_normals, orient_normals, outliers, smooth_points, ScanError, ScanNormal};
 pub use thin::{thin_points, ThinError, ThinGrid, Thinned};

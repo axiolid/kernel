@@ -123,13 +123,6 @@ effort = "Medium"
 number = 132
 
 [[issue]]
-key = "pointset-processing"
-title = "Point-set processing: normals, outliers, smoothing, simplification and plane fitting"
-priority = "Medium"
-effort = "Medium"
-number = 133
-
-[[issue]]
 key = "straight-skeleton"
 title = "Straight skeleton and mitred polygon offset"
 priority = "Medium"
@@ -1128,12 +1121,11 @@ cgal = ["Bounding_volumes", "Optimal_bounding_box"]
 id = "G3"
 area = "point-sets"
 name = "point set processing (normals, outliers, smoothing, simplify)"
-level = "narrow"
-summary = "Grid thinning: thin_points keeps the point nearest the centre of each cell of a plan or space grid anchored at the origin, widened and reported where a count is exceeded (#495, ADR 0114). PointCloud (in representations/discrete/pointcloud) is a plain data container (points/normals/colours/intensities, with caller-supplied normals). Not covered: normal estimation, outlier removal, smoothing, structure detection."
-evidence = ["crates/algorithms/query/spatial/src/thin.rs::thin_points", "scripts/probe_point_outline_mutants.py", "crates/representations/discrete/pointcloud/src/lib.rs::PointCloud"]
+level = "implemented"
+summary = "Grid thinning: thin_points keeps the point nearest the centre of each cell of a plan or space grid anchored at the origin, widened and reported where a count is exceeded (#495, ADR 0114). PointCloud (in representations/discrete/pointcloud) is a plain data container (points/normals/colours/intensities, with caller-supplied normals). Of a scanned surface (axiolid-spatial `scan`, #133): normals across the plane nearest a point's neighbours with their surface variation, turned alike along the spanning tree of least difference and out of a closed part; outliers by mean neighbour distance against the set's; smoothing onto the neighbours' planes with the farthest move measured. Left out by choice: jet fitting of higher order, bilateral and WLOP smoothing, scale estimation, and structuring by detected planes."
+evidence = ["crates/algorithms/query/spatial/src/scan.rs::estimate_normals", "crates/algorithms/query/spatial/src/scan.rs::orient_normals", "crates/algorithms/query/spatial/src/scan.rs::outliers", "crates/algorithms/query/spatial/src/scan.rs::smooth_points", "crates/algorithms/query/spatial/tests/scan.rs", "scripts/probe_scan_mutants.py", "crates/algorithms/query/spatial/src/thin.rs::thin_points", "scripts/probe_point_outline_mutants.py", "crates/representations/discrete/pointcloud/src/lib.rs::PointCloud"]
 occt = []
 cgal = ["Point_set_processing_3"]
-issue = "pointset-processing"
 
 [[capability]]
 id = "G4"
@@ -1160,12 +1152,11 @@ cgal = ["Isosurfacing_3"]
 id = "G6"
 area = "point-sets"
 name = "PCA / plane fitting"
-level = "absent"
-summary = "No PCA or least-squares plane-fitting function found anywhere in the workspace; fit.rs in axiolid-nurbs only fits B-spline curves/surfaces through explicit points (interpolation, not PCA)."
-evidence = ["crates/algorithms/parametric/nurbs/src/fit.rs"]
+level = "implemented"
+summary = "Principal axes of a point set (axiolid-spatial `principal_axes`, #133) with their variances, taken from the set's centre and size so that neither its place nor its scale costs digits, and the plane and the line of least squared distance with the root mean square and the greatest distance; sets that single out none are refused. Left out by choice: the axes of filled triangles, boxes, balls and tetrahedra CGAL also takes, whose moments axiolid-measure has for solids."
+evidence = ["crates/algorithms/query/spatial/src/principal.rs::principal_axes", "crates/algorithms/query/spatial/src/principal.rs::fit_plane", "crates/algorithms/query/spatial/tests/scan.rs::no_other_plane_or_line_is_nearer", "scripts/probe_scan_mutants.py"]
 occt = []
 cgal = ["Principal_component_analysis"]
-issue = "pointset-processing"
 
 [[capability]]
 id = "G7"

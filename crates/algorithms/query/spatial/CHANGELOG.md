@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `principal_axes`, `fit_plane` and `fit_line`: the principal axes of a point set, and the plane and
+  line of least squared distance to it (#133).
+- `estimate_normals`, `orient_normals`, `outliers` and `smooth_points`: normals of a scanned surface
+  and which way they face, points that belong to nothing, and noise (#133).
+
+### Fixed
+
+- `PointIndex::nearest` and `nearest_into` find points for a query farther from the set than the
+  set is across. They returned none, or too few.
+
 ## [0.3.8] - 2026-12-23
 
 ### Added
