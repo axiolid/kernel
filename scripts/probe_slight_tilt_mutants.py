@@ -62,4 +62,4 @@ MUTANTS = [
      "    if nappes_nearly_touch(surface, other) {", "    if false {", SPLIT),
 ]
 
-probe_lib.main(MUTANTS, tests=REVOLVE, timeout=1200, reject_uncompiled=True)
+probe_lib.main(MUTANTS, tests=REVOLVE, timeout=1200, reject_uncompiled=True, baseline=True)

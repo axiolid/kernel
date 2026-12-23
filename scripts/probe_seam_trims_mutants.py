@@ -69,4 +69,4 @@ MUTANTS = [
      "                if (d.start, d.end) != (natural.start, natural.end) {\n", "                if false {\n"),
 ]
 
-probe_lib.main(MUTANTS, tests=[TESTS], timeout=900, reject_uncompiled=True)
+probe_lib.main(MUTANTS, tests=[TESTS], timeout=900, reject_uncompiled=True, baseline=True)

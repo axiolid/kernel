@@ -62,4 +62,4 @@ MUTANTS = [
      "        if out.last() == Some(&inverse(letter)) {", "        if out.is_empty() && out.last() == Some(&inverse(letter)) {"),
 ]
 
-probe_lib.main(MUTANTS, tests=[TESTS], timeout=600, reject_uncompiled=True)
+probe_lib.main(MUTANTS, tests=[TESTS], timeout=600, reject_uncompiled=True, baseline=True)

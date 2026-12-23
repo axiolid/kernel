@@ -86,4 +86,4 @@ MUTANTS = [
      "                    (inside - lo) / span.abs()"),
 ]
 
-probe_lib.main(MUTANTS, tests=UNIT, timeout=900, reject_uncompiled=True)
+probe_lib.main(MUTANTS, tests=UNIT, timeout=900, reject_uncompiled=True, baseline=True)
