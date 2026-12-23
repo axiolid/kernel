@@ -198,8 +198,14 @@ fn at_length(
     depth: usize,
 ) -> GeomResult<Scalar> {
     match carried(graph, id, depth)? {
-        Carried::Curve2(curve) => parameter_at_arc_length2(&curve, 0.0, length),
-        Carried::Curve3(curve) => parameter_at_arc_length3(&curve, 0.0, length),
+        Carried::Curve2(curve) => {
+            let from = super::seam::length_from(StationCurve::Two(&curve), length);
+            parameter_at_arc_length2(&curve, from, length)
+        }
+        Carried::Curve3(curve) => {
+            let from = super::seam::length_from(StationCurve::Three(&curve), length);
+            parameter_at_arc_length3(&curve, from, length)
+        }
         Carried::On(_, _, false) => Err(unsupported(SELECTOR_ON_INSTANCE)),
         Carried::On(source, _, true) => at_length(graph, source, length, depth + 1),
         Carried::Composite => {

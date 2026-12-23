@@ -13,6 +13,17 @@ caret rule for `0.x` versions.
 
 - A trim of a composite, a trim, a placed curve or a surface curve reads point and
   arc-length selectors, for a polyline, a station and a sweep alike (#432, ADR 0101).
+- A trim of a polyline reads point selectors, and a sweep range on a closed polyline cuts it
+  open. Both were refused (#524).
+
+### Fixed
+
+- A trim of a closed polyline or B-spline whose selectors run against its sense goes round
+  through the curve's seam, as a trim of a circle does. It kept the part the trim leaves out,
+  and reported nothing. A curve is closed where its ends meet, whatever it is flagged as
+  (#524, ADR 0101).
+- A sweep along a trim across the seam of a circle or an ellipse that a surface curve or a
+  placement carries runs along that arc, not its complement (#524).
 
 ## [0.3.59] - 2026-12-23
 

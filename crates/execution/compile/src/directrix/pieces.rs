@@ -17,8 +17,8 @@ use axiolid_curve::{Circle3, Curve3};
 use axiolid_model::{CurveRelation, GeometryGraph, GeometryNode, MasterRepresentation, NodeId};
 
 use super::{
-    conic_slack, parameter, period_of, periodic_trim_interval, relation_ends, runs_along_composite,
-    span_round_joint, unsupported_curve_evaluation, MAX_DEPTH,
+    conic_slack, laps_round_seam, parameter, period_of, periodic_trim_interval, polyline_between,
+    relation_ends, runs_along_composite, span_round_joint, unsupported_curve_evaluation, MAX_DEPTH,
 };
 
 /// A directrix read as exact pieces.
@@ -78,9 +78,6 @@ pub(crate) fn fixed_reference_pieces(
             input: match input {
                 "a swept disk along a composite holding a closed polyline" => {
                     "a fixed-reference sweep along a composite holding a closed polyline"
-                }
-                "a parameter range on a swept disk along a closed polyline" => {
-                    "a parameter range on a fixed-reference sweep along a closed polyline"
                 }
                 other => other,
             },
@@ -191,6 +188,21 @@ fn resolve(
                     conic_slack(curve, options, a, b),
                 )?;
                 let out = arc(circle, lo, hi).and_then(|p| open(vec![p]));
+                return Ok(if *sense_agreement { out } else { reversed(out) });
+            }
+            // Round the seam of a closed polyline, as the sampled reading (#524): the only
+            // other closed curve that has exact pieces is a circle a surface curve carries.
+            if let Some(laps) =
+                laps_round_seam(graph, *basis, (a, b), *sense_agreement, range, options)?
+            {
+                let mut pieces = Vec::new();
+                for lap in laps {
+                    let Some(part) = lap_pieces(graph, *basis, lap, options, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    pieces.extend(part);
+                }
+                let out = open(pieces);
                 return Ok(if *sense_agreement { out } else { reversed(out) });
             }
             // Round the joint of a closed composite, as the sampled reading (#433).
@@ -309,6 +321,49 @@ fn domain(
     Ok(Interval::new(rlo.max(lo), rhi.min(hi)))
 }
 
+/// Refuses, as `flatten3` does, a span of at most one unit on a polyline of more segments:
+/// a normalised range would silently drop its vertices.
+fn unnormalised(d: Interval, segments: usize) -> GeomResult<()> {
+    let requested = d.end - d.start;
+    if segments > 1 && requested <= 1.0 {
+        return Err(GeomError::InvalidInput(format!(
+            "polyline domain {d:?} spans {requested} of {segments} segments; a \
+             polyline parameter is one unit per segment"
+        )));
+    }
+    Ok(())
+}
+
+/// The segments between consecutive points.
+fn segments(points: &[Point3]) -> Vec<PathPiece> {
+    points
+        .windows(2)
+        .map(|w| PathPiece::Segment {
+            start: w[0],
+            end: w[1],
+        })
+        .collect()
+}
+
+/// The pieces of one side of a closed curve's seam ([`laps_round_seam`]).
+fn lap_pieces(
+    graph: &GeometryGraph,
+    id: NodeId,
+    lap: (Scalar, Scalar),
+    options: &ExecutionOptions,
+    depth: usize,
+) -> GeomResult<Option<Vec<PathPiece>>> {
+    match graph.get(id) {
+        Some(GeometryNode::Curve3(Curve3::Polyline(p))) => {
+            Ok(Some(segments(&polyline_between(&p.points, p.closed, lap))))
+        }
+        Some(GeometryNode::CurveRelation(CurveRelation::SurfaceCurve { curve_3d, .. })) => {
+            lap_pieces(graph, *curve_3d, lap, options, depth + 1)
+        }
+        _ => Ok(resolve(graph, id, Some(lap), options, depth)?.map(|p| p.pieces)),
+    }
+}
+
 fn curve_pieces(
     curve: &Curve3,
     range: Option<(Scalar, Scalar)>,
@@ -323,15 +378,17 @@ fn curve_pieces(
             }]))
         }
         Curve3::Polyline(polyline) if polyline.closed => {
-            // A loop (#248): every vertex a joint, the one where it closes
-            // too. A range would cut the loop open somewhere in it.
-            if range.is_some() {
-                return Err(GeomError::UnsupportedInput {
-                    backend: crate::BACKEND_ID,
-                    operation: axiolid_contracts::Operation::Sweep,
-                    input: "a parameter range on a swept disk along a closed polyline",
-                });
+            // A range cuts the loop open (#524), unless it is all of it.
+            if let Some(range) = range {
+                let d = domain(curve, Some(range), options)?;
+                let natural = axiolid_reference::curve::domain3(curve);
+                if (d.start, d.end) != (natural.start, natural.end) {
+                    unnormalised(d, polyline.points.len())?;
+                    let points = polyline_between(&polyline.points, true, (d.start, d.end));
+                    return Ok(open(segments(&points)));
+                }
             }
+            // A loop (#248): every vertex a joint, the one where it closes too.
             let mut points = polyline.points.clone();
             // A closed polyline may or may not repeat its first point.
             if points.len() > 1 && points.first() == points.last() {
@@ -356,18 +413,10 @@ fn curve_pieces(
         Curve3::Polyline(polyline) => {
             let d = domain(curve, range, options)?;
             let points = &polyline.points;
-            let requested = d.end - d.start;
-            let segments = points.len().saturating_sub(1);
-            // As `flatten3`: a normalised range on a longer polyline would
-            // silently drop its vertices.
-            if segments > 1 && requested <= 1.0 {
-                return Err(GeomError::InvalidInput(format!(
-                    "polyline domain {d:?} spans {requested} of {segments} segments; a \
-                     polyline parameter is one unit per segment"
-                )));
-            }
-            let mut out = Vec::with_capacity(segments);
-            for k in 0..segments {
+            let count = points.len().saturating_sub(1);
+            unnormalised(d, count)?;
+            let mut out = Vec::with_capacity(count);
+            for k in 0..count {
                 let (lo, hi) = (d.start.max(k as Scalar), d.end.min((k + 1) as Scalar));
                 if hi <= lo {
                     continue;

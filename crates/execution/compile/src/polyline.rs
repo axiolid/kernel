@@ -224,8 +224,20 @@ fn node(
         return Err(too_deep());
     }
     match graph.get(id) {
-        Some(GeometryNode::Curve3(curve)) => atomic3(curve, window, chord, offset),
-        Some(GeometryNode::Curve2(curve)) => atomic2(curve, window, chord, offset),
+        Some(GeometryNode::Curve3(curve)) => round_the_seam(
+            StationCurve::Three(curve),
+            window,
+            chord,
+            options,
+            |window, chord| atomic3(curve, window, chord, offset),
+        ),
+        Some(GeometryNode::Curve2(curve)) => round_the_seam(
+            StationCurve::Two(curve),
+            window,
+            chord,
+            options,
+            |window, chord| atomic2(curve, window, chord, offset),
+        ),
         Some(GeometryNode::CurveRelation(relation)) => {
             curve_relation(graph, id, relation, window, chord, options, depth, offset)
         }
@@ -271,6 +283,31 @@ fn node(
             "a collection: a polyline is one curve, so compile each member on its own",
         )),
         other => Err(not_a_curve(id, other.is_some())),
+    }
+}
+
+/// An atomic curve over its `window` by `compile`, on either side of its seam where the
+/// window of a closed one runs through it (#524).
+fn round_the_seam(
+    curve: StationCurve<'_>,
+    window: Option<(Scalar, Scalar)>,
+    chord: Scalar,
+    options: &ExecutionOptions,
+    compile: impl Fn(Option<(Scalar, Scalar)>, Scalar) -> GeomResult<(Vec<Point3>, Scalar)>,
+) -> GeomResult<(Vec<Point3>, Scalar)> {
+    let round = window.and_then(|window| {
+        let seam = crate::station::Seam::of(curve)?;
+        seam.period_on(window).map(|_| seam.laps(window))
+    });
+    match round {
+        Some(laps) => joined(
+            chord,
+            options.tolerance().linear(),
+            0.0,
+            laps.len(),
+            |k, budget| compile(Some(laps[k]), budget),
+        ),
+        None => compile(window, chord),
     }
 }
 

@@ -277,6 +277,7 @@ mod accuracy;
 mod basis;
 mod bound;
 mod exact;
+mod seam;
 mod selector;
 mod trim;
 
@@ -286,8 +287,9 @@ pub use basis::curve_path;
 pub(crate) use basis::{relation_pieces, trim_parameters, Basis};
 pub(crate) use bound::CERTIFICATION_SHARE;
 pub(crate) use exact::stationed_spine_exact;
+pub(crate) use seam::{length_from, Seam};
 pub(crate) use selector::{relation_parameter, On};
-pub(crate) use trim::{composite_basis, pieces_round, round_the_joint, trimmed_span};
+pub(crate) use trim::{composite_basis, narrowed, pieces_round, round_the_joint, trimmed_span};
 
 /// Most sections one interval between two stations is bisected into.
 const MAX_DEPTH: u32 = 12;

@@ -49,6 +49,7 @@ use axiolid_reference::station::{
     FrameLaw, SectionFrame, StationCurve, StationPiece, StationSeam, JOINT_TOLERANCE,
 };
 
+use super::seam::Seam;
 /// Most relations and placements a station basis may be nested through.
 const MAX_BASIS_DEPTH: usize = 64;
 
@@ -449,11 +450,18 @@ fn flatten_in<'g>(
                         Some(span) => span,
                         None => trim_parameters(curve, start, end, *sense_agreement, *preference)?,
                     };
-                    let piece = StationPiece::between_parameters(curve, lo, hi)?;
-                    vec![match placed {
-                        Some(rigid) => piece.placed(rigid, exact),
-                        None => piece,
-                    }]
+                    // Round the seam of a closed curve, a piece on either side (#524).
+                    let seam = Seam::of(curve).filter(|seam| seam.period_on((lo, hi)).is_some());
+                    let laps = seam.map_or_else(|| vec![(lo, hi)], |seam| seam.laps((lo, hi)));
+                    laps.into_iter()
+                        .map(|(lo, hi)| {
+                            let piece = StationPiece::between_parameters(curve, lo, hi)?;
+                            Ok(match placed {
+                                Some(rigid) => piece.placed(rigid, exact),
+                                None => piece,
+                            })
+                        })
+                        .collect::<GeomResult<Vec<_>>>()?
                 }
                 Flat::Pieces(pieces) if nested => pieces,
                 Flat::Pieces(pieces) => {
@@ -669,8 +677,9 @@ pub(super) fn point_tolerance(selectors: &[&[TrimSelector]]) -> Tolerance {
 
 /// The basis parameters `lo < hi` a trim of an atomic curve spans, as a
 /// composite directrix reads them: a closed conic from the start
-/// selector in the trim's sense (possibly across its parameter seam), any
-/// other curve between its two selectors.
+/// selector in the trim's sense (possibly across its parameter seam), and so
+/// another closed curve, whose span then ends past its domain ([`Seam`]); an
+/// open curve between its two selectors.
 pub(crate) fn trim_parameters(
     curve: StationCurve<'_>,
     start: &[TrimSelector],
@@ -714,7 +723,10 @@ pub(crate) fn trim_parameters(
             crate::directrix::parameter_slack(&[a, b]),
         );
     }
-    Ok((a.min(b), a.max(b)))
+    match Seam::of(curve) {
+        Some(seam) => seam.span((a, b), sense, crate::directrix::parameter_slack(&[a, b])),
+        None => Ok((a.min(b), a.max(b))),
+    }
 }
 
 /// A trim selector of a 2D curve read as its parameter, by the rules a 3D
@@ -740,14 +752,18 @@ fn parameter2(
                     )));
                 }
                 let signed = if sense { *length } else { -*length };
-                axiolid_reference::arc_parameter::parameter_at_arc_length2(curve, 0.0, signed)
-                    .map(Some)
-                    .map_err(|error| {
-                        GeomError::InvalidInput(format!(
-                            "trimmed station basis {label} arc length {length} does not resolve \
+                axiolid_reference::arc_parameter::parameter_at_arc_length2(
+                    curve,
+                    super::seam::length_from(StationCurve::Two(curve), signed),
+                    signed,
+                )
+                .map(Some)
+                .map_err(|error| {
+                    GeomError::InvalidInput(format!(
+                        "trimmed station basis {label} arc length {length} does not resolve \
                              on its basis: {error}"
-                        ))
-                    })
+                    ))
+                })
             }
             _ => Ok(None),
         }

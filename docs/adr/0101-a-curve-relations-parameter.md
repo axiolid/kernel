@@ -142,8 +142,6 @@ part the trim leaves out.
   polyline or a station, within the linear tolerance for a sweep. An open one keeps the
   part between its selectors.
 - **Still refused.** A selector past the ends of the curve.
-- **Not covered.** A closed polyline or B-spline trimmed by itself, whose parameter is no arc
-  length: selectors against the sense still name the part between them.
 - **Tests and probe.** `closed_composite_trims.rs`; `scripts/probe_closing_joint_mutants.py`.
 
 ## Amendment 2026-12-23: points and arc lengths on a relation (#432)
@@ -170,3 +168,28 @@ trim.
   runs along.
 - **Tests and probe.** `closed_composite_trims.rs`, which compares each with the same trim
   stated by parameters, for every reader; `scripts/probe_relation_selectors_mutants.py`.
+
+## Amendment 2026-12-23: a closed polyline or B-spline is trimmed round its seam (#524)
+
+The amendments above left one closed curve out: a polyline or a B-spline trimmed by itself.
+Selectors against the sense named the part between them, for every reader and without a word.
+
+- **Decision.** It goes round through the seam, with the same span: `[y, x + P]` for the
+  period `P` of the curve's own parameter, read modulo `P` by a trim or a sweep range above
+  it. A conic is evaluated past its domain and these curves are not, so each reader cuts the
+  span at the seam into two parts that join there (`station/seam.rs`).
+- **Closed** is a curve that ends where it starts, within the tolerance of a composite's
+  joints. The declared flag is not read. A polyline marked closed ends on its first point by
+  what the flag means, one that repeats its first point is closed without it, and a B-spline
+  marked closed whose ends do not meet is read as open. Refusing the last was rejected: its
+  geometry is well defined, and a trim along the sense of it was always read.
+- **An arc length** against the sense runs back from the end of the curve, as on a composite.
+- **A point** on a polyline is inverted as a B-spline's is. The seam of a closed polyline is its
+  start, as either end reads the same, unless the curve passes it again. The seam of a
+  B-spline named by a point stays refused as ambiguous: its inversion does not tell the two
+  ends from a third pass.
+- **Carried conics.** A sweep along a trim of a circle that a surface curve or a placement
+  carries sorted the two angles, and now crosses the seam.
+- **The deviation report** of a sweep round a B-spline's seam is unbounded by name: the seam may
+  be a corner, and the smooth sweep's bound is stated for one span.
+- **Tests and probe.** `closed_curve_trims.rs`; `scripts/probe_seam_trims_mutants.py`.
