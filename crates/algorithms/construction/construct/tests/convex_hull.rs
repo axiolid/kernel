@@ -6,7 +6,7 @@
 //! EVERY face, which the incremental construction never does.
 
 use axiolid_construct::hull::convex_hull;
-use axiolid_core::{Point3, Tolerance};
+use axiolid_core::{Point3, Tolerance, Transform3, Vec3};
 use axiolid_guarantees::Sign;
 use axiolid_measure::volume_properties;
 use axiolid_mesh::{audit_mesh, TriMesh};
@@ -173,4 +173,47 @@ fn duplicate_points_do_not_produce_degenerate_faces() {
     );
     let props = volume_properties(&hull, tol()).expect("measures");
     assert!((props.signed_volume - 1.0).abs() < 1e-12);
+}
+
+/// Boxes turned and summed with a turned cube: faces of many points that are level but for their
+/// rounding, and edges of points in line.
+#[test]
+fn turned_boxes_keep_their_volume_through_rounding() {
+    let by = Transform3::from_axis_angle(Vec3::new(1.0, 2.0, 0.5).normalize(), 0.8);
+    for turned in [false, true] {
+        for n in 0..108_u32 {
+            let size = [n % 3, n / 3 % 3, n / 9 % 3];
+            let from = Vec3::new(f64::from(n % 5), f64::from(n % 7), 1.0);
+            let corner = |k: u32, size: [u32; 3], from: Vec3| {
+                let at = [k & 1, k >> 1 & 1, k >> 2];
+                let at = [0, 1, 2].map(|i| f64::from(at[i] * size[i]));
+                let at = Point3::from(at) + from;
+                if turned {
+                    by.transform_point3(at)
+                } else {
+                    at
+                }
+            };
+            let points: Vec<Point3> = (0..64)
+                .map(|k| corner(k / 8, size, from) + corner(k % 8, [1; 3], Vec3::ZERO))
+                .collect();
+            let hull = convex_hull(&points).expect("a hull");
+            let volume: f64 = hull
+                .indices
+                .chunks(3)
+                .map(|t| {
+                    let [a, b, c] = [0, 1, 2].map(|k| hull.positions[t[k] as usize]);
+                    a.dot(b.cross(c)) / 6.0
+                })
+                .sum();
+            let expected: u32 = size.iter().map(|d| d + 1).product();
+            assert!(
+                (volume - f64::from(expected)).abs() < 1e-9,
+                "{size:?}: {volume}"
+            );
+            assert_encloses(&hull, &points);
+            // Exactly level, only the corners stay.
+            assert!(turned || hull.positions.len() == 8, "{size:?}");
+        }
+    }
 }

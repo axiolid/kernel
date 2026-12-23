@@ -5,10 +5,10 @@
 //! When the predicate cannot decide, the hull refuses.
 
 use axiolid_contracts::{GeomError, GeomResult};
-use axiolid_core::Point3;
+use axiolid_core::{Point2, Point3};
 use axiolid_guarantees::Sign;
 use axiolid_mesh::TriMesh;
-use axiolid_predicates::orient3d;
+use axiolid_predicates::{orient2d, orient3d};
 use std::collections::BTreeMap;
 
 /// Convex hull of a point set as a closed, outward-oriented `TriMesh`.
@@ -38,11 +38,11 @@ pub fn convex_hull(points: &[Point3]) -> GeomResult<TriMesh> {
     let seed = initial_tetrahedron(points)?;
     let mut faces = seed_faces(&seed, points);
 
-    for (index, &point) in points.iter().enumerate() {
+    for index in 0..points.len() {
         if seed.contains(&index) {
             continue;
         }
-        add_point(&mut faces, points, point);
+        add_point(&mut faces, points, index);
     }
 
     Ok(assemble(&faces, points))
@@ -77,62 +77,33 @@ fn initial_tetrahedron(points: &[Point3]) -> GeomResult<[usize; 4]> {
     Ok([a, b, c, d])
 }
 
-/// Whether three points lie on one line, decided without an epsilon.
-///
-/// Collinearity in 3D means the triangle they span has zero area in every
-/// projection. Testing `orient3d` against two independent off-plane probes
-/// would still miss cases, so the cross product's exact zero is used: the
-/// coordinates are the caller's own, and no arithmetic is performed beyond
-/// one subtraction and one cross.
+/// Whether three points lie on one line: they do when they do seen along each
+/// axis, which is decided exactly.
 fn collinear(a: Point3, b: Point3, c: Point3) -> bool {
-    (b - a).cross(c - a).length_squared() == 0.0
+    (0..3).all(|axis| {
+        let seen = |p: Point3| Point2::new(p[(axis + 1) % 3], p[(axis + 2) % 3]);
+        orient2d(seen(a), seen(b), seen(c)).sign() == Some(Sign::Zero)
+    })
 }
 
 /// The seed tetrahedron's four faces, each wound to face outward.
 ///
-/// `orient3d(a, b, c, d) == Positive` means `d` is above the plane of
-/// `abc`, so `abc` viewed from outside is wound the other way. The base
-/// triangle is flipped when needed so every seed face points away from the
-/// fourth vertex, establishing the outward convention the incremental step
-/// then preserves.
+/// Each face is wound so that the corner it leaves out is behind it, by the
+/// exact sign: a rounded middle of a thin tetrahedron can lie outside it.
 fn seed_faces(seed: &[usize; 4], points: &[Point3]) -> Vec<[usize; 3]> {
     let [a, b, c, d] = *seed;
-    // Establish the outward convention explicitly rather than assuming the
-    // input order supplies it. If `d` is above `abc`, then `abc` as written
-    // faces INWARD, and every face built from it would too — which makes the
-    // whole hull inside-out and deletes itself on the first interior point.
-    let (a, b, c) =
-        if orient3d(points[a], points[b], points[c], points[d]).sign() == Some(Sign::Positive) {
-            (a, c, b)
-        } else {
-            (a, b, c)
-        };
-    vec![[a, b, c], [a, d, c], [a, b, d], [b, c, d]]
-        .into_iter()
-        .map(|face| orient_outward(face, points, d, a, b, c))
-        .collect()
-}
-
-/// Wind one seed face so it faces away from the tetrahedron's interior.
-///
-/// The interior is represented by the centroid of the four seed vertices:
-/// a face is correctly wound when the centroid is strictly behind it.
-fn orient_outward(
-    face: [usize; 3],
-    points: &[Point3],
-    d: usize,
-    a: usize,
-    b: usize,
-    c: usize,
-) -> [usize; 3] {
-    let centroid = (points[a] + points[b] + points[c] + points[d]) / 4.0;
-    if orient3d(points[face[0]], points[face[1]], points[face[2]], centroid).sign()
-        == Some(Sign::Negative)
-    {
-        [face[0], face[2], face[1]]
-    } else {
-        face
-    }
+    [
+        ([a, b, c], d),
+        ([a, d, c], b),
+        ([a, b, d], c),
+        ([b, c, d], a),
+    ]
+    .into_iter()
+    .map(|(face, behind)| match side(points, face, points[behind]) {
+        Some(Sign::Negative) => [face[0], face[2], face[1]],
+        _ => face,
+    })
+    .collect()
 }
 
 /// Absorb one point: delete the faces it can see, re-cover the hole.
@@ -142,18 +113,27 @@ fn orient_outward(
 /// to each horizon edge closes the hull again. Interior points see nothing,
 /// so this is a no-op for them, which is why adding interior points cannot
 /// change the result.
-fn add_point(faces: &mut Vec<[usize; 3]>, points: &[Point3], point: Point3) {
+///
+/// A point outside the hull also sees the faces whose planes it lies in: it
+/// is outside those faces too, and the face there grows to reach it. Were
+/// they kept, a horizon edge in line with the point would be joined to it by
+/// a triangle without area, whose plane decides nothing afterwards.
+fn add_point(faces: &mut Vec<[usize; 3]>, points: &[Point3], index: usize) {
+    let sides: Vec<Option<Sign>> = faces
+        .iter()
+        .map(|&face| side(points, face, points[index]))
+        .collect();
+    if !sides.contains(&Some(Sign::Negative)) {
+        return;
+    }
     let mut visible = Vec::new();
     let mut kept = Vec::new();
-    for &face in faces.iter() {
-        if sees(points, face, point) {
-            visible.push(face);
-        } else {
+    for (&face, side) in faces.iter().zip(sides) {
+        if side == Some(Sign::Positive) {
             kept.push(face);
+        } else {
+            visible.push(face);
         }
-    }
-    if visible.is_empty() {
-        return;
     }
 
     // Horizon edges are used once among the visible faces; edges used twice
@@ -165,7 +145,6 @@ fn add_point(faces: &mut Vec<[usize; 3]>, points: &[Point3], point: Point3) {
         }
     }
 
-    let index = points.iter().position(|p| *p == point).unwrap_or(0);
     for face in &visible {
         for (u, v) in edges_of(*face) {
             if usage[&(u.min(v), u.max(v))] == 1 {
@@ -176,14 +155,9 @@ fn add_point(faces: &mut Vec<[usize; 3]>, points: &[Point3], point: Point3) {
     *faces = kept;
 }
 
-/// Whether `point` lies strictly outside `face`'s plane.
-///
-/// This is the whole geometric content of the algorithm, and it is exactly
-/// decided. A point exactly ON the plane is NOT visible: treating it as
-/// visible would delete a face and re-cover it with a zero-area triangle.
-fn sees(points: &[Point3], face: [usize; 3], point: Point3) -> bool {
+/// The exact side of `face`'s plane `point` is on: negative outside.
+fn side(points: &[Point3], face: [usize; 3], point: Point3) -> Option<Sign> {
     orient3d(points[face[0]], points[face[1]], points[face[2]], point).sign()
-        == Some(Sign::Negative)
 }
 
 /// The three directed edges of a face, in winding order.
