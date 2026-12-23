@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `PathHomotopy::freely_homotopic`: whether two closed paths deform into each other with nothing
+  held, and `PathHomotopy::homotopic_to_simple`: whether one deforms into a cycle that does not
+  cross itself, exactly, on every two-manifold triangle mesh (#530).
+
 ## [0.3.14] - 2026-12-23
 
 ### Added

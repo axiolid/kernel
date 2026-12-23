@@ -628,3 +628,213 @@ fn free_homotopy_keeps_to_one_component_and_names_its_errors() {
     let twice: Vec<u32> = once.iter().chain(&once[1..]).copied().collect();
     assert_eq!(paths.freely_homotopic(&twice, &[once[0]]), Ok(true));
 }
+
+/// A cycle of the mesh through no vertex twice, by a walk that is cut wherever it comes back.
+fn simple_cycle(mesh: &TriMesh, rng: &mut Rng) -> Vec<u32> {
+    let mut path = vec![mesh.indices[rng.below(mesh.indices.len())]];
+    loop {
+        let v = path[path.len() - 1];
+        let beside: Vec<u32> = mesh
+            .triangles()
+            .filter(|t| t.contains(&v))
+            .flatten()
+            .filter(|&w| w != v)
+            .collect();
+        let next = beside[rng.below(beside.len())];
+        if let Some(back) = path.iter().position(|&w| w == next) {
+            path.drain(..back);
+            // Short ones mostly bound a disc.
+            if path.len() >= 5 {
+                path.push(next);
+                return path;
+            }
+            path.truncate(1);
+        } else {
+            path.push(next);
+        }
+    }
+}
+
+/// Cycles that do not cross themselves stay simple however they are deformed, on every kind of
+/// surface, and run twice they are not, but for one of a surface's that turns it over: that is the
+/// boundary of a band.
+#[test]
+fn a_deformed_simple_cycle_is_homotopic_to_a_simple_one() {
+    let mut klein = GRIDS[1].mesh();
+    klein.indices.truncate(klein.indices.len() - 3);
+    let mut punctured = slab_with_holes(5, &[1, 3]);
+    punctured.indices.drain(0..3);
+    let mut meshes: Vec<TriMesh> = GRIDS.iter().map(|g| g.mesh()).collect();
+    meshes.extend([
+        klein,
+        punctured,
+        slab_with_holes(5, &[1, 3]),
+        slab_with_holes(7, &[1, 3, 5]),
+        projective_plane(),
+    ]);
+    let mut rng = Rng(0x0530_0051);
+    for (k, mesh) in meshes.iter().enumerate() {
+        let paths = PathHomotopy::new(mesh).unwrap();
+        let (mut essential, mut bands) = (0, 0);
+        for _ in 0..300 {
+            let mut path = simple_cycle(mesh, &mut rng);
+            for _ in 0..30 {
+                deform(mesh, &mut path, &mut rng);
+            }
+            assert_eq!(paths.homotopic_to_simple(&path), Ok(true), "{k}: {path:?}");
+            if paths.contractible(&path).unwrap() {
+                continue;
+            }
+            essential += 1;
+            let mut round = path.clone();
+            round.extend(&path[1..]);
+            let twice = paths.homotopic_to_simple(&round).unwrap();
+            bands += usize::from(twice);
+            for _ in 0..2 {
+                round.extend(&path[1..]);
+            }
+            let four = paths.homotopic_to_simple(&round).unwrap();
+            assert_eq!(four, paths.contractible(&round).unwrap(), "{k}: {path:?}");
+        }
+        assert!(essential > 15, "{k}: {essential}");
+        let turns = [1, 3, 4, 8].contains(&k);
+        assert_eq!(bands > 0, turns, "{k}: {bands}");
+    }
+}
+
+/// On the grids the moves say it: one that goes round nothing twice, and on the Klein bottle and
+/// the Moebius band only the few classes there are.
+#[test]
+fn the_simple_classes_of_the_grids_are_the_known_ones() {
+    let mut rng = Rng(0x0530_0066);
+    let gcd = |mut a: i64, mut b: i64| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a.abs()
+    };
+    let mut punctured = GRIDS[1].mesh();
+    punctured.indices.truncate(punctured.indices.len() - 3);
+    let punctured = PathHomotopy::new(&punctured).unwrap();
+    for grid in GRIDS {
+        let paths = PathHomotopy::new(&grid.mesh()).unwrap();
+        let (mut yes, mut no) = (0, 0);
+        for _ in 0..600 {
+            let start = (1 + rng.below(4) as i64, 1);
+            let lifts: Vec<Lift> = (-4 * grid.n..=5 * grid.n)
+                .flat_map(|x| (-3 * grid.m..=4 * grid.m).map(move |y| (x, y)))
+                .filter(|&(_, y)| grid.close || (0..=grid.m).contains(&y))
+                .filter(|&at| grid.under(at) == grid.under(start))
+                .collect();
+            let end = lifts[rng.below(lifts.len())];
+            let steps = rng.below(12);
+            let path = grid.walk(&mut rng, start, steps, Some(end));
+            let step = grid.moving(&path);
+            let (x, y) = (
+                step.x / grid.n,
+                if step.turns { 1 } else { step.y / grid.m },
+            );
+            let want = match (grid.twist, grid.close) {
+                // Torus, annulus, and the Moebius band, whose rim is twice round.
+                (false, true) => gcd(x, y) <= 1,
+                (false, false) => x.abs() <= 1,
+                (true, false) => x.abs() <= 2,
+                // Klein bottle: once across, twice across or once round; and what turns it over
+                // is once across whatever it goes up by.
+                (true, true) if step.turns => x.abs() == 1,
+                (true, true) => matches!((x.abs(), y.abs()), (0, 0 | 1) | (2, 0)),
+            };
+            let below = grid.below(&path);
+            assert_eq!(
+                paths.homotopic_to_simple(&below),
+                Ok(want),
+                "{grid:?} {step:?}"
+            );
+            if grid.twist && grid.close {
+                // One that is not simple on a surface is not with a triangle less.
+                match punctured.homotopic_to_simple(&below) {
+                    Ok(simple) => assert!(want || !simple, "{step:?}"),
+                    // It runs along an edge that is gone, which none is.
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            yes += usize::from(want);
+            no += usize::from(!want);
+        }
+        assert!(yes > 40 && no > 40, "{grid:?}: {yes} {no}");
+    }
+}
+
+/// A pair of pants has the loops round its three boundaries and no other simple one.
+#[test]
+fn a_pair_of_pants_has_three_simple_loops() {
+    // A plate 5 by 3 with holes at (1, 1) and (3, 1).
+    let at = |x: u32, y: u32| y * 6 + x;
+    let mut indices = Vec::new();
+    for y in 0..3 {
+        for x in 0..5 {
+            if y == 1 && (x == 1 || x == 3) {
+                continue;
+            }
+            let (a, b, c, d) = (at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1));
+            indices.extend([a, b, c, a, c, d]);
+        }
+    }
+    let mesh = TriMesh::new(vec![Point3::ZERO; 24], indices);
+    let paths = PathHomotopy::new(&mesh).unwrap();
+    // From (2, 1), round the left hole and round the right one, both counterclockwise.
+    let left = [at(2, 1), at(2, 2), at(1, 2), at(1, 1), at(2, 1)];
+    let right = [
+        at(2, 1),
+        at(3, 1),
+        at(4, 1),
+        at(4, 2),
+        at(3, 2),
+        at(3, 1),
+        at(2, 1),
+    ];
+    let of = |word: &[i32]| {
+        let mut path = vec![left[0]];
+        for &letter in word {
+            let mut round = if letter.abs() == 1 {
+                left.to_vec()
+            } else {
+                right.to_vec()
+            };
+            if letter < 0 {
+                round.reverse();
+            }
+            path.extend(&round[1..]);
+        }
+        path
+    };
+    for simple in [
+        &[1][..],
+        &[-2],
+        &[1, 2],
+        &[-2, -1],
+        &[2, 1],
+        &[1, 2, -2],
+        &[2, 1, -2],
+    ] {
+        assert_eq!(
+            paths.homotopic_to_simple(&of(simple)),
+            Ok(true),
+            "{simple:?}"
+        );
+    }
+    for crossing in [
+        &[1, -2][..],
+        &[1, 1],
+        &[1, 2, 1, 2],
+        &[1, 1, 2],
+        &[1, 2, -1, -2],
+        &[1, 2, 2],
+    ] {
+        assert_eq!(
+            paths.homotopic_to_simple(&of(crossing)),
+            Ok(false),
+            "{crossing:?}"
+        );
+    }
+}

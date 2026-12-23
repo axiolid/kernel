@@ -138,15 +138,146 @@ impl Quads {
 
     /// The spoke across the quad on the right of spoke `i + 1`, where spoke `i` turns by 2.
     fn far_side(&self, walk: &[usize], i: usize) -> usize {
-        let n = self.sides();
         let middle = i.is_multiple_of(2);
         // The spoke between the two quads on the right.
-        let rung = if middle {
-            (walk[i] + 1) % n
-        } else {
-            self.across[(walk[i] + n - 1) % n]
-        };
+        let rung = self.turned(walk[i], true, middle);
         self.over(rung, walk[(i + 1) % walk.len()], middle)[0]
+    }
+
+    /// The next spoke about a point.
+    fn turned(&self, spoke: usize, counterclockwise: bool, middle: bool) -> usize {
+        let n = self.sides();
+        match (middle, counterclockwise) {
+            (true, true) => (spoke + 1) % n,
+            (true, false) => (spoke + n - 1) % n,
+            (false, true) => self.across[(spoke + n - 1) % n],
+            (false, false) => (self.across[spoke] + 1) % n,
+        }
+    }
+
+    /// Whether some line over the closed walk `walk` crosses one over `other`, both canonical
+    /// and neither empty: whether their ends lie across each other round the plane that covers
+    /// the surface.
+    ///
+    /// Two lines that cross meet at a point, and there it is asked on which side of the first
+    /// the second goes out for good, and on which it came in. See [`Quads::leaves`].
+    pub(crate) fn crosses(&self, walk: &[usize], other: &[usize]) -> bool {
+        // Both start at the corner point, so the same parity is the same point.
+        (0..walk.len()).any(|i| {
+            (i % 2..other.len()).step_by(2).any(|j| {
+                let out = self.leaves((walk, i), (other, j), true);
+                out.is_some() && out != self.leaves((walk, i), (other, j), false)
+            })
+        })
+    }
+
+    /// On which side of the line over `walk` the line over `other` leaves it for good, `true` on
+    /// the right, from the point before their spokes `i` and `j`, which they share: run forward
+    /// where `ahead` says so, and else backward. `None` where it never does.
+    ///
+    /// Two canonical walks bound a disc between two points they share only where they run
+    /// opposite ways, on the left of both, and it is a single row of quads. For the corners of the
+    /// disc count 4 in all, a point inside it less than nothing, either end at most 1, and a side
+    /// at most 1, and that on its left: a turn of 1 on the right it does not have, and between two
+    /// of -1 is one of -3 or less. So on the right, or on the left but not beside the spoke the row
+    /// would run along, `other` is gone; else the row is followed until they meet or part.
+    fn leaves(
+        &self,
+        (walk, i): (&[usize], usize),
+        (other, j): (&[usize], usize),
+        ahead: bool,
+    ) -> Option<bool> {
+        let (w, o) = (walk.len() as i64, other.len() as i64);
+        let ray = |k: i64| {
+            let at = if ahead {
+                j as i64 + k
+            } else {
+                j as i64 - 1 - k
+            };
+            other[at.rem_euclid(o) as usize]
+        };
+        // The way the row runs along `walk`, and its next spoke from the point before spoke `p`.
+        let way: i64 = if ahead { -1 } else { 1 };
+        let next = |p: i64| walk[(p + way.min(0)).rem_euclid(w) as usize];
+        let middle = |p: i64| p.rem_euclid(2) == 1;
+        // The row is on the left of `walk`, so on the right of who runs back along it.
+        let right = way < 0;
+        let (mut p, mut k) = (i as i64, 0);
+        'shared: while k <= 2 * (w + o) {
+            let (d, m) = (ray(k), middle(p));
+            let forward = walk[p.rem_euclid(w) as usize];
+            let back = walk[(p - 1).rem_euclid(w) as usize];
+            if d == forward || d == back {
+                p += if d == forward { 1 } else { -1 };
+                k += 1;
+                continue;
+            }
+            if self.turn(back, d, m) < self.turn(back, forward, m) {
+                return Some(true);
+            }
+            let along = next(p);
+            if d != self.turned(along, !right, m) {
+                return Some(false);
+            }
+            // The row's first quad, and its far point.
+            let [theirs, ours] = self.over(d, along, m);
+            p += way;
+            k += 1;
+            let mut rung = match (next(p) == ours, ray(k) == theirs) {
+                (true, true) => {
+                    p += way;
+                    k += 1;
+                    continue 'shared;
+                }
+                (true, false) => {
+                    p += way;
+                    theirs
+                }
+                (false, true) => {
+                    k += 1;
+                    ours
+                }
+                (false, false) => return Some(false),
+            };
+            // `rung` joins the point of `walk` to that of `other`; the row goes on beyond it.
+            while k <= 2 * (w + o) {
+                if next(p) == rung {
+                    p += way;
+                    continue 'shared;
+                }
+                if ray(k) == rung {
+                    k += 1;
+                    continue 'shared;
+                }
+                let side = self.turned(rung, right, middle(p));
+                let [theirs, far] = self.over(rung, side, middle(p));
+                rung = match (next(p) == side, ray(k) == theirs) {
+                    (true, true) => {
+                        p += way;
+                        k += 1;
+                        far
+                    }
+                    (true, false) if next(p + way) == far => {
+                        p += 2 * way;
+                        theirs
+                    }
+                    (false, true) if ray(k + 1) == far => {
+                        k += 2;
+                        side
+                    }
+                    _ => return Some(false),
+                };
+            }
+        }
+        None
+    }
+
+    /// Whether a closed walk goes round a shorter one more than once.
+    pub(crate) fn repeats(walk: &[usize]) -> bool {
+        (2..walk.len())
+            .step_by(2)
+            .filter(|&by| walk.len().is_multiple_of(by))
+            .any(|by| (by..walk.len()).all(|k| walk[k] == walk[k - by]))
     }
 
     /// Take out the spurs, and the stretches a row of quads shortens by two.
