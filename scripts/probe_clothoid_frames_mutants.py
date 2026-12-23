@@ -60,6 +60,7 @@ INTRINSIC_ARM = (
     "                point: [b.first, b.second],\n"
     "                tangent: [b.second, b.third],\n"
     "                middle: unit(lift(mid))?,\n"
+    "                middle_error: 0.0,\n"
     "                kind: Kind::Planar,\n"
     "                measure: 0.0,\n"
     "            })\n"

@@ -12,8 +12,8 @@ use axiolid_curve::{
     Curve2, Curve3, Elevated3, ElevationLaw, Intrinsic2, Line2, SeamSide,
 };
 use axiolid_evaluate::station::{
-    station_section3_on, CompositeBasis, FrameLaw, FrameReading, SectionFrame, StationCurve,
-    StationPiece,
+    piece_frame_bounds, station_section3_on, CompositeBasis, FrameLaw, FrameReading, SectionFrame,
+    StationCurve, StationPiece,
 };
 
 const TOLERANCE: Scalar = 1e-6;
@@ -417,6 +417,22 @@ fn stations_under_a_vertical_clothoid_are_charged_on_either_side() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// The closed-form bounds alone state no error of a read frame, so they certify none
+/// of these curves: only [`FrameLaw`] compares what it reads.
+#[test]
+fn the_closed_form_bounds_refuse_a_curve_read_through_a_table() {
+    for case in cases() {
+        let curve = case.curve();
+        let piece = StationPiece::between(StationCurve::Three(&curve), 2.0, 9.0).unwrap();
+        for reading in READINGS {
+            assert!(
+                piece_frame_bounds(&piece, 0.0, 7.0, reading).is_none(),
+                "{case:?}"
+            );
         }
     }
 }

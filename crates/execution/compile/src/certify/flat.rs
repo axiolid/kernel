@@ -41,8 +41,8 @@
 //! each side moved inwards: the shrunk piece `P'` is convex, and where it misses `B`
 //! and its centre is in `U` all of it is, by the argument above. The
 //! distance to a convex set is convex, so every point of `P` is within the
-//! largest distance `e` of a corner of `P` from `P'`, and `d(x, R) <= d(x, H)
-//! + e + thickness`. `e` is the rim over the sine of half the sharpest corner,
+//! largest distance `e` of a corner of `P` from `P'`, and
+//! `d(x, R) <= d(x, H) + e + thickness`. `e` is the rim over the sine of half the sharpest corner,
 //! so a sliver gains little and may be split as before. `P'` need only miss `B` by
 //! the rounding of the projections, while its centre must lie further from `B`
 //! than the barycentric slack.

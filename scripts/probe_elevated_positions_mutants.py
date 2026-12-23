@@ -104,7 +104,7 @@ MUTANTS = [
      "        let after = (index(lo) + 1e-9).ceil().clamp(0.0, steps) as usize;\n", [HEIGHT]),
     ("a station's frame charges an intrinsic profile nothing", ELEVATED_SRC,
      "    certifies_elevated(curve) && !crate::bound::has_intrinsic_piece(&curve.elevation)\n",
-     "    certifies_elevated(curve)\n", [["-p", "axiolid-evaluate", "--test", "station_frame_error"]]),
+     "    certifies_elevated(curve)\n", [["-p", "axiolid-evaluate", "--test", "station_frame_law_vertical"]]),
 ]
 
 probe_lib.main(MUTANTS, timeout=TIMEOUT, reject_uncompiled=True)
