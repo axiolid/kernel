@@ -35,6 +35,9 @@
 //! - with [`Quality`] refinement, interior angles meet a caller-chosen
 //!   minimum, or the call reports that it could not get there.
 //!
+//! [`alpha_shape`] reads the outline of a point set off the same triangulation,
+//! and [`simplify_rings`] drops points of rings within a tolerance (ADR 0114).
+//!
 //! # The guarantee is conditional, and says so
 //!
 //! Ruppert refinement does not terminate for every input. Two boundary
@@ -52,17 +55,21 @@ use axiolid_guarantees::{Certified, Sign};
 use axiolid_predicates::{incircle, orient2d};
 
 mod adjacency;
+mod alpha;
 mod build;
 mod domain;
 mod hint;
 mod mesh;
 mod recover;
 mod refine;
+mod simplify;
 
+pub use alpha::{alpha_shape, AlphaRegion, AlphaShape, AlphaShapeError};
 pub use build::triangulate;
 pub use domain::{triangulate_domain, Ring, RingKind};
 pub use mesh::{MergedPoint, Triangulation, TriangulationError};
 pub use refine::{refine, triangulate_refined, Quality, RefineOutcome};
+pub use simplify::{simplify_rings, SimplifyError};
 
 /// A constraint edge, as indices into the input point slice.
 ///

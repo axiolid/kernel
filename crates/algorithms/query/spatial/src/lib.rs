@@ -23,12 +23,14 @@
 //!
 //! Beside the indices, [`barycentric`] locates a point in a triangle,
 //! tetrahedron or polygon by weights of its corners, for interpolating
-//! values given there.
+//! values given there, and [`thin_points`] keeps one point for each cell of a
+//! grid.
 
 pub mod barycentric;
 pub mod bvh;
 pub mod index;
 pub mod points;
+pub mod thin;
 
 pub use barycentric::{
     discrete_harmonic_coordinates2, mean_value_coordinates2, mean_value_coordinates3,
@@ -38,3 +40,4 @@ pub use barycentric::{
 pub use bvh::{Bvh, CandidatePair, FromTop, NearestCandidate, PairCandidates, SpatialQueryStats};
 pub use index::{RayHit, SpatialIndex, SpatialItem};
 pub use points::{PointHit, PointIndex, PointQueryError};
+pub use thin::{thin_points, ThinError, ThinGrid, Thinned};

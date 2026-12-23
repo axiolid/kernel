@@ -898,6 +898,7 @@ dependencies = [
  "axiolid-core",
  "axiolid-guarantees",
  "axiolid-predicates",
+ "num-bigint",
 ]
 
 [[package]]
