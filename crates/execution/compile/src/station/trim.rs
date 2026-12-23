@@ -24,7 +24,7 @@
 //! sampled directrix, a polyline and a station on it agree.
 
 use axiolid_contracts::{GeomError, GeomResult, Operation};
-use axiolid_core::Scalar;
+use axiolid_core::{Scalar, Tolerance};
 use axiolid_curve::{Curve2, Curve3};
 use axiolid_model::{
     CurveRelation, GeometryGraph, GeometryNode, NodeId, TrimSelector, TrimmingPreference,
@@ -36,13 +36,7 @@ use axiolid_reference::station::{
 };
 
 /// Most relations and placements a trim's carrier is read through.
-const MAX_DEPTH: usize = 256;
-
-/// Why a point or arc-length selector, or a Cartesian preference, on a trim
-/// of a relation is refused. TODO(#432): read them on a relation.
-const TRIM_SELECTOR_ON_RELATION: &str = "a point or arc-length trim selector, or a Cartesian \
-     preference, on a trim of a curve relation or of a placed curve: only a parameter selector \
-     is read in a relation's parameter";
+pub(super) const MAX_DEPTH: usize = 256;
 
 /// Why a trim whose parameters leave the trimmed curve's is refused.
 const TRIM_OUTSIDE: &str = "a trim's parameters lie outside the trimmed curve it trims";
@@ -84,7 +78,7 @@ impl Carrier {
     }
 }
 
-fn unsupported(input: &'static str) -> GeomError {
+pub(super) fn unsupported(input: &'static str) -> GeomError {
     GeomError::UnsupportedInput {
         backend: crate::BACKEND_ID,
         operation: Operation::CurveEvaluation,
@@ -298,14 +292,14 @@ fn carrier_speed(graph: &GeometryGraph, id: NodeId, depth: usize) -> Option<Scal
 ///
 /// The basis's own curve reads its selectors as a station basis does
 /// ([`super::trim_parameters`]: a parameter, an arc length or a point); any
-/// other basis reads a parameter selector in its carrier. A parameter may
+/// other basis reads them in its carrier's parameter (`super::selector`). A
+/// parameter may
 /// lie past the carrier's span by the linear `tolerance` along the curve
 /// (`None`: by the relative [`crate::directrix::parameter_slack`]).
 ///
 /// # Errors
 ///
-/// A selector other than a parameter on a relation, and a span outside the
-/// carrier's or empty, by name.
+/// The selectors' refusals, and a span outside the carrier's or empty, by name.
 pub(crate) fn trimmed_span(
     graph: &GeometryGraph,
     basis: NodeId,
@@ -348,8 +342,14 @@ fn span_in(
         Some(GeometryNode::Curve2(curve)) => (read(StationCurve::Two(curve))?, carrier.period()),
         Some(GeometryNode::Curve3(curve)) => (read(StationCurve::Three(curve))?, carrier.period()),
         _ => {
-            let a = relation_parameter(start, preference)?;
-            let b = relation_parameter(end, preference)?;
+            let on = super::selector::On {
+                graph,
+                basis,
+                sense,
+                tolerance: point_tolerance(tolerance, &[start, end]),
+            };
+            let a = super::selector::relation_parameter(on, start, preference, "start")?;
+            let b = super::selector::relation_parameter(on, end, preference, "end")?;
             cut(carrier, (a, b), sense, slack)?
         }
     };
@@ -359,30 +359,12 @@ fn span_in(
     }
 }
 
-/// A trim selector list read as a parameter of a relation: its first
-/// parameter-kind selector, finite.
-///
-/// # Errors
-///
-/// An arc-length selector, a list with no parameter selector (a point only)
-/// and a Cartesian preference, by name; a parameter that is not finite.
-fn relation_parameter(
-    selectors: &[TrimSelector],
-    preference: TrimmingPreference,
-) -> GeomResult<Scalar> {
-    if preference == TrimmingPreference::Cartesian {
-        return Err(unsupported(TRIM_SELECTOR_ON_RELATION));
-    }
-    match selectors
-        .iter()
-        .find(|selector| crate::directrix::is_parameter_kind(selector))
-    {
-        Some(TrimSelector::Parameter(value)) if value.is_finite() => Ok(*value),
-        Some(TrimSelector::Parameter(_)) => Err(GeomError::InvalidInput(
-            "a trim's parameter is not finite".into(),
-        )),
-        _ => Err(unsupported(TRIM_SELECTOR_ON_RELATION)),
-    }
+/// How close to a relation a point selector must lie: the caller's linear tolerance, or
+/// the one a station basis inverts a point by, which has no options.
+fn point_tolerance(linear: Option<Scalar>, selectors: &[&[TrimSelector]]) -> Tolerance {
+    linear
+        .and_then(|linear| Tolerance::new(linear, Tolerance::METRE.angular()).ok())
+        .unwrap_or_else(|| super::basis::point_tolerance(selectors))
 }
 
 /// The span `[lo, hi]` a trim between parameters `a` and `b` of a relation

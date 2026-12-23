@@ -48,7 +48,7 @@ options, the slack is `1e-12 * max(1, |x|)`, as the station measures admit a
 distance. A full turn
 ends where it starts: an end that lands on its start is its end when it is the
 larger one asked, so `[pi, 2 pi]` of a full turn is its far half.
-Only parameter selectors are read on a relation. The outer trim's sense
+The outer trim's sense
 reverses the polyline the span flattens to; the span itself is the inner
 trim's.
 
@@ -74,8 +74,7 @@ the composite's arc length.
 **D4. Refused by name.** Each is an `UnsupportedInput` for the curve
 evaluation, naming the case:
 
-- a point or arc-length selector, or a Cartesian preference, on a trim of a
-  relation (the directrix, the polyline and the stations alike): #432;
+- a point or arc-length selector on a trim of an offset (#432);
 - a trim of a composite measured in plan distance (elevated or banked
   pieces): its parameter would be a plan distance;
 - a trim of a composite that ends inside an offset segment: an offset
@@ -112,10 +111,6 @@ untrimmed and is refused, as a gap, when trimmed.
   distances along the inner trim (a behaviour change in `axiolid-mesh-compile`,
   recorded in its changelog).
 
-**Follow-ups / risks to watch**
-
-- #432 (point and arc-length selectors on a relation).
-
 ## Relation to existing code
 
 - `crates/execution/compile/src/station/trim.rs`: the carrier and the span
@@ -150,3 +145,28 @@ part the trim leaves out.
 - **Not covered.** A closed polyline or B-spline trimmed by itself, whose parameter is no arc
   length: selectors against the sense still name the part between them.
 - **Tests and probe.** `closed_composite_trims.rs`; `scripts/probe_closing_joint_mutants.py`.
+
+## Amendment 2026-12-23: points and arc lengths on a relation (#432)
+
+A trim of a relation read only parameters. A file that states its trims by points, as one
+exported from three-point arcs does, could not be read where the basis is a composite or a
+trim.
+
+- **Decision.** The three readers find a selector's parameter by one function. A relation
+  that has another curve's parameter hands the selector to it, a point carried back by the
+  placement: a trim to its basis, a placed curve to its source, a surface curve to its 3D
+  curve. An atomic curve resolves it as it does its own. A composite's parameter is its arc
+  length, so an arc length is one, and a point is found on its pieces.
+- **An arc length** runs from the basis's start in the trim's sense, as on an atomic curve,
+  and against the sense from the end of a closed composite.
+- **A point** is on the curve within the tolerance, or refused, and never projected. Where
+  pieces meet it is one distance, and on the closing joint the start. One the curve passes
+  twice is refused by name, as it names no one distance.
+- **Which selector** is read follows the preference as on an atomic curve. A Cartesian
+  preference on a relation was refused with a parameter beside it; the parameter is now
+  read where the point is not on the curve.
+- **Still refused.** On an offset: a length along it is its own and a point of it is none
+  of its basis. A length through an instance that scales, and a composite no arc length
+  runs along.
+- **Tests and probe.** `closed_composite_trims.rs`, which compares each with the same trim
+  stated by parameters, for every reader; `scripts/probe_relation_selectors_mutants.py`.

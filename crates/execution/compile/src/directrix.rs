@@ -125,10 +125,8 @@ fn resolve(
             sense_agreement,
             preference,
         })) => {
-            // A point selector can only be inverted against a curve, so the
-            // basis is resolved first. A relation basis (trimmed-of-trimmed)
-            // has no single analytic curve to invert against; a parameter
-            // selector still works there, a point selector is refused by name.
+            // A point selector is inverted against a curve, so the basis is
+            // resolved first; a relation finds the curve that has its parameter.
             let basis_curve = match graph.get(*basis) {
                 Some(GeometryNode::Curve3(curve)) => Some(curve),
                 _ => None,
@@ -152,10 +150,13 @@ fn resolve(
                         options.tolerance(),
                     )?,
                 ),
-                None => (
-                    parameter_only(start, *preference, "start")?,
-                    parameter_only(end, *preference, "end")?,
-                ),
+                None => relation_ends(
+                    graph,
+                    *basis,
+                    (start, end),
+                    (*sense_agreement, *preference),
+                    options,
+                )?,
             };
             if a == b {
                 return Err(GeomError::Degenerate(
@@ -294,7 +295,7 @@ pub(crate) fn parameter(
             .iter()
             .find(|selector| is_parameter_kind(selector))
             .map_or(Ok(None), |selector| {
-                parameter_kind(selector, Some(basis), sense, label)
+                parameter_kind(selector, basis, sense, label)
             })
     };
     let mut refusal = None;
@@ -314,7 +315,7 @@ pub(crate) fn parameter(
         TrimmingPreference::Parameter => first_parameter()?,
         TrimmingPreference::Unspecified => match selectors.first() {
             Some(selector) if is_parameter_kind(selector) => {
-                parameter_kind(selector, Some(basis), sense, label)?
+                parameter_kind(selector, basis, sense, label)?
             }
             _ => invert(),
         },
@@ -346,24 +347,16 @@ pub(crate) fn is_parameter_kind(selector: &TrimSelector) -> bool {
 /// A parameter-kind selector read as a basis parameter.
 ///
 /// An arc length is measured from the basis parameter `0` in the trim's
-/// sense, to the tolerance `axiolid_reference::arc_parameter` states. It
-/// needs an analytic basis to measure along: on a relation basis it is
-/// refused by name rather than read as a parameter.
+/// sense, to the tolerance `axiolid_reference::arc_parameter` states.
 fn parameter_kind(
     selector: &TrimSelector,
-    basis: Option<&axiolid_curve::Curve3>,
+    curve: &axiolid_curve::Curve3,
     sense: bool,
     label: &str,
 ) -> GeomResult<Option<Scalar>> {
     match selector {
         TrimSelector::Parameter(value) => Ok(Some(*value)),
         TrimSelector::ArcLength(length) => {
-            let Some(curve) = basis else {
-                return Err(GeomError::InvalidInput(format!(
-                    "trimmed directrix {label} is an arc-length selector, but its basis \
-                     is a curve relation with no single curve to measure along"
-                )));
-            };
             if !length.is_finite() {
                 return Err(GeomError::InvalidInput(format!(
                     "trimmed directrix {label} arc length must be finite"
@@ -383,30 +376,25 @@ fn parameter_kind(
     }
 }
 
-/// Parameter selectors only, for a basis with no invertible analytic curve.
-pub(crate) fn parameter_only(
-    selectors: &[TrimSelector],
-    preference: TrimmingPreference,
-    label: &str,
-) -> GeomResult<Scalar> {
-    let selected = match preference {
-        TrimmingPreference::Parameter | TrimmingPreference::Unspecified => selectors
-            .iter()
-            .find(|selector| is_parameter_kind(selector))
-            .map_or(Ok(None), |selector| {
-                parameter_kind(selector, None, true, label)
-            })?,
-        // The basis is a relation, so there is no analytic curve to invert a
-        // point against. Refusing names that, rather than silently using a
-        // parameter the file did not designate as authoritative.
-        TrimmingPreference::Cartesian => None,
+/// A trim's two selectors on a basis that is a relation, in its parameter
+/// (`crate::station::relation_parameter`).
+pub(super) fn relation_ends(
+    graph: &GeometryGraph,
+    basis: NodeId,
+    (start, end): (&[TrimSelector], &[TrimSelector]),
+    (sense, preference): (bool, TrimmingPreference),
+    options: &ExecutionOptions,
+) -> GeomResult<(Scalar, Scalar)> {
+    let on = crate::station::On {
+        graph,
+        basis,
+        sense,
+        tolerance: options.tolerance(),
     };
-    selected.filter(|value| value.is_finite()).ok_or_else(|| {
-        GeomError::InvalidInput(format!(
-            "trimmed directrix {label} needs a finite parameter selector; its \
-             basis is a curve relation, so a point selector cannot be inverted"
-        ))
-    })
+    Ok((
+        crate::station::relation_parameter(on, start, preference, "start")?,
+        crate::station::relation_parameter(on, end, preference, "end")?,
+    ))
 }
 
 /// The basis parameter a trim's point selector names (#306), a 2D

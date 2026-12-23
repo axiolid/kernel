@@ -370,49 +370,6 @@ fn a_trim_of_a_placed_curve_is_the_placed_arc() {
 }
 
 #[test]
-fn a_selector_other_than_a_parameter_on_a_relation_is_refused() {
-    let circle = circle2(Point2::ZERO, 2.0);
-    let selectors = |start: TrimSelector, end: TrimSelector, preference| {
-        graph_of(|b| {
-            let basis = b.push_value(circle.clone()).unwrap();
-            let inner = trim(b, basis, p(0.0), p(PI), true);
-            b.push(GeometryNode::CurveRelation(CurveRelation::Trimmed {
-                basis: inner,
-                start: vec![start],
-                end: vec![end],
-                sense_agreement: true,
-                preference,
-            }))
-            .unwrap()
-        })
-    };
-    let (graph, root) = selectors(
-        TrimSelector::Point2(Point2::new(2.0, 0.0)),
-        TrimSelector::Point2(Point2::new(0.0, 2.0)),
-        TrimmingPreference::Cartesian,
-    );
-    refused(
-        polyline(&graph, root),
-        "a point or arc-length trim selector",
-    );
-    let (graph, root) = selectors(
-        TrimSelector::ArcLength(1.0),
-        TrimSelector::ArcLength(2.0),
-        TrimmingPreference::Parameter,
-    );
-    refused(
-        polyline(&graph, root),
-        "a point or arc-length trim selector",
-    );
-    // A parameter beside a Cartesian preference is refused too.
-    let (graph, root) = selectors(p(0.5), p(1.0), TrimmingPreference::Cartesian);
-    refused(
-        polyline(&graph, root),
-        "a point or arc-length trim selector",
-    );
-}
-
-#[test]
 fn a_trim_of_a_composite_is_cut_in_its_arc_length() {
     let (from, to) = (1.5, 3.0 + FRAC_PI_4);
     let (graph, root) = graph_of(|b| {

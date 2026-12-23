@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- A trim of a composite, a trim, a placed curve or a surface curve reads point and
+  arc-length selectors, for a polyline, a station and a sweep alike (#432, ADR 0101).
+
 ## [0.3.59] - 2026-12-23
 
 ### Added

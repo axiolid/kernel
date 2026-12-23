@@ -77,11 +77,6 @@ MUTANTS = [
     ('trim sense ignored', D,
      '            let signed = if sense { *length } else { -*length };',
      '            let signed = *length;', [TRIM]),
-    ('arc length on a relation basis read as a parameter', D,
-     '                parameter_kind(selector, None, true, label)',
-     '                match selector {\n                    TrimSelector::ArcLength(v) => Ok(Some(*v)),\n'
-     '                    _ => parameter_kind(selector, None, true, label),\n                }',
-     [TRIM]),
     ('non-finite arc length validated', V,
      '        TrimSelector::ArcLength(value) => value.is_finite(),',
      '        TrimSelector::ArcLength(_) => true,', [MODEL]),

@@ -17,8 +17,8 @@ use axiolid_curve::{Circle3, Curve3};
 use axiolid_model::{CurveRelation, GeometryGraph, GeometryNode, MasterRepresentation, NodeId};
 
 use super::{
-    conic_slack, parameter, parameter_only, period_of, periodic_trim_interval,
-    runs_along_composite, span_round_joint, unsupported_curve_evaluation, MAX_DEPTH,
+    conic_slack, parameter, period_of, periodic_trim_interval, relation_ends, runs_along_composite,
+    span_round_joint, unsupported_curve_evaluation, MAX_DEPTH,
 };
 
 /// A directrix read as exact pieces.
@@ -165,10 +165,13 @@ fn resolve(
                         options.tolerance(),
                     )?,
                 ),
-                None => (
-                    parameter_only(start, *preference, "start")?,
-                    parameter_only(end, *preference, "end")?,
-                ),
+                None => relation_ends(
+                    graph,
+                    *basis,
+                    (start, end),
+                    (*sense_agreement, *preference),
+                    options,
+                )?,
             };
             if a == b {
                 return Err(GeomError::Degenerate(

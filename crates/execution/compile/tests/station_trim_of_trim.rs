@@ -8,7 +8,7 @@
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation};
+use axiolid_contracts::{ExecutionOptions, GeomError};
 use axiolid_core::{Frame3, Point3, Scalar, Tolerance, Vec3};
 use axiolid_curve::{Circle3, Curve3};
 use axiolid_measure::volume_properties;
@@ -208,7 +208,7 @@ fn the_swept_directrix_runs_the_same_arc() {
 }
 
 #[test]
-fn a_point_or_arc_length_selector_on_a_trim_of_a_trim_is_refused() {
+fn an_arc_length_selector_on_a_trim_of_a_trim_is_measured_along_the_circle() {
     let mut b = GeometryGraphBuilder::new();
     let basis = b.push_value(circle()).unwrap();
     let inner = trimmed(&mut b, basis, (p(0.0), p(PI)), true);
@@ -225,18 +225,9 @@ fn a_point_or_arc_length_selector_on_a_trim_of_a_trim_is_refused() {
         )))
         .unwrap();
     let graph = b.finish(vec![station]).unwrap();
-    let result: GeomResult<_> = resolve(&graph, station);
-    assert!(
-        matches!(
-            &result,
-            Err(GeomError::UnsupportedInput {
-                operation: Operation::CurveEvaluation,
-                input,
-                ..
-            }) if input.contains("a point or arc-length trim selector")
-        ),
-        "{result:?}"
-    );
+    // 0.5 along the circle, and 0.1 more.
+    let at = resolve(&graph, station).unwrap().point;
+    close(at, on(0.6 / RADIUS), "station");
 }
 
 #[test]

@@ -111,9 +111,7 @@
 //! family whose flattening is not certified
 //! ([`axiolid_reference::bound::certifies_flattening2`]: implicit and banked
 //! curves, a 3D intrinsic curve with torsion, other numerically evaluated
-//! curves), a point or arc-length trim selector, or a Cartesian preference,
-//! on a trim of a relation (#432), a trim across the closing joint of a
-//! closed composite (selectors against its sense, #433), a trim of a
+//! curves), a point or arc-length trim selector on a trim of an offset (#432), a trim of a
 //! composite measured in plan distance, holding an instanced curve or a
 //! p-curve, or ending inside an offset segment, an offset of a trimmed
 //! composite cut inside a piece whose length is a quadrature, a composite

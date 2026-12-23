@@ -468,8 +468,14 @@ fn flatten_in<'g>(
                     let (a, b) = match span {
                         Some(span) => span,
                         None => {
-                            let a = crate::directrix::parameter_only(start, *preference, "start")?;
-                            let b = crate::directrix::parameter_only(end, *preference, "end")?;
+                            let on = super::On {
+                                graph,
+                                basis: *basis,
+                                sense: *sense_agreement,
+                                tolerance: point_tolerance(&[start, end]),
+                            };
+                            let a = super::relation_parameter(on, start, *preference, "start")?;
+                            let b = super::relation_parameter(on, end, *preference, "end")?;
                             // A closed one is trimmed round its joint (#433), between
                             // selectors on it.
                             let (x, y) = (a.min(b), a.max(b));
@@ -648,7 +654,7 @@ fn offset_by_stations<'g>(
 
 /// The tolerance a point selector is inverted to: the joint tolerance at
 /// the scale of the points named.
-fn point_tolerance(selectors: &[&[TrimSelector]]) -> Tolerance {
+pub(super) fn point_tolerance(selectors: &[&[TrimSelector]]) -> Tolerance {
     let scale = selectors
         .iter()
         .flat_map(|list| list.iter())
