@@ -9,7 +9,7 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
-## [0.3.56] - 2026-12-23
+## [0.3.57] - 2026-12-23
 
 ### Added
 
@@ -29,6 +29,8 @@ caret rule for `0.x` versions.
 - A boolean of two curved operands meshes both by the angle they meet at, so pipe
   tees and oblique branches keep to the chord budget; they missed it by up to three
   times and have about twice the triangles now (#505, ADR 0080).
+
+## [0.3.56] - 2026-12-23
 
 ### Added
 
