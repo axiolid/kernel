@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- A B-rep face on a ruled surface whose sides meet at an end closes there, with or without
+  pcurves, with a certified deviation: two arcs with the same ends bound a face, for one. An edge
+  into such an end was refused as running into a collapsed ruling. A ruling of no length between
+  the ends is refused as before (#502).
+
 ## [0.3.62] - 2026-12-23
 
 ### Changed

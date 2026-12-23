@@ -33,7 +33,8 @@
 //!   poles is sampled again until it has two. Any other sample at, or
 //!   within the linear tolerance of, a pole is refused by name (the edge
 //!   runs through the pole; the producer splits it at the pole's vertex),
-//!   and so is one on a collapsed ruling. A span into a pole is halved
+//!   and so is one on a ruling of no length between the ends of a ruled
+//!   surface. A span into a pole is halved
 //!   only while its middle stays off the pole.
 //! - Periodic parameters are unwrapped along the ring by continuity. That
 //!   reading is unambiguous only while consecutive samples turn less than a
@@ -122,9 +123,9 @@
 //! samples; its 3D chord bound is then known only for a straight edge, and a
 //! curved one is reported unbounded by name.
 
-use super::support::{PoleKind, Support};
+use super::support::{Ended, PoleKind, Support};
 use super::view::{Pcurve, ResolvedBRep};
-use crate::surface_relation::RelationInverter;
+use crate::surface_relation::{collapsed_ruling, RelationInverter};
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Tolerance, Vec2, Vec3};
 use axiolid_nurbs::{
@@ -163,6 +164,18 @@ pub(super) struct SurfaceInverter<'s> {
 enum Target<'s> {
     Atomic(AtomicInverter<'s>),
     Relation(RelationInverter<'s>),
+    /// A ruled surface read with its parameters exchanged, which ends in a point
+    /// (#502): the inverter of the surface as authored.
+    Exchanged {
+        inverter: RelationInverter<'s>,
+        ended: Ended,
+        tau: Scalar,
+    },
+}
+
+/// `p` with its coordinates exchanged.
+fn turned(p: Point2) -> Point2 {
+    Point2::new(p.y, p.x)
 }
 
 impl<'s> SurfaceInverter<'s> {
@@ -175,10 +188,20 @@ impl<'s> SurfaceInverter<'s> {
                     target: Target::Atomic(atomic),
                 })
             }
-            Support::Relation { surface, .. } => Ok(Self {
-                periods: surface.periods(),
-                target: Target::Relation(RelationInverter::new(surface, tolerance)?),
-            }),
+            Support::Relation { surface, .. } => {
+                let inverter = RelationInverter::new(surface, tolerance)?;
+                Ok(Self {
+                    periods: support.periods(),
+                    target: match support.ended() {
+                        Some(ended) => Target::Exchanged {
+                            inverter,
+                            ended,
+                            tau: tolerance.linear(),
+                        },
+                        None => Target::Relation(inverter),
+                    },
+                })
+            }
         }
     }
 
@@ -187,6 +210,10 @@ impl<'s> SurfaceInverter<'s> {
         match &self.target {
             Target::Atomic(inverter) => inverter.invert(point),
             Target::Relation(inverter) => inverter.invert(point),
+            Target::Exchanged { inverter, .. } => match self.pole(point)? {
+                Some(_) => Err(collapsed_ruling()),
+                None => inverter.invert(point).map(turned),
+            },
         }
     }
 
@@ -198,6 +225,9 @@ impl<'s> SurfaceInverter<'s> {
         match &self.target {
             Target::Atomic(inverter) => inverter.pole(point),
             Target::Relation(inverter) => inverter.pole(point),
+            Target::Exchanged { ended, tau, .. } => Ok(ended
+                .nearest(point)
+                .and_then(|(distance, v)| (distance <= *tau).then_some(v))),
         }
     }
 
@@ -210,6 +240,10 @@ impl<'s> SurfaceInverter<'s> {
         match &self.target {
             Target::Atomic(inverter) => inverter.check_spline_parameters(params, points),
             Target::Relation(inverter) => inverter.check_spans(params),
+            Target::Exchanged { inverter, .. } => {
+                let params: Vec<Point2> = params.iter().copied().map(turned).collect();
+                inverter.check_spans(&params)
+            }
         }
     }
 }
@@ -357,23 +391,15 @@ impl<'s> AtomicInverter<'s> {
         let Surface::BSpline(spline) = self.surface else {
             return Ok(None);
         };
-        let (Some(&first), Some(&last)) = (spline.v_knots.first(), spline.v_knots.last()) else {
+        let Some(ended) = Support::Surface(self.surface).ended() else {
             return Ok(None);
         };
-        let nearest = super::support::collapsed_ends(spline)
-            .into_iter()
-            .zip([first, last])
-            .filter_map(|(pole, v)| Some(((pole? - point).length(), v)))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((distance, pole_v)) = nearest else {
+        let ((u0, u1), (first, last)) = (ended.u, ended.v);
+        let Some((distance, pole_v)) = ended.nearest(point) else {
             return Ok(None);
         };
         // The slowest the surface leaves the pole, as sampled: only the band's width is taken
         // from it, and the search of the rest shows whether that will do.
-        let (u0, u1) = match (spline.u_knots.first(), spline.u_knots.last()) {
-            (Some(&a), Some(&b)) => (a, b),
-            _ => return Ok(None),
-        };
         let mut speed = Scalar::INFINITY;
         for k in 0..=16 {
             let u = u0 + (u1 - u0) * Scalar::from(k) / 16.0;
@@ -542,13 +568,9 @@ impl<'s> AtomicInverter<'s> {
                 }
                 v
             }
-            Surface::BSpline(spline) => {
-                let ends = [spline.v_knots.first(), spline.v_knots.last()];
-                let near = super::support::collapsed_ends(spline)
-                    .into_iter()
-                    .zip(ends)
-                    .filter_map(|(pole, v)| Some(((pole? - point).length(), *v?)))
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
+            Surface::BSpline(_) => {
+                let ended = Support::Surface(self.surface).ended();
+                let near = ended.and_then(|ended| ended.nearest(point));
                 return near.map_or(Err(refusal), |(_, v)| Ok(Some(v)));
             }
             _ => return Err(refusal),
@@ -1106,17 +1128,13 @@ impl FaceBound<'_> {
                 Some(near + self.meridian_spread(0.5 * (a.x + b.x), (a.y, b.y), false, arc)?)
             }
             PoleKind::Collapsed => {
-                let Support::Surface(Surface::BSpline(spline)) = self.surface else {
-                    return None;
-                };
-                let ends = [spline.v_knots.first(), spline.v_knots.last()];
                 // A point of the span is as far from the pole as its nearer end, give or take
                 // its way there.
                 let apart = |pole: Vec3| (pa - pole).length() + (pb - pole).length();
-                let (apart, pole_v) = super::support::collapsed_ends(spline)
-                    .into_iter()
-                    .zip(ends)
-                    .filter_map(|(pole, v)| Some((apart(pole?), *v?)))
+                let ended = self.surface.ended()?;
+                let (apart, pole_v) = ended
+                    .at()
+                    .map(|(pole, v)| (apart(pole), v))
                     .min_by(|a, b| a.0.total_cmp(&b.0))?;
                 let from = if (a.y - pole_v).abs() > (b.y - pole_v).abs() {
                     a.y
@@ -1129,28 +1147,25 @@ impl FaceBound<'_> {
         }
     }
 
-    /// The ends of a B-spline surface's `u` and the breaks between them.
+    /// The ends of the `u` of a surface that ends in a point and the breaks between them.
     fn unbroken_u(&self) -> Option<Vec<Scalar>> {
-        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
-            return None;
-        };
-        let mut us = vec![*spline.u_knots.first()?];
+        let (first, last) = self.surface.ended()?.u;
+        let mut us = vec![first];
         us.extend(self.surface.breaks()[0].iter().copied());
-        us.push(*spline.u_knots.last()?);
+        us.push(last);
         Some(us)
     }
 
-    /// Bounds on `|S_v(., v)|` along each end of `v` that a B-spline surface ends in a point at
+    /// Bounds on `|S_v(., v)|` along each end of `v` that a surface ends in a point at
     /// (#499): the slowest and the fastest it leaves the point.
     pub(super) fn leaving_poles(&self) -> [Option<(Scalar, Scalar)>; 2] {
         const STEPS: u32 = 64;
-        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+        let Some(ended) = self.surface.ended() else {
             return [None, None];
         };
-        let poles = super::support::collapsed_ends(spline);
         let end = |k: usize| {
-            poles[k]?;
-            let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+            ended.poles[k]?;
+            let (first, last) = ended.v;
             // As thin a box as its bounds are not lost in rounding on.
             let thin = 1e-3 * (last - first);
             let (at, v) = if k == 0 {
@@ -1181,7 +1196,7 @@ impl FaceBound<'_> {
     }
 
     /// `dvv dv^2 / 8` for an edge span whose points are between `near` and `far` from the point
-    /// `P` a B-spline surface ends in at `v = pole_v`, one of its samples at `v = from` (#499).
+    /// `P` a surface ends in at `v = pole_v`, one of its samples at `v = from` (#499).
     ///
     /// Its meridians have no common speed and cross its parallels askew, so how far the span
     /// goes in `v` is not read from its length but from its distances to `P`. At `d = |v -
@@ -1199,10 +1214,7 @@ impl FaceBound<'_> {
         (near, far): (Scalar, Scalar),
     ) -> Option<Scalar> {
         let oracle = self.oracle.as_ref()?;
-        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
-            return None;
-        };
-        let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+        let (first, last) = self.surface.ended()?.v;
         let whole = last - first;
         let (slowest, fastest) = self.leaving[usize::from(pole_v == last)]?;
         let us = self.unbroken_u()?;
@@ -2393,6 +2405,7 @@ mod tests {
         let support = Support::Relation {
             node: &node,
             surface,
+            exchanged: false,
         };
         let bound = FaceBound::new(support);
         let at = |p: Point2| surface.evaluate(p.x, p.y).unwrap();

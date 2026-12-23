@@ -89,7 +89,7 @@ domain; it is refused before its parameter ring is triangulated.
 | --- | --- |
 | a sample within `tau` of the axis of revolution | `Degenerate`: runs into the axis, where every `u` names the point |
 | a sample within `tau` of a ruled apex | `Degenerate`: runs into the apex |
-| a sample on a ruling shorter than `tau` | `Degenerate`: runs into a collapsed ruling, where every `v` names the point |
+| a sample on a ruling shorter than `tau`, but for an edge's end on the first or last one (#502, ADR 0112) | `Degenerate`: runs into a collapsed ruling, where every `v` names the point |
 | no generator within `tau`, or a residual above it | `Degenerate`: leaves its surface by at least a certified floor |
 | a cover in two parts, a spread led by the first-order term (a fold), or an edge across a closed swept curve's seam | `Degenerate`: no unique parameters (a closed swept curve's seam, a surface covered twice, a fold or a surface meeting itself) |
 | a spread led by the second-order term | `Degenerate`: no unique parameters, its generators turn about it (near an apex or a slow rim of the swept curve, where it stops and turns back) |

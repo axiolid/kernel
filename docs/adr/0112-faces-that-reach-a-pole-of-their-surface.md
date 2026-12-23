@@ -160,7 +160,7 @@ face needs fine triangles there and may report above the budget.
 | P4 | `UnsupportedInput`: "a hole of a curved B-rep face whose trim reaches a pole its outer trim does not, reaches it across the outer trim's seam, or runs between two poles" | a row in an inner ring that is no notch of the outer one's (amended by #501) |
 | P5 | `Degenerate`: "runs into the cone apex / sphere pole / axis / apex", unchanged | a sample at a pole that is no end of its edge |
 | P6 | `Degenerate`: "turns a quarter period or more between consecutive samples", unchanged | an edge crossing a pole between samples |
-| P7 | `Degenerate`: "runs into a collapsed ruling", unchanged | a sample on a collapsed ruling, now #502 |
+| P7 | `Degenerate`: "runs into a collapsed ruling", unchanged | a sample on a collapsed ruling between the ends (#502) |
 | P8 | unchanged | a trim circling a pole with no seam edge; see below |
 | P9 | unbounded: "the surface is not certifiably regular along an edge into a pole" | D4 cannot show `s` positive or the box crosses a tangent break |
 
@@ -293,7 +293,7 @@ the argument needs it on any other support.
 - #499: a B-spline surface's collapsed edge. Done, see the amendment of 2026-12-23.
 - #500: the side between two poles from the loop's winding. Done, see
   [ADR 0115](./0115-the-side-of-a-graph-face.md).
-- #502: a collapsed ruling.
+- #502: a collapsed ruling. Done, see the last amendment.
 - #497: edge sampling graded by local speed. Done, see ADR 0110's amendment.
 
 ## Relation to existing code
@@ -380,3 +380,22 @@ Measured at a budget and tolerance of 1e-3, in the optimised test build:
   not exclude lies within the parameter tolerance (`axiolid-nurbs`). It refused a cover
   with a gap in it as rival minimizers, but a box is kept when its bound cannot exclude
   it, not because it holds one: a point a millimetre from the head of a sail was refused.
+
+## Amendment 2026-12-23: collapsed rulings (#502)
+
+- **Decision.** A ruled surface without an apex whose first or last ruling has no
+  length, to 1e-9 of its size, is a surface that ends in a point along `u`, and is
+  read exchanged as a B-spline surface is (#499). It needs no column: it is `S'(u, v) =
+  (1 - u) A(v) + u B(v)`, whose pole is a row.
+- **No second value.** A relation is a graph node, so the support carries the exchange
+  (`Support::exchanged`) and turns its points, tangents, derivative bounds, domain and
+  breaks; the certified inversion runs on the surface as authored and its answer is
+  turned. An edge's end within the tolerance of the point is the pole.
+- **Spans** into the pole and near it are bounded as for `PoleKind::Collapsed`, from the
+  sides' speeds there. Sides that leave the point at no speed, or against each other,
+  give no bound and the face is unbounded by name.
+- **Both ends** may be points: two arcs with the same ends bound a face of two edges.
+- **Refused as before (P7):** a ruling of no length between the ends, where the surface
+  goes on, and at an end of a surface that also has an apex.
+- **Tests and probe.** `tests/relation_edge_inversion.rs`, with and without pcurves and
+  facing either way; `scripts/probe_collapsed_ruling_mutants.py`.

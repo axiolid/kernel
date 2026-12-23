@@ -975,17 +975,29 @@ fn polygon_face(
     corners: &[Point3],
     curves: Vec<Option<Curve3>>,
 ) -> GeomResult<Compiled> {
+    let edges = corners.iter().zip(curves);
+    let edges = edges.map(|(&corner, curve)| (corner, curve, None));
+    face_of(support, edges.collect(), Orientation::Forward)
+}
+
+/// A face of one loop, each edge given by its start, its curve and its pcurve.
+fn face_of(
+    support: Support<'_>,
+    edges: Vec<(Point3, Option<Curve3>, Option<axiolid_curve::Curve2>)>,
+    orientation: Orientation,
+) -> GeomResult<Compiled> {
     let mut builder = GeometryGraphBuilder::new();
     let mut brep: BRep<NodeId> = BRep::default();
     let support = support(&mut builder);
-    let vertices: Vec<_> = corners
+    let vertices: Vec<_> = edges
         .iter()
-        .map(|&position| brep.add_vertex(Vertex { position }))
+        .map(|&(position, ..)| brep.add_vertex(Vertex { position }))
         .collect();
-    let edges = curves
+    let edges = edges
         .into_iter()
         .enumerate()
-        .map(|(i, curve)| {
+        .map(|(i, (_, curve, pcurve))| {
+            let pcurve = pcurve.map(|c| builder.push(GeometryNode::Curve2(c)).unwrap());
             let curve = curve.map(|c| push_curve3(&mut builder, c));
             let edge = brep.add_edge(Edge {
                 start: vertices[i],
@@ -995,7 +1007,7 @@ fn polygon_face(
             EdgeUse {
                 edge,
                 orientation: Orientation::Forward,
-                pcurve: None,
+                pcurve,
             }
         })
         .collect();
@@ -1007,7 +1019,7 @@ fn polygon_face(
             orientation: Orientation::Forward,
             outer: true,
         }],
-        orientation: Orientation::Forward,
+        orientation,
     });
     let shell = brep.add_shell(Shell {
         faces: vec![(face, Orientation::Forward)],
@@ -1072,29 +1084,131 @@ fn an_edge_into_a_ruled_apex_closes_at_the_apex() {
     honest("through the apex", result, &[], &[Outcome::Refused(APEX)]);
 }
 
+/// `cos(t) X + sin(t) y`, the side of a ruled surface that starts at `X`.
+fn arc_from_x(y: Vec3) -> Curve3 {
+    circle_in(Point3::ZERO, Vec3::X, y, 1.0)
+}
+
+/// Two arcs that leave `X` apart, ruled together as far as the angle `end`, and
+/// the surface's point at `(u, v)`.
+fn parting_arcs(b: &mut GeometryGraphBuilder, end: Scalar) -> NodeId {
+    ruled(b, SLANTS.map(|y| (arc_from_x(y), 0.0, end)))
+}
+
+const SLANTS: [Vec3; 2] = [Vec3::Y, Vec3::new(0.0, 0.8, 0.6)];
+
+fn parting_point(end: Scalar, u: Scalar, v: Scalar) -> Point3 {
+    let [a, b] = SLANTS.map(|y| Vec3::X * (u * end).cos() + y * (u * end).sin());
+    a * (1.0 - v) + b * v
+}
+
+/// The face the two arcs of [`parting_arcs`] and the ruling between their ends
+/// bound, walked anticlockwise in `(u, v)`; at `end = pi` that ruling has no
+/// length either and is no edge.
+fn parting_face(end: Scalar, pcurves: bool, orientation: Orientation) -> GeomResult<Compiled> {
+    let support = |b: &mut GeometryGraphBuilder| parting_arcs(b, end);
+    let back = Some(arc_from_x(-SLANTS[1]));
+    let line = |a: (Scalar, Scalar), b: (Scalar, Scalar)| pcurves.then(|| polyline(&[a, b]));
+    let (first, last) = (line((0.0, 0.0), (1.0, 0.0)), line((1.0, 1.0), (0.0, 1.0)));
+    let out = Some(arc_from_x(SLANTS[0]));
+    let far = |v| parting_point(end, 1.0, v);
+    let edges = if end < PI {
+        let ruling = line((1.0, 0.0), (1.0, 1.0));
+        vec![
+            (Point3::X, out, first),
+            (far(0.0), None, ruling),
+            (far(1.0), back, last),
+        ]
+    } else {
+        vec![(Point3::X, out, first), (-Point3::X, back, last)]
+    };
+    face_of(&support, edges, orientation)
+}
+
+/// A ruled surface whose sides meet at an end ends in a point there, a pole of the
+/// surface read with its parameters exchanged (#502): the face closes at it with
+/// or without pcurves, facing the side its flag says.
 #[test]
-fn an_edge_into_a_collapsed_ruling_is_refused_there() {
+fn a_face_reaching_a_collapsed_ruling_closes_there() {
+    for (end, name) in [(1.0, "one end"), (PI, "both ends")] {
+        for pcurves in [false, true] {
+            for (orientation, side) in [(Orientation::Forward, 1.0), (Orientation::Reversed, -1.0)]
+            {
+                let name = format!("{name}, pcurves {pcurves}, {orientation:?}");
+                let result = parting_face(end, pcurves, orientation);
+                let (mesh, _, report) = result.clone().unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut samples = Vec::new();
+                for i in 0..=60 {
+                    for j in 0..=30 {
+                        let (u, v) = (i as Scalar / 60.0, j as Scalar / 30.0);
+                        samples.push(parting_point(end, u, v));
+                    }
+                }
+                honest(&name, result, &samples, &[Outcome::Certified]);
+                assert!(report.bound.expect("certified") <= BUDGET, "{name}");
+                for t in mesh.triangles() {
+                    let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                    let normal = (b - a).cross(c - a);
+                    let along = parting_normal(end, (a + b + c) / 3.0);
+                    assert!(side * normal.dot(along) > 0.0, "{name}: {t:?}");
+                }
+            }
+        }
+    }
+}
+
+/// `S_u x S_v` of [`parting_arcs`] where it is nearest `p`, on a grid.
+fn parting_normal(end: Scalar, p: Point3) -> Vec3 {
+    let (mut best, mut at) = (Scalar::INFINITY, (0.5, 0.5));
+    for i in 1..200 {
+        for j in 0..=20 {
+            let (u, v) = (i as Scalar / 200.0, j as Scalar / 20.0);
+            let off = (parting_point(end, u, v) - p).length();
+            if off < best {
+                (best, at) = (off, (u, v));
+            }
+        }
+    }
+    let (u, v) = at;
+    let h = 1e-6;
+    let su = parting_point(end, u + h, v) - parting_point(end, u - h, v);
+    su.cross(parting_point(end, u, 1.0) - parting_point(end, u, 0.0))
+}
+
+/// Straight sides that meet, a flat triangle.
+#[test]
+fn a_flat_face_reaching_a_collapsed_ruling_is_exact() {
     let support = |b: &mut GeometryGraphBuilder| {
+        let down = line3(Point3::Z, Vec3::new(1.0, 0.0, -1.0));
         ruled(
             b,
-            [
-                (line3(Point3::ZERO, Vec3::X), 0.0, 1.0),
-                (
-                    line3(Point3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, -1.0)),
-                    0.0,
-                    1.0,
-                ),
-            ],
+            [(line3(Point3::ZERO, Vec3::X), 0.0, 1.0), (down, 0.0, 1.0)],
         )
     };
     let corners = [Point3::ZERO, Point3::X, Point3::Z];
     let result = polygon_face(&support, &corners, vec![None, None, None]);
-    honest(
-        "collapsed ruling",
-        result,
-        &[],
-        &[Outcome::Refused(COLLAPSED)],
-    );
+    let samples = [Point3::new(0.25, 0.0, 0.25), Point3::new(0.9, 0.0, 0.05)];
+    honest("flat", result, &samples, &[Outcome::Certified]);
+}
+
+/// A ruling of no length between the ends of the surface is no pole: its rulings go
+/// on past it.
+#[test]
+fn an_edge_into_a_collapsed_ruling_between_the_ends_is_refused_there() {
+    let support = |b: &mut GeometryGraphBuilder| {
+        let up = line3(Point3::new(0.0, 0.0, -0.5), Vec3::new(1.0, 0.0, 1.0));
+        ruled(
+            b,
+            [(line3(Point3::ZERO, Vec3::X), 0.0, 1.0), (up, 0.0, 1.0)],
+        )
+    };
+    let corners = [
+        Point3::new(0.5, 0.0, 0.0),
+        Point3::X,
+        Point3::new(1.0, 0.0, 0.5),
+    ];
+    let result = polygon_face(&support, &corners, vec![None, None, None]);
+    honest("between", result, &[], &[Outcome::Refused(COLLAPSED)]);
 }
 
 /// An edge crossing the seam of a closed swept spline off a sample: the

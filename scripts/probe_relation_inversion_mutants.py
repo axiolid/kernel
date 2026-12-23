@@ -184,13 +184,12 @@ MUTANTS = [
      "            let (centre, half) = (probe.height / e_a, tau / e_a.abs());\n"),
     # What the inverter and the lens read of a relation.
     ("a relation's inverter has no periods", I,
-     "                periods: surface.periods(),\n",
-     "                periods: (None, None),\n"),
+     "                    periods: support.periods(),\n",
+     "                    periods: (None, None),\n"),
     ("a relation's support has no tangents", P,
-     "            Self::Relation { surface, .. } => surface.tangents(u, v),\n",
-     "            Self::Relation { .. } => Err(axiolid_contracts::GeomError::Degenerate(\n"
-     "                \"no tangents\".to_owned(),\n"
-     "            )),\n"),
+     "                Ok(swapped(exchanged, surface.tangents(u, v)?))\n",
+     "                let _ = (surface, u, v);\n"
+     "                Err(axiolid_contracts::GeomError::Degenerate(\"no tangents\".to_owned()))\n"),
     ("a ruled surface's open domain is unbounded", S,
      "            Self::Ruled { .. } => ((0.0, 1.0), (0.0, 1.0)),\n",
      "            Self::Ruled { .. } => (unbounded, unbounded),\n"),

@@ -60,7 +60,9 @@
 //! Refused by name, before any search: a sample within `tau` of the axis
 //! of revolution or of a ruled surface's apex, where every `u` names the
 //! point, and after it, a sample on a ruling shorter than `tau`, where
-//! every `v` does (#502 owns the collapsed ruling). An edge's end at the
+//! every `v` does. A surface whose first or last ruling is one is read with its
+//! parameters exchanged, and an edge's end there is a pole of that
+//! (`brep::exchange`, #502). An edge's end at the
 //! axis or the apex is not inverted: [`RelationInverter::pole`] names the
 //! pole's `v` there (it is `None` exactly where `invert` raises no pole
 //! refusal), and the tessellator takes `u` from the edge's neighbouring
@@ -629,15 +631,8 @@ impl<'g> RelationInverter<'g> {
                 let (a, b) = (sides[0].at(t)?, sides[1].at(t)?);
                 let d = b - a;
                 let length = d.length();
-                // TODO(#502): a collapsed ruling needs a column of samples,
-                // as a pole needs a row.
                 if length.is_nan() || length <= self.tau {
-                    return Err(GeomError::Degenerate(
-                        "an edge without a p-curve runs into a collapsed ruling of its ruled \
-                         surface, where every v names the point: its parameters there are not \
-                         determined"
-                            .to_owned(),
-                    ));
+                    return Err(collapsed_ruling());
                 }
                 let v = ((probe.point - a).dot(d) / (length * length)).clamp(0.0, 1.0);
                 Ok(Point2::new(t, v))
@@ -878,6 +873,16 @@ impl<'g> RelationInverter<'g> {
             self.surface.family()
         ))
     }
+}
+
+/// R3: a sample on a ruling of no length. One at an end of the surface is a pole
+/// of it read with its parameters exchanged (#502); one between them is refused.
+pub(crate) fn collapsed_ruling() -> GeomError {
+    GeomError::Degenerate(
+        "an edge without a p-curve runs into a collapsed ruling of its ruled surface, where every \
+         v names the point: its parameters there are not determined"
+            .to_owned(),
+    )
 }
 
 /// R8: a swept curve without certified derivative bounds over a cell.

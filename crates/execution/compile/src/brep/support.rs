@@ -29,8 +29,45 @@ pub(crate) enum PoleKind {
     /// straight.
     Apex,
     /// A B-spline surface's end of `v` whose control points are one point
-    /// (#499). Nothing is known of its meridians but their derivatives.
+    /// (#499), or a ruled surface's end ruling of no length, read with its
+    /// parameters exchanged (#502). Nothing is known of its meridians but their
+    /// derivatives.
     Collapsed,
+}
+
+/// The parameters of a support that ends in a point, and the points the start
+/// and the end of its `v` are ([`PoleKind::Collapsed`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ended {
+    pub(crate) u: (Scalar, Scalar),
+    pub(crate) v: (Scalar, Scalar),
+    pub(crate) poles: [Option<Point3>; 2],
+}
+
+impl Ended {
+    /// The points it ends in, each with its `v`.
+    pub(crate) fn at(self) -> impl Iterator<Item = (Point3, Scalar)> {
+        let ends = [self.v.0, self.v.1];
+        let poles = self.poles.into_iter().zip(ends);
+        poles.filter_map(|(pole, v)| Some((pole?, v)))
+    }
+
+    /// The nearest of them to `point`: how far it is, and its `v`.
+    pub(crate) fn nearest(self, point: Point3) -> Option<(Scalar, Scalar)> {
+        self.at()
+            .map(|(pole, v)| ((pole - point).length(), v))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+}
+
+/// The points a ruled surface's first and last ruling are, to rounding, where
+/// they have no length (#502).
+pub(crate) fn collapsed_rulings(sides: &[Side<'_>; 2]) -> [Option<Point3>; 2] {
+    [0.0, 1.0].map(|u| {
+        let (a, b) = (sides[0].at(u).ok()?, sides[1].at(u).ok()?);
+        let size = a.abs().max(b.abs()).max_element().max(1.0);
+        ((b - a).length() <= 1e-9 * size).then_some(a)
+    })
 }
 
 /// The one point the control points of a B-spline surface at the start and at
@@ -71,10 +108,44 @@ pub(crate) enum Support<'a> {
     Relation {
         node: &'a SurfaceRelation,
         surface: RelationSurface<'a>,
+        /// Whether it is read as `S'(u, v) = S(v, u)`, for a ruled surface with
+        /// an end ruling of no length ([`super::exchange`], #502).
+        exchanged: bool,
     },
 }
 
+/// `pair` the other way round where `swap` says so.
+fn swapped<T>(swap: bool, (a, b): (T, T)) -> (T, T) {
+    if swap {
+        (b, a)
+    } else {
+        (a, b)
+    }
+}
+
 impl<'a> Support<'a> {
+    /// Its parameters and the points it ends in, where it is a B-spline surface or
+    /// a ruled surface read with its parameters exchanged.
+    pub(crate) fn ended(self) -> Option<Ended> {
+        match self {
+            Self::Surface(Surface::BSpline(spline)) => Some(Ended {
+                u: (*spline.u_knots.first()?, *spline.u_knots.last()?),
+                v: (*spline.v_knots.first()?, *spline.v_knots.last()?),
+                poles: collapsed_ends(spline),
+            }),
+            Self::Relation {
+                surface: RelationSurface::Ruled { sides },
+                exchanged: true,
+                ..
+            } => Some(Ended {
+                u: (0.0, 1.0),
+                v: (0.0, 1.0),
+                poles: collapsed_rulings(&sides),
+            }),
+            _ => None,
+        }
+    }
+
     /// The atomic surface, when the support is one.
     pub(crate) fn atomic(self) -> Option<&'a Surface> {
         match self {
@@ -83,11 +154,28 @@ impl<'a> Support<'a> {
         }
     }
 
+    /// The support with its parameters exchanged, a relation's; an atomic
+    /// surface is another one then ([`super::exchange`]).
+    pub(crate) fn exchanged(self) -> Self {
+        match self {
+            Self::Relation {
+                node,
+                surface,
+                exchanged,
+            } => Self::Relation {
+                node,
+                surface,
+                exchanged: !exchanged,
+            },
+            atomic => atomic,
+        }
+    }
+
     /// Whether the support has poles of a kind the tessellator closes with
     /// a row of samples (#463): a sphere, a cone and a surface of revolution
     /// turn about theirs, a ruled surface with an apex side has straight
-    /// rulings into it, a B-spline surface may end in a point. `None` for every
-    /// other support.
+    /// rulings into it, a B-spline surface may end in a point and a ruled one in
+    /// a ruling of no length. `None` for every other support.
     pub(crate) fn pole_kind(self) -> Option<PoleKind> {
         match self {
             Self::Surface(Surface::Sphere(_) | Surface::Cone(_)) => Some(PoleKind::Rotational),
@@ -96,6 +184,9 @@ impl<'a> Support<'a> {
                 .any(Option::is_some)
                 .then_some(PoleKind::Collapsed),
             Self::Surface(_) => None,
+            Self::Relation {
+                exchanged: true, ..
+            } => Some(PoleKind::Collapsed),
             Self::Relation { surface, .. } => match surface {
                 RelationSurface::Revolution { .. } => Some(PoleKind::Rotational),
                 RelationSurface::Ruled { sides } => sides
@@ -110,7 +201,8 @@ impl<'a> Support<'a> {
     /// Whether `p` is a pole of the support within `tau`, as the edge
     /// inverter reads one: a rotational support's `|S_u(p)|`, its distance
     /// from the axis per radian, at most `tau`; a ruled surface's point
-    /// within `tau` of its apex, a B-spline's of the point it ends in.
+    /// within `tau` of its apex, a [`PoleKind::Collapsed`] one's of the point
+    /// it ends in.
     pub(crate) fn is_pole(self, p: Point2, tau: Scalar) -> bool {
         match self.pole_kind() {
             None => false,
@@ -145,7 +237,12 @@ impl<'a> Support<'a> {
     pub(crate) fn evaluate(self, u: Scalar, v: Scalar) -> GeomResult<Point3> {
         match self {
             Self::Surface(surface) => axiolid_reference::surface::evaluate(surface, u, v),
-            Self::Relation { surface, .. } => surface.evaluate(u, v),
+            Self::Relation {
+                surface, exchanged, ..
+            } => {
+                let (u, v) = swapped(exchanged, (u, v));
+                surface.evaluate(u, v)
+            }
         }
     }
 
@@ -153,7 +250,12 @@ impl<'a> Support<'a> {
     pub(crate) fn partials(self, u: Scalar, v: Scalar) -> GeomResult<(Vec3, Vec3)> {
         match self {
             Self::Surface(surface) => axiolid_reference::surface::partials(surface, u, v),
-            Self::Relation { surface, .. } => surface.tangents(u, v),
+            Self::Relation {
+                surface, exchanged, ..
+            } => {
+                let (u, v) = swapped(exchanged, (u, v));
+                Ok(swapped(exchanged, surface.tangents(u, v)?))
+            }
         }
     }
 
@@ -162,7 +264,9 @@ impl<'a> Support<'a> {
     pub(crate) fn open_domain(self) -> ((Scalar, Scalar), (Scalar, Scalar)) {
         match self {
             Self::Surface(surface) => super::inversion::parameter_domain(surface),
-            Self::Relation { surface, .. } => surface.open_domain(),
+            Self::Relation {
+                surface, exchanged, ..
+            } => swapped(exchanged, surface.open_domain()),
         }
     }
 
@@ -190,13 +294,19 @@ impl<'a> Support<'a> {
                 ]
             }
             Self::Surface(_) => [Vec::new(), Vec::new()],
-            Self::Relation { surface, .. } => surface.breaks(),
+            Self::Relation {
+                surface, exchanged, ..
+            } => {
+                let [u, v] = surface.breaks();
+                let (u, v) = swapped(exchanged, (u, v));
+                [u, v]
+            }
         }
     }
 
     /// How far `point` lies from the support's poles: from the axis a
     /// rotational support turns about, from a ruled surface's apex, or from the
-    /// point a B-spline surface ends in.
+    /// point a [`PoleKind::Collapsed`] one ends in.
     /// `None` without a [`PoleKind`]. It changes no faster than the point
     /// moves, so an edge of length `L` between points at `d_a` and `d_b`
     /// keeps off the poles when `d_a + d_b > L`.
@@ -210,11 +320,10 @@ impl<'a> Support<'a> {
                 Some(from_axis(sphere.frame.origin, sphere.frame.z))
             }
             Self::Surface(Surface::Cone(cone)) => Some(from_axis(cone.frame.origin, cone.frame.z)),
-            Self::Surface(Surface::BSpline(spline)) => collapsed_ends(spline)
-                .into_iter()
-                .flatten()
-                .map(|pole| (point - pole).length())
-                .reduce(Scalar::min),
+            Self::Surface(Surface::BSpline(_))
+            | Self::Relation {
+                exchanged: true, ..
+            } => Some(self.ended()?.nearest(point)?.0),
             Self::Surface(_) => None,
             Self::Relation { surface, .. } => match surface {
                 RelationSurface::Revolution { origin, axis, .. } => Some(from_axis(origin, axis)),
@@ -260,7 +369,9 @@ impl<'a> Support<'a> {
     pub(crate) fn periods(self) -> (Option<Scalar>, Option<Scalar>) {
         match self {
             Self::Surface(surface) => super::surface_periods(surface),
-            Self::Relation { surface, .. } => surface.periods(),
+            Self::Relation {
+                surface, exchanged, ..
+            } => swapped(exchanged, surface.periods()),
         }
     }
 
@@ -276,7 +387,18 @@ impl<'a> Support<'a> {
     pub(crate) fn same(self, other: Self) -> bool {
         match (self, other) {
             (Self::Surface(a), Self::Surface(b)) => std::ptr::eq(a, b),
-            (Self::Relation { node: a, .. }, Self::Relation { node: b, .. }) => std::ptr::eq(a, b),
+            (
+                Self::Relation {
+                    node: a,
+                    exchanged: x,
+                    ..
+                },
+                Self::Relation {
+                    node: b,
+                    exchanged: y,
+                    ..
+                },
+            ) => std::ptr::eq(a, b) && x == y,
             _ => false,
         }
     }
@@ -294,8 +416,8 @@ pub(crate) struct SupportOracle<'a> {
 enum OracleKind<'a> {
     /// An atomic surface's oracle.
     Surface(SurfaceBoundOracle<'a>),
-    /// A surface relation's oracle.
-    Relation(RelationOracle<'a>),
+    /// A surface relation's oracle, and whether it is read exchanged.
+    Relation(RelationOracle<'a>, bool),
 }
 
 /// `value`, on the break it is a rounding away from. A box that reached past a
@@ -314,7 +436,9 @@ impl<'a> SupportOracle<'a> {
     pub(crate) fn new(support: Support<'a>) -> Option<Self> {
         let kind = match support {
             Support::Surface(surface) => OracleKind::Surface(SurfaceBoundOracle::new(surface)?),
-            Support::Relation { surface, .. } => OracleKind::Relation(RelationOracle::new(surface)),
+            Support::Relation {
+                surface, exchanged, ..
+            } => OracleKind::Relation(RelationOracle::new(surface), exchanged),
         };
         let breaks = support.breaks();
         Some(Self { kind, breaks })
@@ -342,7 +466,19 @@ impl<'a> SupportOracle<'a> {
         let (u, v) = (snapped(0, u), snapped(1, v));
         match &self.kind {
             OracleKind::Surface(oracle) => oracle.bounds(u, v),
-            OracleKind::Relation(oracle) => oracle.bounds(u, v),
+            OracleKind::Relation(oracle, false) => oracle.bounds(u, v),
+            OracleKind::Relation(oracle, true) => {
+                let b = oracle.bounds(v, u)?;
+                let [uu, uv, vv] = b.interpolation;
+                Some(SurfaceBounds {
+                    du: b.dv,
+                    dv: b.du,
+                    duu: b.dvv,
+                    dvv: b.duu,
+                    interpolation: [vv, uv, uu],
+                    ..b
+                })
+            }
         }
     }
 }
@@ -401,7 +537,11 @@ mod tests {
     }
 
     fn relation<'a>(node: &'a SurfaceRelation, surface: RelationSurface<'a>) -> Support<'a> {
-        Support::Relation { node, surface }
+        Support::Relation {
+            node,
+            surface,
+            exchanged: false,
+        }
     }
 
     #[test]
@@ -501,5 +641,53 @@ mod tests {
         let support = relation(&node, ruled);
         assert_eq!(support.pole_kind(), None);
         assert!(!support.is_pole(Point2::new(0.5, 0.0), TAU));
+    }
+
+    /// A ruled surface read with its parameters exchanged is the same surface, and
+    /// says so of its points, its derivatives, their bounds and its breaks (#502).
+    #[test]
+    fn an_exchanged_ruled_surface_is_the_surface_turned() {
+        let spline = Curve3::BSpline(axiolid_curve::BSplineCurve3 {
+            degree: 1,
+            control_points: vec![Point3::X, Point3::new(0.5, 0.2, 0.7), Point3::Z],
+            knots: vec![0.0, 0.3, 1.0],
+            multiplicities: vec![2, 1, 2],
+            weights: None,
+            knot_spec: axiolid_curve::KnotSpec::Unspecified,
+            closed: false,
+            self_intersect: None,
+        });
+        let (graph, ids) = graph_of(vec![circle(), spline]);
+        let side = |i: usize, end: Scalar| RuledSide::Curve {
+            curve: ids[i],
+            interval: Interval { start: 0.0, end },
+        };
+        let ruled = RelationSurface::ruled(&graph, &side(0, 2.0), &side(1, 1.0)).unwrap();
+        let node = node(ids[0]);
+        let native = relation(&node, ruled);
+        let turned = native.exchanged();
+        assert!(!native.same(turned) && turned.same(turned));
+        let ended = turned.ended().expect("it ends in a point");
+        assert_eq!(ended.poles, [Some(Point3::X), None]);
+        assert_eq!(ended.nearest(Point3::X), Some((0.0, 0.0)));
+        assert_eq!(turned.pole_kind(), Some(PoleKind::Collapsed));
+        assert_eq!(turned.pole_distance(Point3::ZERO), Some(1.0));
+        assert!(turned.is_pole(Point2::new(0.4, 0.0), TAU));
+        assert!(!turned.is_pole(Point2::new(0.0, 0.4), TAU));
+        let [u, v] = turned.breaks();
+        assert_eq!((v, u), (native.breaks()[0].clone(), Vec::new()));
+        let (u, v) = (0.7, 0.2);
+        let point = native.evaluate(u, v).unwrap();
+        assert_eq!(turned.evaluate(v, u).unwrap(), point);
+        let (su, sv) = native.partials(u, v).unwrap();
+        assert_eq!(turned.partials(v, u).unwrap(), (sv, su));
+        let bounds = |support, u, v| SupportOracle::new(support).unwrap().bounds(u, v).unwrap();
+        let a = bounds(native, (0.5, 0.8), (0.1, 0.4));
+        let b = bounds(turned, (0.1, 0.4), (0.5, 0.8));
+        assert_eq!((a.du, a.dv, a.duu, a.duv), (b.dv, b.du, b.dvv, b.duv));
+        assert_eq!((a.dvv, a.smooth), (b.duu, b.smooth));
+        let [uu, uv, vv] = a.interpolation;
+        assert_eq!(b.interpolation, [vv, uv, uu]);
+        assert!(uu > vv);
     }
 }

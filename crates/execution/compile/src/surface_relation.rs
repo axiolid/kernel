@@ -55,7 +55,7 @@
 
 mod invert;
 
-pub(crate) use invert::RelationInverter;
+pub(crate) use invert::{collapsed_ruling, RelationInverter};
 
 use crate::ruled::{resolve, Side};
 use axiolid_contracts::{GeomError, GeomResult, Operation};
