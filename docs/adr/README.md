@@ -101,3 +101,4 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0114](./0114-point-sets-are-outlined-by-exact-alpha-shapes.md) | Point sets are outlined by exact alpha shapes and thinned on a fixed grid |
 | [0115](./0115-the-side-of-a-graph-face.md) | The side of a graph face, from its flags and its loop |
 | [0116](./0116-node-families-and-where-a-refusal-arose.md) | Node families, side tables and where a refusal arose |
+| [0117](./0117-triangle-meshes-are-cut-in-one-exact-arrangement.md) | Triangle meshes are cut in one exact arrangement |

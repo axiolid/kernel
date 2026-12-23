@@ -27,7 +27,7 @@ MUTANTS = [
     ("a pixel holding its right side", P, "            if past != Sign::Negative {", "            if past == Sign::Positive {", PIXEL),
     ("a segment meeting the pixel's right side", P, "        closed: [[true, false]; 2],", "        closed: [[true, true]; 2],", PIXEL),
     ("a segment missing the pixel's left side", P, "        closed: [[true, false]; 2],", "        closed: [[false, false]; 2],", PIXEL),
-    ("the pixels in no order", P, "        sort_exact(&mut order, |l, r| compare_params(&found[l].1, &found[r].1))?;", "        let _ = (sort_exact::<usize>, compare_params);", PIXEL),
+    ("the pixels in no order", P, "        sort_exact(&mut order, |l, r| compare_params(&found[l].1, &found[r].1))?;", "", PIXEL),
     ("the reach of a pixel too short", P, "    let wide = pixel + ", "    let wide = 0.25 * pixel + ", PIXEL),
     ("both bounds owned alike", N, "[usize::from(negate)]", "[0]", PIXEL),
     ("a line's ends dropped", S, "        if self.end[node] || a == c", "        if a == c", CHAINS),

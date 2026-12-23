@@ -5386,6 +5386,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 - **Breaking** (minor slot pre-1.0, ADR 0067): `AttributeChannel` gains the public field `corner_indices`, so struct-literal construction must add `corner_indices: None`; `AttributeChannel::new` is unaffected. `DropReason` is now `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm. No caller in this workspace or in openbim does either.
 
 
+## axiolid-mesh-arrangement
+
+### 0.1.0 - 2026-12-23
+
+### Added
+
+- `MeshArrangement` cuts any number of triangle meshes where they meet
+  themselves and each other, exactly, with the winding numbers on either side
+  of each triangle. `split` takes a mesh apart along an open or closed cutter,
+  `clip` keeps the part of a mesh inside or outside a solid, `half_space` makes
+  a plane a cutter, `MeshArrangement::solid` closes any boolean combination of
+  solids, and `resolve` removes a solid's self-intersections (#156, #204,
+  ADR 0117).
+
+
 ## axiolid-mesh-boolean-boolmesh
 
 ### 0.3.7 - 2026-11-07

@@ -495,6 +495,22 @@ mod tests {
     }
 
     #[test]
+    fn clipping_from_anywhere_tiles_a_ring_that_touches_itself() {
+        let outer = pts(&[(0., 0.), (8., 0.), (8., 8.), (4., 8.), (0., 8.)]);
+        // A star that hangs from the corner in the middle of the top.
+        let hole = oriented(&pts(&[(4., 8.), (3., 3.), (4., 6.), (5., 3.)]), false).unwrap();
+        let ring = bridge(outer.clone(), std::slice::from_ref(&hole)).unwrap();
+        assert_eq!(ring.len(), 9);
+        for start in 0..ring.len() {
+            let triangles = ear_clip(&ring, start).expect("cut");
+            assert!(
+                tiles(&triangles, &outer, std::slice::from_ref(&hole)),
+                "{start}"
+            );
+        }
+    }
+
+    #[test]
     fn a_false_tiling_fails_its_certificate() {
         let square = pts(&[(0., 0.), (1., 0.), (1., 1.), (0., 1.)]);
         let t = [square[0], square[1], square[2]];

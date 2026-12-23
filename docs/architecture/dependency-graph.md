@@ -46,6 +46,7 @@ graph TD
     axiolid_linear_intersection["axiolid-linear-intersection\nalgorithm.query"]
     axiolid_measure["axiolid-measure\nalgorithm.query"]
     axiolid_mesh["axiolid-mesh\nrepresentation.discrete"]
+    axiolid_mesh_arrangement["axiolid-mesh-arrangement\nalgorithm.discrete"]
     axiolid_mesh_boolean_boolmesh["axiolid-mesh-boolean-boolmesh\nprovider.mesh"]
     axiolid_mesh_boolean_contract["axiolid-mesh-boolean-contract\ncontract.operation"]
     axiolid_mesh_compile["axiolid-mesh-compile\nexecution.orchestration"]
@@ -301,6 +302,13 @@ graph TD
     axiolid_measure --> axiolid_surface
     axiolid_measure --> axiolid_topology
     axiolid_mesh --> axiolid_core
+    axiolid_mesh_arrangement --> axiolid_contracts
+    axiolid_mesh_arrangement --> axiolid_core
+    axiolid_mesh_arrangement --> axiolid_exact
+    axiolid_mesh_arrangement --> axiolid_exact_arrangement
+    axiolid_mesh_arrangement --> axiolid_mesh
+    axiolid_mesh_arrangement --> axiolid_predicates
+    axiolid_mesh_arrangement --> axiolid_spatial
     axiolid_mesh_boolean_boolmesh --> axiolid_contracts
     axiolid_mesh_boolean_boolmesh --> axiolid_core
     axiolid_mesh_boolean_boolmesh --> axiolid_dispatch

@@ -194,13 +194,6 @@ number = 153
 blocked_by = ["delaunay-3d"]
 
 [[issue]]
-key = "mesh-mesh-clip"
-title = "Clip and split a triangle mesh by another mesh"
-priority = "Medium"
-effort = "Medium"
-number = 156
-
-[[issue]]
 key = "curved-arrangement-2d"
 title = "2D arrangements of circular arcs and conic curves"
 priority = "Low"
@@ -827,10 +820,9 @@ cgal = ["PMP_Boolean_operations"]
 id = "D17"
 area = "mesh"
 name = "mesh clipping/splitting by plane or mesh"
-issue = "mesh-mesh-clip"
-level = "narrow"
-summary = "Plane-splitting exists via convex-decomposition's clip-and-cap machinery (D18) and via the exact-B-rep offset/solid path; general clip/split of an arbitrary mesh by an arbitrary cutting *mesh* (not just a plane) is not a standalone general operation — relies on the boolean provider (D2) for ..."
-evidence = ["crates/algorithms/discrete/decompose/src/lib.rs"]
+level = "implemented"
+summary = "axiolid-mesh-arrangement cuts any number of open or closed triangle meshes where they meet themselves and each other, every decision exact, each made corner rounded once (ADR 0117). split takes a mesh apart along an open or closed cutter; clip keeps the part of an open or closed mesh inside or outside a closed one; half_space makes a plane a cutter; solid closes the cut by a rule on winding numbers over any number of solids. Not covered: repeated rounding until no cell folds, so a result may cross itself within a few units in the last place."
+evidence = ["crates/algorithms/discrete/arrange/src/extract.rs::split", "crates/algorithms/discrete/arrange/src/extract.rs::clip", "crates/algorithms/discrete/arrange/src/lib.rs::MeshArrangement", "crates/algorithms/discrete/arrange/tests/arrangement.rs", "crates/algorithms/discrete/decompose/src/lib.rs", "scripts/probe_mesh_arrangement_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKBO/BRepAlgoAPI"]
 cgal = ["PMP_Boolean_operations"]
 

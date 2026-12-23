@@ -315,6 +315,15 @@
       "role": "representation.discrete",
       "version": "0.3.7"
     },
+    "axiolid-mesh-arrangement": {
+      "description": "Exact arrangements of triangle meshes: split, clip and combine meshes along the curves where they meet",
+      "layer": "algorithms",
+      "path": "crates/algorithms/discrete/arrange",
+      "released": "0.1.0",
+      "released_date": "2026-12-23",
+      "role": "algorithm.discrete",
+      "version": "0.1.0"
+    },
     "axiolid-mesh-boolean-boolmesh": {
       "description": "boolmesh-backed MeshBoolean provider",
       "layer": "providers",
@@ -642,6 +651,7 @@
           "axiolid-levelset",
           "axiolid-linear-intersection",
           "axiolid-measure",
+          "axiolid-mesh-arrangement",
           "axiolid-minkowski",
           "axiolid-numeric",
           "axiolid-nurbs",
@@ -686,6 +696,6 @@
         "title": "Facade"
       }
     ],
-    "total": 64
+    "total": 65
   }
 }

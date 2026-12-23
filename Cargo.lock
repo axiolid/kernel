@@ -549,6 +549,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiolid-mesh-arrangement"
+version = "0.1.0"
+dependencies = [
+ "axiolid-contracts",
+ "axiolid-core",
+ "axiolid-exact",
+ "axiolid-exact-arrangement",
+ "axiolid-mesh",
+ "axiolid-predicates",
+ "axiolid-spatial",
+ "thiserror",
+]
+
+[[package]]
 name = "axiolid-mesh-boolean-boolmesh"
 version = "0.3.7"
 dependencies = [

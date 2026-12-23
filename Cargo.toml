@@ -50,6 +50,7 @@ members = [
     "crates/algorithms/sampled/field",
     "crates/algorithms/repair/heal",
     "crates/algorithms/repair/brep-audit",
+    "crates/algorithms/discrete/arrange",
     "crates/algorithms/discrete/decimate",
     "crates/algorithms/discrete/decompose",
     "crates/algorithms/discrete/hidden-lines",
@@ -151,6 +152,7 @@ axiolid-mesh-hidden-lines-contract = { path = "crates/contracts/operations/mesh-
 axiolid-dispatch = { path = "crates/execution/dispatch", version = "0.3.16", default-features = false }
 axiolid-backend-cpu = { path = "crates/execution/cpu", version = "0.3.2", default-features = false }
 axiolid-backend-gpu = { path = "crates/execution/gpu", version = "0.3.1", default-features = false }
+axiolid-mesh-arrangement = { path = "crates/algorithms/discrete/arrange", version = "0.1.0" }
 axiolid-mesh-boolean-boolmesh = { path = "crates/providers/mesh/boolmesh", version = "0.3.6" }
 axiolid-pointcloud-reconstruction-sdf = { path = "crates/providers/pointcloud/sdf", version = "0.3.3" }
 glam = "0.29"
