@@ -18,13 +18,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 D = "crates/algorithms/query/measure/src/exact_distance.rs"
 M = "crates/algorithms/query/measure/src/exact_domain.rs"
 T = "crates/algorithms/query/measure/src/exact_distance/touch.rs"
+E = "crates/algorithms/parametric/evaluate/src/rounding.rs"
 SOLIDS = ["-p", "axiolid-construct", "--test", "boundary_distance"]
 UNIT = ["-p", "axiolid-measure", "--features", "exact", "--lib"]
 BOTH = (SOLIDS, UNIT)
 
 MUTANTS = [
     ('patch sphere halved', D, '    let radius = 0.5 * ((hi.x - lo.x).abs() * lu + (hi.y - lo.y).abs() * lv);', '    let radius = 0.25 * ((hi.x - lo.x).abs() * lu + (hi.y - lo.y).abs() * lv);', BOTH),
-    ('cylinder u-rate ignores radius', D, '        Surface::Cylinder(c) => (c.radius.abs() * frame_scale(&c.frame), c.frame.z.length()),', '        Surface::Cylinder(c) => (frame_scale(&c.frame), c.frame.z.length()),', BOTH),
+    ('cylinder u-rate ignores radius', E, '        Surface::Cylinder(c) => (c.radius.abs() * frame_scale(&c.frame), c.frame.z.length()),', '        Surface::Cylinder(c) => (frame_scale(&c.frame), c.frame.z.length()),', BOTH),
     ('trig range misses the peak', D, '    if reaches(peak) {\n        hi = amplitude;\n    }', '', BOTH),
     ('normal cone ignores spread', D, '    let angle = spread + aperture + 1e-9;', '    let angle = aperture + 1e-9;', BOTH),
     ('cone apex pruned', D, "            if !apex.is_finite() || (apex >= lo.y.min(hi.y) - 1e-9 && apex <= lo.y.max(hi.y) + 1e-9)\n            {\n                return None;\n            }", '', UNIT),

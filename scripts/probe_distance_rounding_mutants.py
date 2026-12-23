@@ -38,6 +38,8 @@ import probe_lib
 
 D = "crates/algorithms/query/measure/src/exact_distance.rs"
 T = "crates/algorithms/query/measure/src/exact_distance/touch.rs"
+# The evaluators' own table (#460).
+E = "crates/algorithms/parametric/evaluate/src/rounding.rs"
 W = "crates/algorithms/query/measure/src/exact_distance/witness.rs"
 H = "crates/algorithms/query/measure/src/exact_hausdorff.rs"
 X = "crates/algorithms/query/measure/src/exact_hausdorff/translate.rs"
@@ -87,10 +89,10 @@ MUTANTS = [
     ("a Hausdorff lower bound keeps its witness's rounding", H,
      "    (found.lower - error).max(0.0)",
      "    found.lower.max(0.0)", UNIT),
-    ("a B-spline witness's M without its de Boor levels", D,
-     "    let levels = degrees + 1.0;",
-     "    let levels = 1.0;", UNIT),
-    ("a B-spline witness's M without its weights' spread", D,
+    ("a B-spline witness's M without its de Boor levels", E,
+     "    finite((degrees + 1.0) * ratio * largest)\n",
+     "    finite(ratio * largest)\n", UNIT),
+    ("a B-spline witness's M without its weights' spread", E,
      "            hi / lo\n",
      "            1.0\n", UNIT),
     ("a B-spline patch's Hausdorff bound about its centre, not its witness", H,
@@ -99,7 +101,7 @@ MUTANTS = [
     ("the search loses its stop at the computed distance", D,
      "        if best.is_some_and(|(d, ..)| bound >= d)\n            || (upper.is_finite()",
      "        if false\n            || (upper.is_finite()", UNIT),
-    ("a B-spline witness's M accepts an extreme weight ratio", D,
+    ("a B-spline witness's M accepts an extreme weight ratio", E,
      "    if ratio > 1.0 / (64.0 * degrees.max(1.0) * Scalar::EPSILON) {",
      "    if false {", UNIT),
 ]

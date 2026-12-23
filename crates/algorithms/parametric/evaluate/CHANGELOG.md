@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `rounding`: how far an evaluated point of a surface or a curve may be from the
+  exact one (`surface_point_error`, `curve3_point_error`), and the scales and the
+  constant it is made of, stated beside the evaluators and held to a double-double
+  reference for every family (#460).
+
 ## [0.3.26] - 2026-12-23
 
 ### Added

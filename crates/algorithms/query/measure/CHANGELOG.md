@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- The rounding of evaluated boundary points is read from `axiolid-evaluate` (#460).
+  No result changes.
+
 ## [0.3.17] - 2026-12-23
 
 ### Fixed

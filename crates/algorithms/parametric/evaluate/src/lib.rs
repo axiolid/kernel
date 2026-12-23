@@ -28,6 +28,7 @@ pub mod intrinsic_relation;
 mod nurbs;
 pub mod polyline_length;
 pub mod provider;
+pub mod rounding;
 pub mod station;
 pub mod surface;
 
