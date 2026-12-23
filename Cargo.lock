@@ -188,6 +188,7 @@ dependencies = [
  "axiolid-predicates",
  "axiolid-profile",
  "axiolid-spatial",
+ "axiolid-topology",
  "axiolid-triangulate",
  "criterion",
  "i_overlay",

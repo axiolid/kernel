@@ -56,6 +56,8 @@ i_overlay.workspace = true
 axiolid-profile.workspace = true
 # The point triangulation benchmark (#268) times the planar Delaunay build.
 axiolid-triangulate.workspace = true
+# The face without pcurves (#497) is a B-rep built by hand.
+axiolid-topology.workspace = true
 iai-callgrind = "0.16.1"
 
 [package.metadata.axiolid]
@@ -89,6 +91,7 @@ allowed-internal-dependencies = [
     "axiolid-predicates",
     "axiolid-profile",
     "axiolid-spatial",
+    "axiolid-topology",
     "axiolid-triangulate",
 ]
 
@@ -174,6 +177,10 @@ harness = false
 
 [[bench]]
 name = "cone_apex"
+harness = false
+
+[[bench]]
+name = "inverted_edges"
 harness = false
 
 [[bench]]

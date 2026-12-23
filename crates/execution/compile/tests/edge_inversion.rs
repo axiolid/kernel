@@ -1739,7 +1739,9 @@ fn a_bspline_knot_of_full_multiplicity_is_a_vertex() {
             .count()
     };
     // The piece twice as long takes twice the spans, not more.
-    assert_eq!((side(true), side(false)), (16, 32), "rim vertices per side");
+    let (short, long) = (side(true), side(false));
+    assert_eq!(long, 2 * short, "rim vertices per side");
+    assert!(short <= 40, "{short}");
 }
 
 /// A closed B-spline circle whose C0 knots are non-dyadic (0.1, 0.2, 1/3),

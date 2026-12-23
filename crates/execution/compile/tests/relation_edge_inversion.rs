@@ -1156,55 +1156,70 @@ fn a_flat_ellipse_extruded_over_its_slow_vertex_is_no_fold() {
     }
 }
 
-/// Quarter arcs of radii 1 and 0.03 ruled a unit apart: near the small rim
-/// the ruling pivots, and the edges' uniform samples must be as close as
-/// the lens needs there all along. The face is certified, at a cost the
-/// same face with pcurves does not pay (ADR 0110); this pins that cost
-/// until edges are sampled by their local speed.
+/// Quarter arcs of radii 1 and 10 ruled to one of radius 0.03 a unit apart: near the small rim
+/// the ruling pivots, and the edges' samples must be as close there as the lens needs. Only there
+/// (#497): sampled so all along, the first took 49,000 triangles and the second ran out of
+/// vertices after minutes. Both are certified within the budget, as with pcurves.
 #[test]
-fn a_ruling_pivoting_about_a_slow_rim_meshes_at_the_cost_of_uniform_samples() {
-    let (big, small) = (1.0, 0.03);
-    let support = move |bld: &mut GeometryGraphBuilder| {
-        ruled(
-            bld,
+fn a_ruling_pivoting_about_a_slow_rim_is_sampled_closely_only_there() {
+    let small = 0.03;
+    for (big, most) in [(1.0, 6), (10.0, 6)] {
+        let support = move |bld: &mut GeometryGraphBuilder| {
+            ruled(
+                bld,
+                [
+                    (horizontal_circle(0.0, 0.0, 0.0, big), 0.0, FRAC_PI_2),
+                    (horizontal_circle(0.0, 0.0, 1.0, small), 0.0, FRAC_PI_2),
+                ],
+            )
+        };
+        let exact = move |u: Scalar, v: Scalar| {
+            let angle = FRAC_PI_2 * u;
+            Point3::new(angle.cos(), angle.sin(), 0.0) * (big * (1.0 - v) + small * v)
+                + Point3::new(0.0, 0.0, v)
+        };
+        let curves = || {
             [
-                (horizontal_circle(0.0, 0.0, 0.0, big), 0.0, FRAC_PI_2),
-                (horizontal_circle(0.0, 0.0, 1.0, small), 0.0, FRAC_PI_2),
-            ],
-        )
-    };
-    let exact = move |u: Scalar, v: Scalar| {
-        let angle = FRAC_PI_2 * u;
-        Point3::new(angle.cos(), angle.sin(), 0.0) * (big * (1.0 - v) + small * v)
-            + Point3::new(0.0, 0.0, v)
-    };
-    let curves = || {
-        [
-            Some(horizontal_circle(0.0, 0.0, 0.0, big)),
-            None,
-            Some(horizontal_circle(0.0, 0.0, 1.0, small)),
-            None,
-        ]
-    };
-    let with = check_sheet(
-        "pivoting ruling, pcurves",
-        &support,
-        &unit_sheet(&exact, curves()),
-        RULED,
-        true,
-    );
-    let without = without_pcurves(unit_sheet(&exact, curves()));
-    let (mesh, _, report) = check_sheet("pivoting ruling", &support, &without, RULED, false);
-    let bound = report.bound.unwrap();
-    assert!(
-        bound <= INVERTED_CEILING * BUDGET,
-        "{bound:e} beyond {INVERTED_CEILING} budgets"
-    );
-    let (cheap, dear) = (with.0.indices.len() / 3, mesh.indices.len() / 3);
-    assert!(
-        dear > 10 * cheap,
-        "{dear} triangles without pcurves against {cheap} with them: update ADR 0110"
-    );
+                Some(horizontal_circle(0.0, 0.0, 0.0, big)),
+                None,
+                Some(horizontal_circle(0.0, 0.0, 1.0, small)),
+                None,
+            ]
+        };
+        let name = format!("ruling pivoting {big}:{small}");
+        let with = check_sheet(
+            &format!("{name}, pcurves"),
+            &support,
+            &unit_sheet(&exact, curves()),
+            RULED,
+            true,
+        );
+        let without = without_pcurves(unit_sheet(&exact, curves()));
+        let (mesh, _, report) = check_sheet(&name, &support, &without, RULED, false);
+        let bound = report.bound.unwrap();
+        assert!(bound <= BUDGET, "{name}: {bound:e}");
+        let (cheap, dear) = (with.0.indices.len() / 3, mesh.indices.len() / 3);
+        assert!(
+            dear < most * cheap,
+            "{name}: {dear} triangles without pcurves against {cheap} with them"
+        );
+        // The small rim turns as far as the big one in a fraction of its length: the ruling
+        // between them has more of its samples in the half beside it.
+        let beside = |low: bool| {
+            let on = |p: &&Point3| p.y.abs() < 1e-12 && p.z > 0.0 && p.z < 1.0;
+            mesh.positions
+                .iter()
+                .filter(on)
+                .filter(|p| (p.z < 0.5) == low)
+                .count()
+        };
+        assert!(
+            beside(false) > 2 * beside(true),
+            "{name}: {} and {}",
+            beside(true),
+            beside(false)
+        );
+    }
 }
 
 /// Two straight pieces meeting at `knot` with a corner: `(0, 0)` to `(3, 0)`

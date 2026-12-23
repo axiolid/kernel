@@ -293,8 +293,7 @@ the argument needs it on any other support.
 - #499: a B-spline surface's collapsed edge. Done, see the amendment of 2026-12-23.
 - #500: the side between two poles from the loop's winding.
 - #502: a collapsed ruling.
-- #497: edge sampling graded by local speed; a span next to a pole is still
-  halved with the whole piece.
+- #497: edge sampling graded by local speed. Done, see ADR 0110's amendment.
 
 ## Relation to existing code
 
@@ -369,9 +368,9 @@ Measured at a budget and tolerance of 1e-3, in the optimised test build:
 | Case | Triangles | Certified | Measured |
 | --- | --- | --- | --- |
 | octant of the unit ball, one rational patch, pcurves | 3,156 (8,380 with the looser bounds) | 1.0e-3 | 6.0e-4 |
-| the same, none | 33,280 | 8.6e-4 | 7.9e-5 |
+| the same, none (graded, #497) | 32,448 | 1.0e-3 | 3.3e-4 |
 | sail with askew meridians, pcurves | 2,560 | 1.0e-3 | 5.3e-4 |
-| the same, none | 4,064 | 1.7e-3 | 3.7e-4 |
+| the same, none (graded, #497) | 21,507 | 1.0e-3 | 3.6e-4 |
 
 - **Tests and probe.** `tests/collapsed_spline_faces.rs`, each scene along `u` and
   along `v`; `brep/exact_tests.rs` for the side of an exact face;

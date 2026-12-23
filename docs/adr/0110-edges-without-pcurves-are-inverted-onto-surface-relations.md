@@ -189,8 +189,7 @@ crate-private, as the relation evaluators do.
 **Follow-ups / risks to watch**
 
 - #463: faces reaching a relation's pole.
-- #497: grade B-rep edge sampling by local speed (`TODO(#497)` at
-  `sample_edge`).
+- #497: grade B-rep edge sampling by local speed. Done, see the amendment.
 - #455: a trimmed relation's range should restrict the bracket of `t`.
 - A period for closed swept B-splines and closed ruled sides would remove
   their seam refusal; it amends ADR 0103.
@@ -236,3 +235,31 @@ wall extruded over a polyline.
 - **Tests and probe.** `brep/inversion.rs` holds `sigma` and the stray to sampled
   pairs and segments, `tests/relation_edge_inversion.rs` the patches;
   `scripts/probe_relation_inversion_mutants.py`.
+
+## Amendment 2026-12-23: edges sampled where they need it (#497)
+
+- **Decision.** An edge no face runs through a pcurve is halved span by span: only the
+  spans that miss a test (midpoint, quarter turn, certified term) are, and all of a
+  piece where half of its spans or more miss one, so that an edge that bends alike all
+  along keeps uniform samples and its face a grid. The samples lie at whole ticks of
+  2^-20 of a piece, so what two faces ask of a shared edge is met by the union of both.
+  An edge some use runs through a pcurve stays uniform: its samples are that pcurve's.
+- **The budget is shared.** A span's term is held to half the budget, as a pcurve's lens
+  is (#462), and the triangles are refined to the rest, so a face without pcurves is
+  within the budget and not up to 1.7 times it. With uniform samples that was too dear.
+- **Rejected:** steps sized by a bound on the surface's local speed alone. The terms
+  already hold the speed, the arc and the bend, and a span is halved for whichever is
+  at fault.
+- **Cap.** Certified refinement may take a face to 2^16 vertices, from 2^15.
+
+| Face at 1e-3, no pcurves | Uniform | Graded | With pcurves |
+| --- | --- | --- | --- |
+| quarter arcs ruled 1:0.03 | 49,366 triangles, 5.6 s, 1.6e-3 | 9,134, 0.10 s, 1.0e-3 | 1,804, 1.0e-3 |
+| quarter arcs ruled 10:0.03 | `BudgetExceeded` after 220 s | 98,592, 0.65 s, 1.0e-3 | 20,844, 1.0e-3 |
+| hemisphere on a sphere | 16,382, 6.7e-4 | 11,262, 9.1e-4 | 3,966, 9.4e-4 |
+| the sail of ADR 0112's amendment | 4,064, 1.7e-3 | 21,507, 1.0e-3 | 2,560, 1.0e-3 |
+
+  Over the 57 scenes of the edge and pole tests the triangles went from 704,000 to
+  669,000. A patch whose two sides are graded unlike each other loses by it: its grid has
+  a line for each sample of either, as the sail's has.
+- **Benchmark.** `tools/benchmark/benches/inverted_edges.rs`: 95 ms and 720 ms.

@@ -19,6 +19,11 @@ caret rule for `0.x` versions.
 
 - B-spline faces are certified with fewer triangles: a rational octant of a ball within 1e-3
   takes 3,156 where it took 8,380 (#499).
+- An edge without a pcurve on any face is sampled closely only where it needs it. Quarter arcs
+  ruled 1:0.03 take 9,134 triangles where they took 49,366, and 10:0.03, which ran out of
+  vertices after 220 s, are certified in 0.65 s (#497, ADR 0110).
+- A curved face whose edges carry no pcurves is certified within the chord budget: it reported up
+  to 1.7 times it, its edges having taken all of it (#497).
 
 ### Fixed
 

@@ -22,6 +22,7 @@ so it stays out of the release.
 | `benches/audit.rs` | How the mesh audit scales with triangle count |
 | `benches/exact_openings.rs` | Cost per placed opening cut exactly from a placed wall, by openings already cut (#228) |
 | `benches/cone_apex.rs` | A block cut exactly from a cone past its axis, from a millimetre to a nanometre, whose sides cut it in hyperbolas that turn within that (#521) |
+| `benches/inverted_edges.rs` | A face ruled between a wide arc and one of radius 0.03, meshed without pcurves: its edges need samples a hundred times as close at one end as at the other (#497) |
 | `benches/boundary_distance.rs` | Exact boundary distance between building elements that touch or cross, and a control pair apart (#273); the same pairs at georeferenced coordinates (450012, 5599993), and two regular 8- and 128-gon prisms 1.1 m apart at the origin and there (#318) |
 | `benches/minkowski_plan.rs` | Time and peak memory of the exact Minkowski sum and erosion of a floor's walls by a 0.9 m square, against corner count (#292) |
 | `benches/minkowski_furniture.rs` | Time, peak memory and result hash of the exact Minkowski sum and erosion of furniture outlines by a 1.7 m by 0.9 m rectangle, axis-aligned and turned, against corner count (#344) |
@@ -44,6 +45,7 @@ cargo bench -p axiolid-benchmark --bench micro      # wall clock
 cargo bench -p axiolid-benchmark --bench scenario   # end to end
 cargo bench -p axiolid-benchmark --bench exact_openings  # exact placed openings
 cargo bench -p axiolid-benchmark --bench cone_apex  # a cone cut past its axis
+cargo bench -p axiolid-benchmark --bench inverted_edges  # a face without pcurves on a pivoting ruling
 cargo bench -p axiolid-benchmark --bench boundary_distance  # touching elements
 cargo bench -p axiolid-benchmark --bench minkowski_plan  # plan morphology, time and peak memory
 cargo bench -p axiolid-benchmark --bench minkowski_furniture  # furniture morphology, time, memory, hash

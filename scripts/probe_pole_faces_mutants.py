@@ -62,14 +62,14 @@ MUTANTS = [
       ("        params[n].x = params[n - 1].x;\n", "        params[n].x = 0.0;\n")],
      TESTS),
     ("pole() applied to interior samples", I,
-     "            raw.push(inverter.invert(mid)?);\n",
-     "            raw.push(match inverter.pole(mid)? {\n"
+     "                halved.raw.push(inverter.invert(mid)?);\n",
+     "                halved.raw.push(match inverter.pole(mid)? {\n"
      "                Some(v) => Point2::new(0.0, v),\n"
      "                None => inverter.invert(mid)?,\n"
      "            });\n"),
     ("a span into a pole halved onto the pole", I,
-     "                crowded |= !matches!(inverter.pole(mid), Ok(None));\n",
-     "                crowded |= false;\n"),
+     "                if into && wide[i] && !matches!(inverter.pole(mids[i]), Ok(None)) {\n",
+     "                if false && into && wide[i] && !matches!(inverter.pole(mids[i]), Ok(None)) {\n"),
     # The bound along the meridians (I6).
     ("pole_span without span.chord", I,
      "        let near = span.chord + offset;\n",

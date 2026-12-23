@@ -138,7 +138,7 @@ use axiolid_topology::{EdgeUse, Orientation};
 use super::trim::CurveSpan;
 use super::{
     edge_samples, localized_parameter, surface_periods, CurvedMeshState, FaceBound, FaceContext,
-    MAX_CURVED_EDGE_SEGMENTS,
+    MAX_CURVED_EDGE_SEGMENTS, TRIM_SHARE,
 };
 
 /// A certified B-spline inversion proves its parameters unique to this
@@ -1392,9 +1392,16 @@ pub(super) fn inverted_edge_use(
             (points, params, spans, at_pole)
         }
         None => {
-            let (mut points, mut params, spans, _) =
-                sample_edge(&trace, inverter, bound, ctx, &trace.breaks())?;
-            let mut spans = spans.ok_or(NO_CHORD_BOUND);
+            let sampled = sample_edge(
+                &trace,
+                inverter,
+                bound,
+                ctx,
+                &trace.breaks(),
+                Spacing::Graded,
+            )?;
+            let (mut points, mut params) = (sampled.points, sampled.params);
+            let mut spans = sampled.spans.ok_or(NO_CHORD_BOUND);
             if use_.orientation == Orientation::Reversed {
                 points.reverse();
                 params.reverse();
@@ -1470,36 +1477,67 @@ pub(super) fn straight_curve(curve: &axiolid_curve::Curve3) -> bool {
     }
 }
 
+/// How the spans of a piece are refined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Spacing {
+    /// All of a piece alike: a power of two of uniform spans, as an edge
+    /// that is sampled through a use's pcurve has.
+    Uniform,
+    /// Each span by its own terms (#497).
+    Graded,
+}
+
+/// The ticks a piece of an edge is divided into: its samples lie at whole
+/// numbers of them, so that any two samplings of a piece have a common
+/// refinement, their union.
+pub(super) const TICKS: u32 = 1 << 20;
+
+/// An edge's samples in its own direction.
+pub(super) struct SampledEdge {
+    pub(super) points: Vec<Vec3>,
+    /// The points' parameters on the face's surface.
+    pub(super) params: Vec<Point2>,
+    /// The bounds of the spans between them; `None` where the curve's family has none.
+    pub(super) spans: Option<Vec<SpanBound>>,
+    /// Per piece between breaks, the [`TICKS`] of its samples, both ends included.
+    pub(super) ticks: Vec<Vec<u32>>,
+}
+
 /// Sample a new edge in its own direction, cut at its derivative breaks
-/// (#342): uniform spans inside each piece between breaks, a power of two
-/// of them, each piece doubled until every one of its spans' 3D midpoints is
-/// within the budget of its chord and its parameters turn less than a
-/// quarter period, then while the spans' certified terms miss the budget.
-/// A break is a sample, so a straight piece (a polyline segment) is one
-/// span with a chord bound of zero. The pieces' span counts together stay
-/// within the segment cap. Returns the points, their parameters, the span
-/// bounds and the span count of each piece.
+/// (#342): one span inside each piece between breaks, halved until every
+/// span's 3D midpoint is within the budget of its chord and its parameters
+/// turn less than a quarter period, then while its certified term misses
+/// the trims' share of the budget. A break is a sample, so a straight piece (a polyline
+/// segment) is one span with a chord bound of zero. The spans together stay
+/// within the segment cap.
 ///
-/// TODO(#497): the slowest stretch of a piece sets the spacing of all of it;
-/// grade the samples by the surface's local speed (ADR 0110).
-#[allow(clippy::type_complexity)]
+/// Graded, only the spans that miss a test are halved, so a slow stretch of
+/// the surface does not set the spacing of the whole edge (#497). Where half
+/// of a piece's spans or more miss one, all of them are: an edge that bends
+/// alike all along keeps uniform samples, on which its face is a grid.
 pub(super) fn sample_edge(
     trace: &EdgeTrace<'_>,
     inverter: &SurfaceInverter<'_>,
     bound: &FaceBound<'_>,
     ctx: &FaceContext<'_>,
     breaks: &[Scalar],
-) -> GeomResult<(Vec<Vec3>, Vec<Point2>, Option<Vec<SpanBound>>, Vec<usize>)> {
+    spacing: Spacing,
+) -> GeomResult<SampledEdge> {
     let budget = ctx.chord_error;
     if !(budget.is_finite() && budget > 0.0) {
         return Err(GeomError::InvalidInput(
             "curved-edge chord tolerance must be positive and finite".to_owned(),
         ));
     }
+    // The face's triangles share the budget with its trims, but for a flat
+    // face's, which need none of it (#462).
+    let flat = matches!(bound.surface, Support::Surface(Surface::Plane(_)));
+    let share = if flat { budget } else { TRIM_SHARE * budget };
+    let exhausted = || GeomError::BudgetExceeded {
+        resource: "curved edge samples",
+    };
     if breaks.len() >= MAX_CURVED_EDGE_SEGMENTS {
-        return Err(GeomError::BudgetExceeded {
-            resource: "curved edge samples",
-        });
+        return Err(exhausted());
     }
     let ends: Vec<Scalar> = core::iter::once(0.0)
         .chain(breaks.iter().copied())
@@ -1525,147 +1563,140 @@ pub(super) fn sample_edge(
     // Each piece's points and their raw parameters, both ends included.
     let mut pieces: Vec<Piece> = (0..ends.len() - 1)
         .map(|k| Piece {
+            ticks: vec![0, TICKS],
             points: vec![corners[k], corners[k + 1]],
             raw: vec![corner_params[k], corner_params[k + 1]],
         })
         .collect();
     // Per piece, the coarsest sampling meeting the midpoint and quarter-turn
-    // tests, kept as a stride into the finer samples should the certified
-    // terms never fit.
-    let mut basic: Vec<Option<usize>> = vec![None; pieces.len()];
-    loop {
-        let counts: Vec<usize> = pieces.iter().map(Piece::spans).collect();
-        let fractions = piece_fractions(breaks, &counts);
+    // tests, should the certified terms never fit.
+    let mut basic: Vec<Option<Piece>> = vec![None; pieces.len()];
+    let finished = |pieces: Vec<Piece>| {
+        let ticks: Vec<Vec<u32>> = pieces.iter().map(|piece| piece.ticks.clone()).collect();
+        let fractions = piece_fractions(breaks, &ticks);
         let (points, mut params) = joined(&pieces);
         pole_ends(&mut params, at_pole);
         unwrap(inverter, &mut params);
         let spans = spans_of(trace, &fractions, &points);
-        // The new midpoints, at the odd fractions of the doubled sampling, so
-        // the samples and the bounds name the same fractions.
-        let doubled: Vec<usize> = counts.iter().map(|n| 2 * n).collect();
-        let fine = piece_fractions(breaks, &doubled);
-        let mut mids = Vec::with_capacity(points.len() - 1);
-        let mut unfinished: Vec<usize> = Vec::new();
+        SampledEdge {
+            points,
+            params,
+            spans,
+            ticks,
+        }
+    };
+    loop {
+        let ticks: Vec<&[u32]> = pieces.iter().map(|piece| &piece.ticks[..]).collect();
+        let fractions = piece_fractions(breaks, &ticks);
+        let (points, mut params) = joined(&pieces);
+        pole_ends(&mut params, at_pole);
+        unwrap(inverter, &mut params);
+        let spans = spans_of(trace, &fractions, &points);
+        // The certified term of span `i`, `None` where there is none to steer by: the report
+        // names it. One too long to show the surface invertible along it, or regular into a
+        // pole, is split like one that misses the budget.
+        let term = |i: usize| -> Option<Scalar> {
+            let span = spans.as_ref()?.get(i)?;
+            if let Some((at, pole_v, pole)) = pole_side(i, &params, &points, at_pole) {
+                let offset = (bound.surface.evaluate(at.x, pole_v).ok()? - pole).length();
+                let term = bound.pole_span(at, pole_v, span, offset);
+                return Some(term.unwrap_or(Scalar::INFINITY));
+            }
+            let (a, b) = (params[i], params[i + 1]);
+            let near = span.chord + bound.chord_image(a, b)?;
+            let across = bound.lens(a, b, span.arc, near).map(|lens| near + lens);
+            let along = || bound.meridian_lens((a, b), (points[i], points[i + 1]), span.arc, near);
+            Some(across.or_else(along).unwrap_or(Scalar::INFINITY))
+        };
+        let spans_in_all = points.len() - 1;
+        // Per piece, the spans to halve, with their middles.
+        let mut halved: Vec<Vec<Option<Vec3>>> = Vec::with_capacity(pieces.len());
+        let mut starved = vec![false; pieces.len()];
         let mut midpoint_failed = vec![false; pieces.len()];
-        // The pieces whose current sampling meets the midpoint and
-        // quarter-turn tests.
         let mut passed = vec![false; pieces.len()];
         let mut offset = 0;
-        for (k, &n) in counts.iter().enumerate() {
-            let mut measured: Scalar = 0.0;
-            for i in offset..offset + n {
-                let mid = trace.at(fine[2 * i + 1])?;
-                measured = measured.max((mid - 0.5 * (points[i] + points[i + 1])).length());
+        for (k, piece) in pieces.iter().enumerate() {
+            let n = piece.spans();
+            let here = offset..offset + n;
+            // One span between two poles has no neighbour to take `u` from.
+            let lone = spans_in_all == 1 && at_pole == [true, true];
+            let mut mids = Vec::with_capacity(n);
+            let mut wide = vec![false; n];
+            for (i, at) in here.clone().enumerate() {
+                let mid = trace.at(0.5 * (fractions[at] + fractions[at + 1]))?;
+                let bent = (mid - 0.5 * (points[at] + points[at + 1])).length() > budget;
+                midpoint_failed[k] |= bent;
+                wide[i] = bent || lone || !turns_within_quarter(inverter, &params[at..=at + 1]);
                 mids.push(mid);
             }
-            midpoint_failed[k] = measured > budget;
-            let quarter = turns_within_quarter(inverter, &params[offset..=offset + n]);
-            // One span between two poles has no neighbour to take `u` from.
-            let lone = n == 1 && counts.len() == 1 && at_pole == [true, true];
-            let mut fits = false;
-            if !midpoint_failed[k] && quarter && !lone {
-                passed[k] = true;
-                basic[k].get_or_insert(n);
-                let certified = spans.as_ref().and_then(|spans| {
-                    (offset..offset + n)
-                        .map(|i| {
-                            if let Some((at, pole_v, pole)) =
-                                pole_side(i, &params, &points, at_pole)
-                            {
-                                let offset =
-                                    (bound.surface.evaluate(at.x, pole_v).ok()? - pole).length();
-                                // Not shown regular yet: split as the lens is.
-                                return Some(
-                                    bound
-                                        .pole_span(at, pole_v, &spans[i], offset)
-                                        .unwrap_or(Scalar::INFINITY),
-                                );
-                            }
-                            let (a, b) = (params[i], params[i + 1]);
-                            let near = spans[i].chord + bound.chord_image(a, b)?;
-                            // A span too long to show the surface invertible
-                            // along it is split like one that misses the
-                            // budget.
-                            Some(
-                                bound
-                                    .lens(a, b, spans[i].arc, near)
-                                    .map(|lens| near + lens)
-                                    .or_else(|| {
-                                        bound.meridian_lens(
-                                            (a, b),
-                                            (points[i], points[i + 1]),
-                                            spans[i].arc,
-                                            near,
-                                        )
-                                    })
-                                    .unwrap_or(Scalar::INFINITY),
-                            )
-                        })
-                        .try_fold(0.0, |worst: Scalar, term| term.map(|t| worst.max(t)))
-                });
-                // No certified term to steer by: the report names it.
-                fits = certified.is_none_or(|worst| worst <= budget);
+            passed[k] = !wide.contains(&true);
+            if passed[k] {
+                basic[k].get_or_insert_with(|| piece.clone());
+                let terms: Option<Vec<Scalar>> = here.clone().map(term).collect();
+                for (wide, term) in wide.iter_mut().zip(terms.into_iter().flatten()) {
+                    // Not a number misses it too.
+                    *wide = !matches!(term.partial_cmp(&share), Some(o) if o.is_le());
+                }
             }
-            if !fits {
-                unfinished.push(k);
+            // A span into a pole is halved until its middle would lie within
+            // the tolerance of the pole, where it names no `u` (#463): it is
+            // then as short as it can be.
+            let into_pole = [k == 0 && at_pole[0], k + 1 == pieces.len() && at_pole[1]];
+            let mut crowded = false;
+            for (into, i) in into_pole.into_iter().zip([0, n - 1]) {
+                if into && wide[i] && !matches!(inverter.pole(mids[i]), Ok(None)) {
+                    crowded = true;
+                    if spacing == Spacing::Graded && passed[k] {
+                        wide[i] = false;
+                    }
+                }
             }
+            let failing = wide.iter().filter(|&&w| w).count();
+            let all = spacing == Spacing::Uniform || 2 * failing >= n;
+            if failing > 0 && all {
+                // Not the spans into a pole that are as short as they can be.
+                let kept = |i: usize| {
+                    spacing == Spacing::Graded
+                        && ((into_pole[0] && i == 0) || (into_pole[1] && i == n - 1))
+                };
+                for (i, wide) in wide.iter_mut().enumerate() {
+                    *wide |= !kept(i);
+                }
+            }
+            starved[k] = failing > 0 && crowded && !(spacing == Spacing::Graded && passed[k]);
+            let split = |(i, mid): (usize, Vec3)| wide[i].then_some(mid);
+            halved.push(mids.into_iter().enumerate().map(split).collect());
             offset += n;
         }
-        if unfinished.is_empty() {
-            return Ok((points, params, spans, counts));
+        let added: usize = halved.iter().flatten().flatten().count();
+        if added == 0 {
+            return Ok(finished(pieces));
         }
-        let added: usize = unfinished.iter().map(|&k| counts[k]).sum();
-        let mut start = 0;
-        let mut starts = Vec::with_capacity(counts.len());
-        for &n in &counts {
-            starts.push(start);
-            start += n;
-        }
-        // A span into a pole is halved until its middle would lie within
-        // the tolerance of the pole, where it names no `u` (#463): the edge
-        // is then as fine as it can be sampled.
-        let last_piece = counts.len() - 1;
-        let mut crowded = false;
-        for &k in &unfinished {
-            let ends = [
-                (k == 0 && at_pole[0]).then(|| mids[starts[k]]),
-                (k == last_piece && at_pole[1]).then(|| mids[starts[k] + counts[k] - 1]),
-            ];
-            for mid in ends.into_iter().flatten() {
-                crowded |= !matches!(inverter.pole(mid), Ok(None));
-            }
-        }
-        if crowded || points.len() - 1 + added > MAX_CURVED_EDGE_SEGMENTS {
+        let finest = halved.iter().zip(&pieces).any(|(mids, piece)| {
+            let mut spans = piece.ticks.windows(2).zip(mids);
+            spans.any(|(span, mid)| mid.is_some() && span[1] - span[0] < 2)
+        });
+        if starved.contains(&true) || finest || spans_in_all + added > MAX_CURVED_EDGE_SEGMENTS {
             // Out of segments: each unfinished piece falls back to its
             // coarsest passing sampling, or the edge is refused. Crowded
             // against a pole, a piece whose sampling passes keeps it: it is
             // as fine as the pole lets it be, and its terms the smallest.
-            for &k in &unfinished {
-                if crowded && passed[k] {
+            let crowded = starved.contains(&true);
+            for (k, piece) in pieces.iter_mut().enumerate() {
+                if halved[k].iter().all(Option::is_none) || (crowded && passed[k]) {
                     continue;
                 }
-                let Some(coarse) = basic[k] else {
-                    if midpoint_failed[k] {
-                        return Err(GeomError::BudgetExceeded {
-                            resource: "curved edge samples",
-                        });
-                    }
-                    return Err(singular_between_samples());
+                *piece = match basic[k].take() {
+                    Some(coarse) => coarse,
+                    None if midpoint_failed[k] => return Err(exhausted()),
+                    None => return Err(singular_between_samples()),
                 };
-                pieces[k].coarsen(counts[k] / coarse);
             }
-            let counts: Vec<usize> = pieces.iter().map(Piece::spans).collect();
-            let fractions = piece_fractions(breaks, &counts);
-            let (points, mut params) = joined(&pieces);
-            pole_ends(&mut params, at_pole);
-            unwrap(inverter, &mut params);
-            let spans = spans_of(trace, &fractions, &points);
-            return Ok((points, params, spans, counts));
+            return Ok(finished(pieces));
         }
-        // Halve every span of the unfinished pieces, inverting only the new
-        // midpoints.
-        for &k in &unfinished {
-            pieces[k].halve(&mids[starts[k]..starts[k] + counts[k]], inverter)?;
+        // Only the new midpoints are inverted.
+        for (piece, mids) in pieces.iter_mut().zip(&halved) {
+            piece.halve(mids, inverter)?;
         }
     }
 }
@@ -1703,8 +1734,10 @@ fn pole_side(
 }
 
 /// The samples of one piece of an edge between breaks.
+#[derive(Clone)]
 struct Piece {
-    /// Both ends included.
+    /// Where along the piece the samples lie, both ends included ([`TICKS`]).
+    ticks: Vec<u32>,
     points: Vec<Vec3>,
     /// The points' parameters on the face's surface, before unwrapping.
     raw: Vec<Point2>,
@@ -1715,32 +1748,24 @@ impl Piece {
         self.points.len() - 1
     }
 
-    /// Keep every `stride`-th sample.
-    fn coarsen(&mut self, stride: usize) {
-        let keep = |i: &usize| i.is_multiple_of(stride);
-        let kept = |len: usize| (0..len).filter(keep).collect::<Vec<_>>();
-        self.points = kept(self.points.len())
-            .iter()
-            .map(|&i| self.points[i])
-            .collect();
-        self.raw = kept(self.raw.len()).iter().map(|&i| self.raw[i]).collect();
-    }
-
-    /// Insert the `mids` of its spans.
-    fn halve(&mut self, mids: &[Vec3], inverter: &SurfaceInverter<'_>) -> GeomResult<()> {
-        let n = self.spans();
-        let mut points = Vec::with_capacity(2 * n + 1);
-        let mut raw = Vec::with_capacity(2 * n + 1);
+    /// Insert the middles given of its spans.
+    fn halve(&mut self, mids: &[Option<Vec3>], inverter: &SurfaceInverter<'_>) -> GeomResult<()> {
+        let mut halved = Self {
+            ticks: vec![self.ticks[0]],
+            points: vec![self.points[0]],
+            raw: vec![self.raw[0]],
+        };
         for (i, &mid) in mids.iter().enumerate() {
-            points.push(self.points[i]);
-            raw.push(self.raw[i]);
-            points.push(mid);
-            raw.push(inverter.invert(mid)?);
+            if let Some(mid) = mid {
+                halved.ticks.push(self.ticks[i].midpoint(self.ticks[i + 1]));
+                halved.points.push(mid);
+                halved.raw.push(inverter.invert(mid)?);
+            }
+            halved.ticks.push(self.ticks[i + 1]);
+            halved.points.push(self.points[i + 1]);
+            halved.raw.push(self.raw[i + 1]);
         }
-        points.push(self.points[n]);
-        raw.push(self.raw[n]);
-        self.points = points;
-        self.raw = raw;
+        *self = halved;
         Ok(())
     }
 }
@@ -1757,17 +1782,20 @@ fn joined(pieces: &[Piece]) -> (Vec<Vec3>, Vec<Point2>) {
 }
 
 /// The fractions of an edge's samples when it is cut at `breaks` into pieces
-/// of `counts` uniform spans: every break exactly, and the ends 0 and 1.
-pub(super) fn piece_fractions(breaks: &[Scalar], counts: &[usize]) -> Vec<Scalar> {
-    debug_assert_eq!(counts.len(), breaks.len() + 1);
+/// sampled at `ticks` of each: every break exactly, and the ends 0 and 1.
+pub(super) fn piece_fractions<T: AsRef<[u32]>>(breaks: &[Scalar], ticks: &[T]) -> Vec<Scalar> {
+    debug_assert_eq!(ticks.len(), breaks.len() + 1);
     let end = |k: usize| match k {
         0 => 0.0,
         _ => breaks.get(k - 1).copied().unwrap_or(1.0),
     };
-    let mut fractions = Vec::with_capacity(counts.iter().sum::<usize>() + 1);
-    for (k, &n) in counts.iter().enumerate() {
+    let mut fractions = Vec::new();
+    for (k, ticks) in ticks.iter().enumerate() {
         let (from, to) = (end(k), end(k + 1));
-        fractions.extend((0..n).map(|i| from + (to - from) * (i as Scalar / n as Scalar)));
+        let inside = ticks.as_ref().iter().take_while(|&&tick| tick < TICKS);
+        fractions.extend(
+            inside.map(|&tick| from + (to - from) * (Scalar::from(tick) / Scalar::from(TICKS))),
+        );
     }
     fractions.push(1.0);
     fractions
@@ -1864,7 +1892,8 @@ mod tests {
     #[test]
     fn piece_fractions_land_on_the_breaks() {
         let breaks = [0.1, 0.35];
-        let fractions = piece_fractions(&breaks, &[1, 4, 2]);
+        let every = |n: u32| (0..=n).map(|i| i * (TICKS / n)).collect::<Vec<_>>();
+        let fractions = piece_fractions(&breaks, &[every(1), every(4), every(2)]);
         assert_eq!(fractions.len(), 8);
         assert_eq!(fractions[0], 0.0);
         assert_eq!(fractions[1], 0.1);
@@ -1872,7 +1901,13 @@ mod tests {
         assert_eq!(fractions[7], 1.0);
         assert!(fractions.windows(2).all(|w| w[0] < w[1]));
         // No breaks is the plain uniform sampling.
-        assert_eq!(piece_fractions(&[], &[4]), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(
+            piece_fractions(&[], &[every(4)]),
+            vec![0.0, 0.25, 0.5, 0.75, 1.0]
+        );
+        // A graded piece's samples where they are.
+        let graded = [vec![0, TICKS / 8, TICKS / 4, TICKS], every(1), every(1)];
+        assert_eq!(piece_fractions(&breaks, &graded)[1], 0.0125);
     }
 
     /// A profile of two pieces that meet at `u = 0.4` turned by `turn`, the second

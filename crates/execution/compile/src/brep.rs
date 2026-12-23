@@ -3375,10 +3375,10 @@ const CERTIFIED_DEPTH: u8 = 24;
 /// discarded (see [`refine_curved_face`]).
 const MAX_CERTIFIED_REFINEMENT_DEPTH: u8 = 40;
 /// Vertices a face may reach before certified splits stop. Beyond it the
-/// bound is reported as it stands rather than paid for: a spline's
-/// derivative-net bounds can ask for many times the triangles the
-/// measurement checks need.
-const CERTIFIED_FACE_VERTICES: usize = 1 << 15;
+/// bound is reported as it stands rather than paid for: bounds can ask for many
+/// times the triangles the measurement checks need. A ruling that pivots about a
+/// rim a few hundredths as long as the one across takes 50,000 (#497).
+const CERTIFIED_FACE_VERTICES: usize = 1 << 16;
 
 /// Why a trim's chord has no certified bound, by its pcurve's family (#436).
 /// The families with a closed form have one wherever they evaluate; a missing
