@@ -27,8 +27,8 @@ TESTS = [UNIT, WALL]
 
 MUTANTS = [
     ("loops close within rounding only", B,
-     "let closing = (1e-9 * scale.max(1.0)).max(reading / g);",
-     "let closing = 1e-9 * scale.max(1.0);"),
+     "step.length() <= rounded || spanned <= reading * (1.0 + 1e-6)",
+     "step.length() <= rounded || spanned < 0.0"),
     ("the caller's tolerance taken for the reading", B,
      "    report.linear().min(options.tolerance().linear())",
      "    options.tolerance().linear()"),
@@ -36,11 +36,11 @@ MUTANTS = [
      "    report.linear().min(options.tolerance().linear())",
      "    report.linear()"),
     ("a gap admitted far beyond the reading", B,
-     "let closing = (1e-9 * scale.max(1.0)).max(reading / g);",
-     "let closing = (1e-9 * scale.max(1.0)).max(1e4 * reading / g);"),
+     "step.length() <= rounded || spanned <= reading * (1.0 + 1e-6)",
+     "step.length() <= rounded || spanned <= 1e4 * reading"),
     ("the slack holds the gap admitted, not the gap measured", B,
      "        let mut domain = Self::from_rings(&rings, delta, gap, scale, affine);",
-     "        let mut domain = Self::from_rings(&rings, delta, closing, scale, affine);",
+     "        let mut domain = Self::from_rings(&rings, delta, rounded.max(reading / g), scale, affine);",
      [UNIT, WALL, PLANAR]),
 ]
 

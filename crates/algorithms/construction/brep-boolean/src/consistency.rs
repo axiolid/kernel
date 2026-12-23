@@ -181,7 +181,7 @@ pub(crate) fn check(brep: &ExactBRep, tolerance: Tolerance) -> Result<(), Boolea
     if !exceeds(residue, allowed) {
         return Ok(());
     }
-    let read = report::admits_residues()
+    let read = report::reads_what_is_refused()
         && report::near(ToleranceDecisionKind::IncidentPoint, residue, tolerance);
     if read && !exceeds(residue, caller.linear()) {
         Ok(())

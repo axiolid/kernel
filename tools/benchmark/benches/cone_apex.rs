@@ -5,8 +5,7 @@
 //! within about `d`, and each is met with every other plane near it.
 //!
 //! Each case is validated before it is timed: the volume left is the cone's less a quarter
-//! of its tip, but for two slabs `d` thick over the tip's half profile. A nanometre past
-//! the axis the boolean is refused, as before #521, and the time is that of the refusal.
+//! of its tip, but for two slabs `d` thick over the tip's half profile.
 
 use axiolid_brep::ExactBRep;
 use axiolid_brep_boolean::boolean;
@@ -60,17 +59,14 @@ fn past_the_axis(c: &mut Criterion) {
     let cone = cone();
     for d in [1e-3, 1e-5, 1e-6, 1e-9] {
         let block = block(d);
-        match boolean(&cone, &block, BooleanOperator::Difference, TOLERANCE) {
-            Ok(solid) => {
-                let volume = exact_properties(&solid, TOLERANCE)
-                    .expect("a measurable solid")
-                    .signed_volume;
-                let quarter = PI * 0.75 * 0.75 / 12.0;
-                let off = volume - (1.5 * PI - quarter) - 0.75 * d;
-                assert!(off.abs() <= 0.02 * d + 1e-10, "{d}: {off:e}");
-            }
-            Err(error) => assert!(d < 1e-8, "{d}: {error}"),
-        }
+        let solid = boolean(&cone, &block, BooleanOperator::Difference, TOLERANCE)
+            .unwrap_or_else(|error| panic!("{d}: {error}"));
+        let volume = exact_properties(&solid, TOLERANCE)
+            .expect("a measurable solid")
+            .signed_volume;
+        let quarter = PI * 0.75 * 0.75 / 12.0;
+        let off = volume - (1.5 * PI - quarter) - 0.75 * d;
+        assert!(off.abs() <= 0.02 * d + 1e-10, "{d}: {off:e}");
         group.bench_with_input(BenchmarkId::from_parameter(d), &d, |b, _| {
             b.iter(|| {
                 black_box(boolean(

@@ -67,8 +67,8 @@ MUTANTS = [
      "                                    <= crate::report::rounding()",
      "                                    <= tolerance.linear()"),
     ("a split's vertices welded by parameters alone", S,
-     ".position(|(same, gap)| same && gap <= reach)",
-     ".position(|(same, _)| same)"),
+     "(*q - p).length() <= slack && (*b - at).length() <= reach",
+     "(*q - p).length() <= slack"),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1800, reject_uncompiled=True)

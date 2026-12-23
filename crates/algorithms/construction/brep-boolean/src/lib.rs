@@ -214,16 +214,21 @@
 //! [`Tolerance::ZERO`] the floor alone). A result over that bound is refused
 //! ([`BooleanError::VertexOffCurve`]) rather than returned with a report that
 //! misdescribes it; the check runs inside the cut, so the retries above
-//! apply to its refusal. Where all of them end in it, the boolean is cut
-//! once more at the caller's tolerance, and a vertex off its curve by more
-//! than the floor but within `eps` is recorded as a point read as lying on
-//! it ([`ToleranceDecisionKind::IncidentPoint`], #528): a section that turns
-//! within microns of a cone's apex is known no better than its equation's
-//! coefficients, a metre away, are rounded.
-//! Far from the origin the floor can exceed the
+//! apply to its refusal. Far from the origin the floor can exceed the
 //! caller's tolerance (a tolerance within a few ulps of the coordinates is
 //! refused this way); the check caps what reaches a vertex, it does not
 //! tighten the floor.
+//!
+//! **The last cut (#528, #529).** Where every cut above is refused, the
+//! boolean is cut once more at the caller's tolerance, reading two things the others refuse. A vertex off its
+//! curve by more than the floor but within `eps` lies on it
+//! ([`ToleranceDecisionKind::IncidentPoint`]): a section that turns within
+//! microns of a cone's apex is known no better than its equation's
+//! coefficients, a metre away, are rounded. And a section's end that meets no
+//! other piece of its face, which no section has, is the nearest vertex within
+//! `eps` ([`ToleranceDecisionKind::MergedPoints`]): a side turned `1e-7` off a
+//! tube's axis is read as cutting it in a circle, a fraction of a micrometre
+//! off the ruling it meets. A boolean any other cut decides is never cut so.
 //!
 //! Bookkeeping in a face's parameters (ordering pieces leaving a vertex,
 //! naming a point's parameters on the surface it was evaluated from) uses
@@ -332,11 +337,14 @@ pub fn boolean_with_report(
         session.restart(tolerance);
     }
     let result = match solve(&session, a, b, operator, tolerance) {
-        // Every cut left a vertex off its curve by more than an exact report allows. Off it
-        // within the tolerance it is a point read as lying on the curve, and said to be (#528).
-        Err(BooleanError::VertexOffCurve) if session.retry_admitting_residues(tolerance) => {
-            attempt(&session, a, b, operator, tolerance)
-                .map_err(|_| BooleanError::VertexOffCurve)?
+        // Every cut is refused. A vertex off its curve by more than an exact report allows
+        // (#528), or a section that ends inside a face (#529), is within the tolerance on the
+        // curve, or at the vertex beside it, and the report says so.
+        Err(refused)
+            if refused != BooleanError::EmptyResult
+                && session.retry_reading_what_is_refused(tolerance) =>
+        {
+            attempt(&session, a, b, operator, tolerance).map_err(|_| refused)?
         }
         result => result?,
     };

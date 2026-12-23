@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A wall less a ring turned about an axis 2e-8 to 1e-6 rad off its normal is certified. A gap in
+  an exact face's loop is measured along each parameter at the surface's own rate there, not at
+  the larger of the two, which made a gap along a tube's height as many times longer as its
+  radius (#529).
+
+### Changed
+
+- Requires `axiolid-brep-boolean` 0.1.18, which cuts that wall, and blocks microns past a cone's
+  apex (#528).
+
 ## [0.3.60] - 2026-12-23
 
 ### Added

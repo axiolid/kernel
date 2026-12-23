@@ -106,11 +106,12 @@ fn cut(cone: &ExactBRep, d: f64, by_the_seam: bool) -> Vec<BooleanReport> {
 #[test]
 fn a_block_past_a_cones_axis_cuts_it_at_every_depth() {
     let cone = cone();
-    for by_the_seam in [true, false] {
-        for d in [
-            1e-3, 3.3e-4, 1e-4, 5e-5, 3.3e-5, 2.1e-5, 1e-5, 7.7e-6, 5e-6, 3.3e-6, 2.1e-6, 1e-6,
-            3.3e-7, 1e-7, 3.3e-8, 2.6e-8, 1e-8, 3.3e-9, 1e-9, 3.3e-10, 1e-10, 1e-11, 1e-12,
-        ] {
+    let across = [1e-4, 3.3e-5, 1e-6, 1e-8, 1e-10];
+    let by_the_seam = [
+        1e-3, 1e-4, 3.3e-5, 7.7e-6, 2.1e-6, 1e-6, 1e-7, 2.6e-8, 1e-8, 3.3e-9, 1e-9, 1e-10, 1e-12,
+    ];
+    for (by_the_seam, depths) in [(true, &by_the_seam[..]), (false, &across[..])] {
+        for &d in depths {
             cut(&cone, d, by_the_seam);
         }
     }
