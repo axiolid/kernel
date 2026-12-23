@@ -33,7 +33,7 @@
 //! neither on it nor clear of it and is refused by name; it was moved onto the
 //! axis without a word before. A section CROSSING the axis would sweep through
 //! itself and is refused. An arc ending on the axis is a sphere's meridian when
-//! its circle is centred there to rounding ([`meridian`]); any other whose
+//! its circle is centred there to rounding (`meridian`); any other whose
 //! circle reaches the axis is a spindle or horn torus, refused as the full
 //! turn refuses it.
 //!

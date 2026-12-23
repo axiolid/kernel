@@ -921,9 +921,12 @@ fn a_residue_of_rounding_is_read_and_reported() {
                 revolve_profile_exact(&section, origin, direction, angle, Tolerance::METRE);
             assert!(strict.is_err(), "{section:?} {origin:?} {direction:?}");
             let zero = Tolerance::ZERO;
-            assert!(
-                revolve_profile_within_rounding(&section, origin, direction, angle, zero).is_err()
-            );
+            // At a tolerance of zero nothing is read: what is built is the input as
+            // given (a corner a residue off the axis has a radius), or refused.
+            let given = revolve_profile_exact(&section, origin, direction, angle, zero);
+            let read = revolve_profile_within_rounding(&section, origin, direction, angle, zero);
+            assert_eq!(read.is_ok(), given.is_ok());
+            assert!(read.is_err() || read.is_ok_and(|(_, moved)| moved == 0.0));
             let (solid, moved) = within(&section, origin, direction, angle)
                 .unwrap_or_else(|error| panic!("{section:?} {origin:?} {direction:?}: {error:?}"));
             assert!(
