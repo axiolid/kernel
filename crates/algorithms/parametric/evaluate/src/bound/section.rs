@@ -27,6 +27,7 @@ use super::continuation::{split_chord, PieceBound};
 use super::graph::{angle_bounds, quadratic_bounds, PlaneBounds};
 use super::interval::Iv;
 use super::{curve_derivative_bounds3, implicit, SurfaceBoundOracle};
+use crate::curve::evaluate3;
 
 /// Suprema of the first two derivatives of a space curve over a span.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,11 +76,13 @@ pub(super) fn chord_bound(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<Scal
         return None;
     }
     split_chord(lo, hi, |a, b| {
-        space_bounds(curve, a, b).map(|d| PieceBound {
+        let d = space_bounds(curve, a, b)?;
+        Some(PieceBound {
             slope: d.first,
             bend: d.second,
             start: 0.0,
             end: 0.0,
+            ends: [evaluate3(curve, a).ok()?, evaluate3(curve, b).ok()?],
         })
     })
 }

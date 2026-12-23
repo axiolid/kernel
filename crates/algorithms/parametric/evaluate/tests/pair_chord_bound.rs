@@ -171,10 +171,9 @@ fn a_pair_section_bound_holds_the_sampled_pcurve_and_stays_close() {
                 sample <= bound,
                 "first {first} [{lo}, {hi}]: sampled {sample} above {bound}"
             );
-            let reference = sample.max((hi - lo) * (hi - lo) / 8.0);
             assert!(
-                bound <= USEFUL * reference + 1e-12,
-                "first {first} [{lo}, {hi}]: {bound} over {USEFUL}x {reference}"
+                bound <= USEFUL * sample + 1e-12,
+                "first {first} [{lo}, {hi}]: {bound} over {USEFUL}x {sample}"
             );
         }
     }

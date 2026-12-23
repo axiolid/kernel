@@ -208,7 +208,11 @@ fn a_piece_holds_the_sampled_rates_of_the_section() {
                     "k {k} first {first}: {bend} over {p:?}"
                 );
                 // The same in space, whichever surface the curve is read off.
-                let q = chord.certified(lo, hi).unwrap().in_space().unwrap();
+                let q = chord
+                    .certified(lo, hi)
+                    .unwrap()
+                    .in_space(&chord.oracles[0])
+                    .unwrap();
                 let (mut slope, mut bend): (Scalar, Scalar) = (0.0, 0.0);
                 for i in 0..=SAMPLES {
                     let t = lo + (hi - lo) * i as Scalar / SAMPLES as Scalar;

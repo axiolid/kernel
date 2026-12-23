@@ -35,9 +35,10 @@
 //! Every enclosure is outward-rounded: each interval operation widens its
 //! result by one ulp each way, and the trigonometric ranges by a few.
 
-use axiolid_core::{Point2, Scalar};
+use axiolid_core::{Point2, Scalar, Vec3};
 use axiolid_curve::{AngleGraph2, QuadraticGraph2, Trig2};
 
+use super::continuation::{split_chord, PieceBound};
 use super::interval::{cos_iv, sin_iv, Iv};
 
 /// Growth steps of `rho` before the bound is refused.
@@ -296,45 +297,31 @@ fn piece_checked<F: Field>(field: &F, lo: Scalar, hi: Scalar) -> Option<Enclosur
     piece_enclosure(field, lo, hi)
 }
 
-/// The finest split of a span into equal pieces that is tried.
-const MAX_PIECES: usize = 64;
-
-/// The chord bound over `[lo, hi]`, the tightest of the splits into `1, 2,
-/// 4, ...` equal pieces that all certify.
+/// The chord bound over `[lo, hi]`, from the pieces of its splits
+/// ([`super::continuation`]).
 ///
-/// `sup |w''|` over the span is the largest of the pieces', and each piece
-/// is certified from its own ends (a piece's box is smaller, so the
+/// Each piece is certified from its own ends (a piece's box is smaller, so the
 /// interval enclosures, which ignore the correlation of `t` and `w`, are
 /// tighter). A piece's end is the closed-form height there, which is the
 /// next piece's start; the pieces chain into one continuous solution, whose
 /// `F_w` has the branch's sign at every end, so it is the branch.
 fn certify<F: Field>(field: &F, lo: Scalar, hi: Scalar) -> Option<Scalar> {
-    if !(lo.is_finite() && hi.is_finite() && lo < hi) {
-        return None;
-    }
     if !field.is_finite() {
         return None;
     }
-    let span = Iv::point(hi).add(Iv::point(-lo)).hi;
-    let mut best: Option<Scalar> = None;
-    let mut pieces = 1;
-    while pieces <= MAX_PIECES {
-        if let Some((bend, err)) = split_bend(field, lo, hi, pieces) {
-            // The chord joins the computed ends, whose certified distance
-            // from the roots the bound carries.
-            let bound = Iv::point(span)
-                .mul(Iv::point(span))
-                .scale(0.125)
-                .mul(Iv::point(bend))
-                .add(Iv::point(err))
-                .hi;
-            if bound.is_finite() && best.is_none_or(|b| bound < b) {
-                best = Some(bound);
-            }
-        }
-        pieces *= 2;
-    }
-    best
+    split_chord(lo, hi, |a, b| {
+        let piece = piece_enclosure(field, a, b)?;
+        Some(PieceBound {
+            slope: Iv::point(piece.slope).sq().add(Iv::point(1.0)).sqrt().hi,
+            bend: Some(piece.bend),
+            start: piece.start,
+            end: piece.end,
+            ends: [
+                Vec3::new(a, field.height(a)?, 0.0),
+                Vec3::new(b, field.height(b)?, 0.0),
+            ],
+        })
+    })
 }
 
 /// The rounding of two computed heights.
@@ -367,39 +354,6 @@ fn end_error<F: Field>(field: &F, t: Scalar, w: Scalar) -> Option<Scalar> {
         d *= 2.0;
     }
     None
-}
-
-/// `sup |w''|` over `[lo, hi]` split into `pieces`, with the larger distance
-/// of the span's two computed ends from their roots, or `None` if a piece
-/// does not certify.
-fn split_bend<F: Field>(
-    field: &F,
-    lo: Scalar,
-    hi: Scalar,
-    pieces: usize,
-) -> Option<(Scalar, Scalar)> {
-    let at = |i: usize| {
-        if i == pieces {
-            hi
-        } else {
-            lo + (hi - lo) * (i as Scalar / pieces as Scalar)
-        }
-    };
-    let mut bend: Scalar = 0.0;
-    let (mut start, mut end) = (0.0, 0.0);
-    for i in 0..pieces {
-        let (a, b) = (at(i), at(i + 1));
-        if a >= b {
-            return None;
-        }
-        let piece = piece_enclosure(field, a, b)?;
-        bend = bend.max(piece.bend);
-        if i == 0 {
-            start = piece.start;
-        }
-        end = piece.end;
-    }
-    Some((bend, start.max(end)))
 }
 
 /// `sup |w''|` over one piece, from the box of the piece by the heights

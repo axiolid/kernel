@@ -46,6 +46,7 @@ E = ["-p", "axiolid-evaluate"]
 SEPT = E + ["--test", "separation"]
 LIFT = E + ["--test", "lifted_chord_bound"]
 LIFU = E + ["--lib", "bound::lifted"]
+CONU = E + ["--lib", "bound::continuation"]
 SECU = E + ["--lib", "bound::section"]
 PAIT = E + ["--test", "pair_chord_bound"]
 PAIU = E + ["--lib", "bound::pair"]
@@ -97,14 +98,27 @@ MUTANTS = [
      '        let _ = (section, first);', [PAIT]),
     # The continuation's combination of pieces.
     ('the first-order chord is span / 4', CON,
-     '    let first = Iv::point(span).mul(Iv::point(slope)).scale(0.5).hi;',
-     '    let first = Iv::point(span).mul(Iv::point(slope)).scale(0.25).hi;', [LIFU, LIFT]),
+     '    let first = h.mul(Iv::point(slope)).scale(0.5).hi;',
+     '    let first = h.mul(Iv::point(slope)).scale(0.05).hi;', [CONU]),
     ('the second-order chord is span^2 / 16', CON,
-     '            .scale(0.125)\n            .mul(Iv::point(bend))',
-     '            .scale(0.0625)\n            .mul(Iv::point(bend))', [LIFU, LIFT]),
+     'h.sq().scale(0.125).mul(Iv::point(bend)).hi',
+     'h.sq().scale(0.0625).mul(Iv::point(bend)).hi', [CONU]),
     ('the end errors are not added', CON,
-     '    Some(Iv::point(within).add(Iv::point(start.max(end))).hi)',
-     '    Some(within)', [LIFU, LIFT]),
+     '    Iv::point(within).add(Iv::point(start.max(end))).hi\n',
+     '    Iv::point(within).add(Iv::point(0.0 * start.max(end))).hi\n', [CONU]),
+    ("the pieces' ends are not measured", CON,
+     '            let bound = Iv::point(between).add(Iv::point(within)).hi.min(whole);',
+     '            let bound = Iv::point(0.0 * between).add(Iv::point(within)).hi.min(whole);', [CONU]),
+    ('the pieces are not measured', CON,
+     '            let bound = Iv::point(between).add(Iv::point(within)).hi.min(whole);',
+     '            let bound = Iv::point(between).add(Iv::point(0.0 * within)).hi.min(whole);', [CONU]),
+    ('the whole span is bounded by its first piece', CON,
+     '        slope = slope.max(p.slope);\n        bend = bend.zip(p.bend).map(|(x, y)| x.max(y));\n',
+     '        if i == 0 {\n            slope = p.slope;\n            bend = p.bend;\n        }\n', [CONU]),
+    ('the chord goes on past its ends', CON,
+     '        ((x - p).dot(along) / square).clamp(0.0, 1.0)', '        (x - p).dot(along) / square', [CONU]),
+    ('the search stops at one piece', CON,
+     '            if within <= SMALL * between {', '            if true {', [CONU]),
     ('the loosest split is taken', CON,
      '            if bound.is_finite() && best.is_none_or(|b| bound < b) {',
      '            if bound.is_finite() && best.is_none_or(|b| bound > b) {', [LIFT]),
@@ -181,8 +195,8 @@ MUTANTS = [
     ("the space piece loses its slope", PAI,
      '            slope: k.mul(Iv::point(self.speed)).hi,\n', '            slope: Iv::point(self.speed).scale(0.01).hi,\n', [SPACE]),
     ("a section's chord is bounded by its middle half", SEC,
-     '        space_bounds(curve, a, b).map(|d| PieceBound {\n            slope: d.first,\n            bend: d.second,\n',
-     '        space_bounds(curve, a, b).map(|d| PieceBound {\n            slope: 0.01 * d.first,\n            bend: d.second.map(|s| 0.01 * s),\n', [SPACE]),
+     '        let d = space_bounds(curve, a, b)?;\n        Some(PieceBound {\n            slope: d.first,\n            bend: d.second,\n',
+     '        let d = space_bounds(curve, a, b)?;\n        Some(PieceBound {\n            slope: 0.01 * d.first,\n            bend: d.second.map(|s| 0.01 * s),\n', [SPACE]),
     ("a section in space has no chord bound", B,
      '            section::chord_bound(curve, lo, hi).map(inflate)\n', '            section::chord_bound(curve, lo, hi).filter(|_| false)\n', [SPACE]),
     ("a pair section in space has no chord bound", B,

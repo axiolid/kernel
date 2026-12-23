@@ -179,6 +179,7 @@ fn piece(
                 bend,
                 start: Iv::point(start.residual).div(floor).hi,
                 end: Iv::point(finish.residual).div(floor).hi,
+                ends: [start.at, finish.at].map(|p| p.extend(0.0)),
             });
         }
         rho = (1.1 * reach).max(1.1 * rho).max(Scalar::MIN_POSITIVE);

@@ -82,7 +82,9 @@ pub(super) fn space_chord_bound(section: &PairSection3, lo: Scalar, hi: Scalar) 
         return None;
     }
     let chord = Chord::new(section, true, lo, hi)?;
-    split_chord(lo, hi, |a, b| chord.certified(a, b)?.in_space())
+    split_chord(lo, hi, |a, b| {
+        chord.certified(a, b)?.in_space(&chord.oracles[0])
+    })
 }
 
 /// A piece whose system is certified over its boxes, in scaled parameters `y`.
@@ -94,6 +96,8 @@ struct Certified {
     bend: Scalar,
     /// `|G|` at the two evaluated ends.
     residuals: [Scalar; 2],
+    /// The evaluated ends: the parameters on each surface.
+    ends: [[Point2; 2]; 2],
 }
 
 impl Certified {
@@ -106,11 +110,12 @@ impl Certified {
             bend: Some(Iv::point(self.bend).div(m).hi),
             start: Iv::point(self.residuals[0]).div(floor).hi,
             end: Iv::point(self.residuals[1]).div(floor).hi,
+            ends: self.ends.map(|at| at[side].extend(0.0)),
         }
     }
 
     /// The piece of the section in space, read off the first surface.
-    fn in_space(&self) -> Option<PieceBound> {
+    fn in_space(&self, oracle: &SurfaceBoundOracle<'_>) -> Option<PieceBound> {
         let jet = &self.jets[0];
         let growth = |sup: Scalar, scale: Scalar| Iv::point(sup).div(Iv::point(scale)).sq();
         let k = growth(jet.bounds.du, jet.scale[0])
@@ -121,7 +126,9 @@ impl Certified {
             .mul(Iv::point(self.speed).sq())
             .add(k.mul(Iv::point(self.bend)))
             .hi;
+        let [start, end] = self.ends.map(|at| oracle.jet(at[0].x, at[0].y));
         let piece = PieceBound {
+            ends: [start?.0, end?.0],
             slope: k.mul(Iv::point(self.speed)).hi,
             bend: jet.bounds.smooth.then_some(bend),
             start: error(self.residuals[0]),
@@ -280,6 +287,7 @@ impl Chord<'_> {
                     mu,
                     speed,
                     residuals: [start.residual, finish.residual],
+                    ends: [start.at, finish.at],
                 });
             }
             for k in 0..2 {

@@ -19,19 +19,37 @@
 //! two (the chord of the exact ends and that of the evaluated ends differ
 //! by at most that, everywhere).
 //!
-//! The supremum over the span is the largest over the pieces of an equal
-//! split, each certified from its own box, so a finer split is tighter
-//! where the box shrinks faster than the second derivative grows. The
-//! tightest of the splits into 1, 2, 4, ... pieces that all certify stands.
+//! # Pieces (#442)
+//!
+//! A bend bound adds what nearly cancels: for a curve that hugs its surface `c''`
+//! and the surface's own curvature along `p'` are one vector and its opposite, and
+//! `B` is many times the pcurve's bend. So the span is split into equal pieces,
+//! each certified from its own box. Over the piece from `x_i` to `x_{i+1}`, both
+//! evaluated, the curve is within the piece's own bound `b_i` of their segment, and
+//! the distance to the chord of the span is convex along it. So the curve is
+//! within
+//!
+//! `max_i d(x_i, chord) + max_i b_i`
+//!
+//! of the chord. The first is a property of points on the curve, and the second falls
+//! with the square of the number of pieces: whatever `B` overstates is divided by
+//! it. The largest of the pieces' `B` bounds the whole span too, as above, and is
+//! the better one where it is no overstatement. The pieces are doubled until the
+//! second term is a small part of the first, or to [`MAX_PIECES`], and the least
+//! bound of the splits that all certify stands.
 
-use axiolid_core::Scalar;
+use axiolid_core::{Scalar, Vec3};
 
 use super::interval::Iv;
 
 /// The finest split of a span into equal pieces that is tried.
 const MAX_PIECES: usize = 64;
 
-/// A certified piece of a pcurve, in the parameters' own units.
+/// The pieces' own bound is small enough at this part of the ends' distance: more
+/// pieces would lower the whole by no more.
+const SMALL: Scalar = 0.05;
+
+/// A certified piece of a curve, in its own units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PieceBound {
     /// `sup |p'|` over the piece.
@@ -42,6 +60,8 @@ pub(super) struct PieceBound {
     pub start: Scalar,
     /// How far the evaluated end is from the exact one.
     pub end: Scalar,
+    /// The evaluated start and end; a pcurve's in the plane `z = 0`.
+    pub ends: [Vec3; 2],
 }
 
 /// The bound on the distance of the curve over `[lo, hi]` from the chord of
@@ -55,13 +75,16 @@ pub(super) fn split_chord(
     if !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return None;
     }
-    let span = Iv::point(hi).add(Iv::point(-lo)).hi;
     let mut best: Option<Scalar> = None;
     let mut pieces = 1;
     while pieces <= MAX_PIECES {
-        if let Some(bound) = split(lo, hi, span, pieces, &mut piece) {
+        if let Some([between, within, whole]) = split(lo, hi, pieces, &mut piece) {
+            let bound = Iv::point(between).add(Iv::point(within)).hi.min(whole);
             if bound.is_finite() && best.is_none_or(|b| bound < b) {
                 best = Some(bound);
+            }
+            if within <= SMALL * between {
+                break;
             }
         }
         pieces *= 2;
@@ -69,14 +92,15 @@ pub(super) fn split_chord(
     best
 }
 
-/// The bound of one split into `pieces` equal pieces.
+/// The largest distance of the ends of `pieces` equal pieces from the chord of the
+/// span, the largest bound of a piece on its own chord, and the bound of the whole
+/// span on its chord from the pieces' largest derivatives.
 fn split(
     lo: Scalar,
     hi: Scalar,
-    span: Scalar,
     pieces: usize,
     piece: &mut impl FnMut(Scalar, Scalar) -> Option<PieceBound>,
-) -> Option<Scalar> {
+) -> Option<[Scalar; 3]> {
     let at = |i: usize| {
         if i == pieces {
             hi
@@ -84,30 +108,70 @@ fn split(
             lo + (hi - lo) * (i as Scalar / pieces as Scalar)
         }
     };
+    let mut ends = Vec::with_capacity(pieces + 1);
+    let mut within: Scalar = 0.0;
     let mut slope: Scalar = 0.0;
     let mut bend: Option<Scalar> = Some(0.0);
-    let (mut start, mut end) = (0.0, 0.0);
+    let mut errors = [0.0; 2];
     for i in 0..pieces {
         let (a, b) = (at(i), at(i + 1));
         if a >= b {
             return None;
         }
         let p = piece(a, b)?;
+        within = within.max(chord_bound(b, a, (p.slope, p.bend), [p.start, p.end]));
         slope = slope.max(p.slope);
         bend = bend.zip(p.bend).map(|(x, y)| x.max(y));
         if i == 0 {
-            start = p.start;
+            ends.push(p.ends[0]);
+            errors[0] = p.start;
         }
-        end = p.end;
+        errors[1] = p.end;
+        ends.push(p.ends[1]);
     }
-    let first = Iv::point(span).mul(Iv::point(slope)).scale(0.5).hi;
-    let second = bend.map(|bend| {
-        Iv::point(span)
-            .mul(Iv::point(span))
-            .scale(0.125)
-            .mul(Iv::point(bend))
-            .hi
-    });
-    let within = second.map_or(first, |s| s.min(first));
-    Some(Iv::point(within).add(Iv::point(start.max(end))).hi)
+    let chord = [ends[0], ends[pieces]];
+    let between = ends[1..pieces]
+        .iter()
+        .map(|&x| off_segment(x, chord))
+        .fold(0.0, Scalar::max);
+    let whole = chord_bound(hi, lo, (slope, bend), errors);
+    (between.is_finite() && within.is_finite()).then_some([between, within, whole])
 }
+
+/// The distance from a curve over `[a, b]` to the chord of its evaluated ends, from
+/// its largest derivatives and how far the ends are from the exact ones.
+fn chord_bound(
+    b: Scalar,
+    a: Scalar,
+    (slope, bend): (Scalar, Option<Scalar>),
+    [start, end]: [Scalar; 2],
+) -> Scalar {
+    let h = Iv::point(b).add(Iv::point(-a));
+    let first = h.mul(Iv::point(slope)).scale(0.5).hi;
+    let second = bend.map(|bend| h.sq().scale(0.125).mul(Iv::point(bend)).hi);
+    let within = second.map_or(first, |s| s.min(first));
+    Iv::point(within).add(Iv::point(start.max(end))).hi
+}
+
+/// An upper bound on the distance of `x` from the segment `[p, q]`: the enclosed
+/// distance from a point of it, the nearest but for rounding.
+fn off_segment(x: Vec3, [p, q]: [Vec3; 2]) -> Scalar {
+    let along = q - p;
+    let square = along.length_squared();
+    let s = if square > 0.0 {
+        ((x - p).dot(along) / square).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (0..3)
+        .map(|k| {
+            let on = Iv::point(p[k]).add(Iv::point(s).mul(Iv::point(q[k]).add(Iv::point(-p[k]))));
+            Iv::point(x[k]).add(on.neg()).sq()
+        })
+        .fold(Iv::point(0.0), Iv::add)
+        .sqrt()
+        .hi
+}
+
+#[cfg(test)]
+mod tests;

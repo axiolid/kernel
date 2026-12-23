@@ -650,3 +650,26 @@ section takes `space_bounds` over a split of the span. A pair section is `S1(a)`
 so its pcurve's certified speed and bend carry over through the first surface's
 derivatives, with the evaluated ends' residual. Their third derivative is not
 bounded, so `curve_derivative_bounds3` still leaves them out.
+
+## Amendment 2026-12-23: a pcurve's chord bound from points on it (#442)
+
+The bend of a lifted pcurve is bounded by `|c''|` and the surface's curvature along `p'`,
+added as magnitudes, though for a curve that hugs its surface they nearly cancel. The chord
+bound was 4 to 18 times the sampled deviation on spheres and cylinders, some 200 times on a
+pair section, and trims were sampled that much too finely.
+
+- **Decision.** The bound no longer applies the worst bend to the whole span. The splits into
+  up to 64 pieces were certified already, each between evaluated points of the curve: the
+  curve is within a piece's own bound of the piece's chord, whose distance from the span's
+  chord is largest at an end. So the bound is the largest distance of those points and the
+  largest bound of a piece, which falls with the square of their number. The split stops where
+  the second is a twentieth of the first.
+- **Rejected:** bounding the normal and tangential parts of `p''` apart, as the issue proposed.
+  It needs third derivatives of every space curve and of the carriers, and still states a
+  bend, whose largest value over a span is more than its chord's deviation where the pcurve
+  has an inflection.
+- **Effect.** Every curve of `tests/lifted_chord_bound.rs` and `tests/pair_chord_bound.rs` is
+  bounded within 7 % of its sampled deviation, on curved carriers as on flat ones. The quadratic
+  and angle graphs and the sections in space take the same path.
+- **A distance.** The bound is one of distance from the chord, as `chord_bound2` states, and
+  not of the difference at an equal parameter; for a graph the two differ by its slope.
