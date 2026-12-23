@@ -668,6 +668,22 @@ fn saddle_sheet() -> TriMesh {
     )
 }
 
+/// [`saddle_sheet`] closed below by an apex at `(0,0,-3)`.
+fn saddle_solid() -> TriMesh {
+    let mut mesh = saddle_sheet();
+    mesh.positions.push(Point3::new(0.0, 0.0, -3.0));
+    mesh.indices.extend([5, 2, 1, 5, 3, 2, 5, 4, 3, 5, 1, 4]);
+    mesh
+}
+
+/// What [`saddle_solid`] is cut to at `z = 0`.
+fn saddle_rings() -> [Vec<Point2>; 2] {
+    [
+        ring(&[(-0.75, 0.0), (-0.5, -0.5), (0.0, 0.0), (-0.5, 0.5)]),
+        ring(&[(0.0, 0.0), (0.5, -0.5), (0.75, 0.0), (0.5, 0.5)]),
+    ]
+}
+
 /// The unit square ring starting at the origin.
 fn unit_square() -> Vec<Point2> {
     ring(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
@@ -1412,6 +1428,32 @@ pub(crate) fn cases() -> Vec<Case> {
                 0,
             )),
         },
+        // The saddle above the plane z = 0 closed below by an apex at (0,0,-3): the
+        // edges from the apex to the two high corners (+-1,0,1) cross the plane at
+        // (+-0.75,0). The solid is above it in two parts that touch at the centre:
+        // two closed chains and two regions (#479).
+        Case {
+            name: "solid through a saddle vertex",
+            role: SectionRole::Solid,
+            boundary_edges: 0,
+            cut: Cut::RegionsOrRefused(
+                REFUSED_PINCHED_CUT_REGION,
+                saddle_rings()
+                    .map(|outer| CutRegion::new(outer, vec![]))
+                    .to_vec(),
+            ),
+            mesh: saddle_solid(),
+            frame: h(0.0),
+            expected: Expected::OutputOrRefused(
+                REFUSED_SADDLE_VERTEX,
+                output(
+                    saddle_rings().map(SectionChain::closed).to_vec(),
+                    vec![],
+                    0,
+                    0,
+                ),
+            ),
+        },
         // Sheets (open meshes). Terrain on the plane x = 0.5 (local (x, y) =
         // model (y, z)): only cell column i = 0 is cut. Its edges crossing
         // x = 0.5 are v00-v10 at (y, z) = (0, 1), the diagonal v00-v11 at
@@ -1530,10 +1572,53 @@ pub(crate) fn cases() -> Vec<Case> {
         },
         // The centre lies on z = 0 and the ring alternates +1, -1, +1, -1:
         // every one of the four triangles cuts from the centre to the middle
-        // of its ring edge, so four segments meet at the centre.
+        // of its ring edge, so four segments meet at the centre. The faces point
+        // up, so the segments run with the sheet above the plane on their left:
+        // it is above it towards +x and -x, and each chain goes round one of the two
+        // (#479). They touch at the centre and end on the ring.
         Case {
             name: "saddle vertex",
             mesh: saddle_sheet(),
+            frame: h(0.0),
+            role: SectionRole::Sheet,
+            cut: Cut::Invalid,
+            boundary_edges: 4,
+            expected: Expected::OutputOrRefused(
+                REFUSED_SADDLE_VERTEX,
+                output(
+                    vec![
+                        SectionChain::open(
+                            ring(&[(-0.5, -0.5), (0.0, 0.0), (-0.5, 0.5)]),
+                            ChainEnd::MeshBoundary,
+                            ChainEnd::MeshBoundary,
+                        ),
+                        SectionChain::open(
+                            ring(&[(0.5, -0.5), (0.0, 0.0), (0.5, 0.5)]),
+                            ChainEnd::MeshBoundary,
+                            ChainEnd::MeshBoundary,
+                        ),
+                    ],
+                    vec![],
+                    0,
+                    0,
+                ),
+            ),
+        },
+        // Four triangles round the centre whose ring's edges cross the plane at (1,0),
+        // (0.5,1.5), (1,1) and (1.5,-0.5) in turn: by angle two segments leave next to
+        // each other and two arrive. The sheet passes through itself there.
+        Case {
+            name: "sheet through itself at a vertex",
+            mesh: TriMesh::new(
+                vec![
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, -1.0, 1.0),
+                    Point3::new(1.0, 1.0, -1.0),
+                    Point3::new(0.0, 2.0, 1.0),
+                    Point3::new(2.0, 0.0, -1.0),
+                ],
+                vec![0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1],
+            ),
             frame: h(0.0),
             role: SectionRole::Sheet,
             cut: Cut::Invalid,

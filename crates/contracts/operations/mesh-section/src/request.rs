@@ -51,7 +51,10 @@
 //! smallest point (`x`, then `y`, by `total_cmp`) and has no adjacent
 //! duplicates, wrap-around included. A closed chain of a solid keeps the
 //! material on its left: counter-clockwise around a cut, clockwise around a
-//! hole. An open chain has at least two points,
+//! hole. Where the cut meets itself at a vertex the chains part there: each goes
+//! round one part of what the mesh has above the plane, none passes the vertex
+//! twice, and all that touch there keep it as a point (#479). An open chain has at
+//! least two points,
 //! no adjacent duplicates, and `points[0] < points[last]`. Chains are sorted
 //! by their point sequences, a closed chain before an open one at a tie.
 //! A region's outer ring is counter-clockwise and its holes are clockwise;
@@ -74,7 +77,9 @@ use crate::cut::{CutRegion, CutRegionLimits};
 pub const REFUSED_OVERLAPPING_IN_PLANE_FACES: &str = "overlapping in-plane faces of one side";
 /// Refusal detail: in-plane faces of opposite sides overlap each other.
 pub const REFUSED_IN_PLANE_FACES_ON_BOTH_SIDES: &str = "in-plane faces of opposite sides overlap";
-/// Refusal detail: more than two cut segments meet at one mesh vertex.
+/// Refusal detail: more than two cut segments meet at one mesh vertex, and the
+/// provider cannot tell which go on into each other: the mesh passes through itself
+/// there. A provider may also refuse every such vertex.
 pub const REFUSED_SADDLE_VERTEX: &str = "section through a saddle vertex";
 
 /// Hard bounds on the in-plane region work of one request.

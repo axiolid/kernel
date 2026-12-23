@@ -112,18 +112,8 @@ MUTANTS = [
     ),
     (
         'walk not split at a repeated vertex', K,
-        '        split_walk(&edges, &walk, &mut traced);',
+        '        split_walk(edges, &walk, &mut traced);',
         '        traced.push(walk);', TESTS,
-    ),
-    (
-        'chain parted at a pinch accepted', K,
-        '            ([into], [onward]) if after[*into] == *onward => {}',
-        '            ([_], [_]) => {}', TESTS,
-    ),
-    (
-        'two cut segments of one direction at a pinch accepted', K,
-        '            _ => return Err(refused(REFUSED_PINCHED_CUT_REGION)),',
-        '            _ => {}', TESTS,
     ),
     (
         'region run vertex always dropped', K,

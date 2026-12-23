@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- Where the cut meets itself at a vertex the chains part there, and a provider refuses with
+  `REFUSED_SADDLE_VERTEX` only what it cannot tell apart. The conformance suite takes the
+  saddle decided or refused, as a sheet and as a solid (#479).
+
 ## [0.3.9] - 2026-11-13
 
 ### Added

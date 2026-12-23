@@ -164,8 +164,8 @@ MUTANTS = [
     ),
     (
         'Both rings not passed to the cut', Q,
-        '                both_rings,\n                cut_limits,',
-        '                Vec::new(),\n                cut_limits,', TESTS,
+        'build_cut_regions(&cut_inputs, &mut exact, both_rings, cut_limits, options)?;',
+        'build_cut_regions(&cut_inputs, &mut exact, Vec::new(), cut_limits, options)?;', TESTS,
     ),
     (
         'pinched Both ring not refused', Q,

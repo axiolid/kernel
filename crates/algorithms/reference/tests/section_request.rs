@@ -246,30 +246,6 @@ fn faces_of_opposite_sides_that_only_touch_are_not_an_overlap() {
 }
 
 #[test]
-fn a_saddle_vertex_is_refused_by_name() {
-    // A bipyramid over the skew ring (1,0,1), (0,1,-1), (-1,0,1), (0,-1,-1)
-    // with apexes (0,0,0) and (0,0,-3). The plane z = 0 passes through the
-    // upper apex, whose four neighbours alternate above and below the plane:
-    // four cut segments meet there.
-    let positions = vec![
-        Point3::new(1.0, 0.0, 1.0),
-        Point3::new(0.0, 1.0, -1.0),
-        Point3::new(-1.0, 0.0, 1.0),
-        Point3::new(0.0, -1.0, -1.0),
-        Point3::new(0.0, 0.0, 0.0),
-        Point3::new(0.0, 0.0, -3.0),
-    ];
-    let mut indices = Vec::new();
-    for k in 0..4_u32 {
-        let n = (k + 1) % 4;
-        indices.extend([4, k, n]);
-        indices.extend([5, n, k]);
-    }
-    let mesh = TriMesh::new(positions, indices);
-    assert_unsupported(section(&mesh, horizontal(0.0)), REFUSED_SADDLE_VERTEX);
-}
-
-#[test]
 fn region_budgets_and_cancellation_are_enforced() {
     let mesh = cube();
     let limits = SectionLimits::new(1_000, 1_000, 1_000, 100);
@@ -1769,5 +1745,287 @@ fn an_island_touching_a_hole_at_every_corner_is_a_region_in_every_frame_and_rota
         assert_eq!(rotated.len(), 2, "mesh {k}");
         assert_eq!(rotated[0].1.len(), 1, "mesh {k}");
         assert_eq!(rotated[1], (3, vec![]), "mesh {k}");
+    }
+}
+
+// ---- the cut meeting itself at a vertex (#479) ----------------------------
+
+/// A surface of heights over the grid points `0..=n` in each direction, as
+/// `(points, triangles)`, its normals up.
+fn heights(n: u32, at: impl Fn(u32, u32) -> f64) -> (Vec<Point3>, Vec<u32>) {
+    let mut points = Vec::new();
+    let mut indices = Vec::new();
+    for j in 0..=n {
+        for i in 0..=n {
+            points.push(Point3::new(f64::from(i), f64::from(j), at(i, j)));
+        }
+    }
+    let id = |i: u32, j: u32| j * (n + 1) + i;
+    for j in 0..n {
+        for i in 0..n {
+            let [a, b, c, d] = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+            if (i + j) % 2 == 0 {
+                indices.extend([a, b, c, a, c, d]);
+            } else {
+                indices.extend([a, b, d, b, c, d]);
+            }
+        }
+    }
+    (points, indices)
+}
+
+/// [`heights`] closed by walls down to `z = -3` and a bottom there.
+fn block_under(n: u32, at: impl Fn(u32, u32) -> f64) -> TriMesh {
+    let (mut points, mut indices) = heights(n, at);
+    let under = u32::try_from(points.len()).expect("small fixture");
+    let below: Vec<Point3> = points.iter().map(|p| Point3::new(p.x, p.y, -3.0)).collect();
+    points.extend(below);
+    let top = indices.clone();
+    for t in top.chunks(3) {
+        indices.extend([t[0] + under, t[2] + under, t[1] + under]);
+    }
+    let id = |i: u32, j: u32| j * (n + 1) + i;
+    let mut rim = Vec::new();
+    rim.extend((0..n).map(|k| (id(k, 0), id(k + 1, 0))));
+    rim.extend((0..n).map(|k| (id(n, k), id(n, k + 1))));
+    rim.extend((0..n).rev().map(|k| (id(k + 1, n), id(k, n))));
+    rim.extend((0..n).rev().map(|k| (id(0, k + 1), id(0, k))));
+    for (a, b) in rim {
+        indices.extend([a, a + under, b + under, a, b + under, b]);
+    }
+    TriMesh::new(points, indices)
+}
+
+/// The area over which the surface of `mesh`'s first `count` triangles is above the
+/// plane `z = 0`, and the length of its curve in it, triangle by triangle.
+fn above(mesh: &TriMesh, count: usize) -> (f64, f64) {
+    let (mut area, mut length) = (0.0, 0.0);
+    for t in mesh.indices.chunks(3).take(count) {
+        let corners = [0, 1, 2].map(|k| mesh.positions[t[k] as usize]);
+        let mut kept: Vec<Point2> = Vec::new();
+        let mut cut: Vec<Point2> = Vec::new();
+        for k in 0..3 {
+            let (p, q) = (corners[k], corners[(k + 1) % 3]);
+            if p.z >= 0.0 {
+                kept.push(Point2::new(p.x, p.y));
+            }
+            if p.z * q.z < 0.0 {
+                let at = p + (q - p) * (p.z / (p.z - q.z));
+                kept.push(Point2::new(at.x, at.y));
+                cut.push(Point2::new(at.x, at.y));
+            } else if p.z == 0.0 {
+                cut.push(Point2::new(p.x, p.y));
+            }
+        }
+        if corners.iter().any(|p| p.z > 0.0) {
+            area += ring_area(&kept);
+        }
+        // Not where a corner alone is in the plane, nor an edge: a curve along an edge
+        // has a triangle on either side.
+        let signs = corners.map(|p| p.z.partial_cmp(&0.0).expect("finite") as i32);
+        if cut.len() == 2 && signs.contains(&1) && signs.contains(&-1) {
+            length += cut[0].distance(cut[1]);
+        }
+    }
+    (area, length)
+}
+
+fn ring_area(points: &[Point2]) -> f64 {
+    (0..points.len())
+        .map(|k| points[k].perp_dot(points[(k + 1) % points.len()]))
+        .sum::<f64>()
+        * 0.5
+}
+
+fn repeats(points: &[Point2]) -> bool {
+    (0..points.len()).any(|k| points[k + 1..].contains(&points[k]))
+}
+
+/// Blocks whose tops are random heights of -1, 0 and 1 on a grid, cut at 0: saddles,
+/// faces and edges in the plane, and corners that touch, in every arrangement. None
+/// is refused, the cut's area is the surface's above the plane, no chain passes a
+/// point twice, and each lies along one ring of the cut.
+#[test]
+fn the_cut_of_any_block_of_heights_is_decided() {
+    let mut random = noise();
+    let (mut saddles, mut touching) = (0, 0);
+    for case in 0..1500 {
+        let n = 2 + case % 4;
+        let table: Vec<f64> = (0..(n + 1) * (n + 1))
+            .map(|_| [-1.0, 0.0, 1.0, 1.0, -1.0][random() as usize % 5])
+            .collect();
+        let mesh = block_under(n, |i, j| table[(j * (n + 1) + i) as usize]);
+        let plain = registry()
+            .section_request(&mesh, &request(horizontal(0.0)), &options())
+            .unwrap_or_else(|error| panic!("{case}: {table:?} {error}"));
+        let cut = registry()
+            .section_request(&mesh, &cut_request(horizontal(0.0)), &options())
+            .unwrap_or_else(|error| panic!("{case}: {table:?} {error}"));
+        assert_eq!(plain.chains, cut.chains, "{case}");
+        let regions = cut.cut_regions.expect("cut regions");
+        let rings: Vec<&Vec<Point2>> = regions
+            .iter()
+            .flat_map(|r| core::iter::once(&r.outer).chain(&r.holes))
+            .collect();
+        let (area, _) = above(&mesh, 2 * (n * n) as usize);
+        let found: f64 = rings.iter().map(|ring| ring_area(ring)).sum();
+        assert!((area - found).abs() < 1e-12, "{case}: {area} {found}");
+        for (k, chain) in plain.chains.iter().enumerate() {
+            assert!(!repeats(&chain.points), "{case}: {:?}", chain.points);
+            let along = rings
+                .iter()
+                .filter(|ring| runs_along(&chain.points, ring, chain.is_closed()))
+                .count();
+            assert_eq!(along, 1, "{case}: chain {k} {:?}", chain.points);
+            let shared = |other: &axiolid_mesh_section_contract::SectionChain| {
+                other.points.iter().any(|p| chain.points.contains(p))
+            };
+            touching += usize::from(plain.chains[..k].iter().any(shared));
+        }
+        // An inner corner in the plane whose neighbours change side four times.
+        let level = |i: u32, j: u32| table[(j * (n + 1) + i) as usize];
+        saddles += usize::from((1..n).any(|j| {
+            (1..n).any(|i| {
+                level(i, j) == 0.0
+                    && level(i + 1, j) * level(i, j + 1) < 0.0
+                    && level(i, j + 1) * level(i - 1, j) < 0.0
+                    && level(i - 1, j) * level(i, j - 1) < 0.0
+            })
+        }));
+    }
+    assert!(saddles > 50 && touching > 500, "{saddles} {touching}");
+}
+
+/// Whether `chain` runs along `ring`, forward or back, and round all of it if closed.
+fn runs_along(chain: &[Point2], ring: &[Point2], closed: bool) -> bool {
+    if closed {
+        return chain == ring;
+    }
+    let count = ring.len();
+    let run = |points: Vec<Point2>| {
+        (0..count).any(|start| {
+            points.len() <= count
+                && points
+                    .iter()
+                    .enumerate()
+                    .all(|(k, p)| *p == ring[(start + k) % count])
+        })
+    };
+    run(chain.to_vec()) || run(chain.iter().rev().copied().collect())
+}
+
+/// The same surfaces as sheets: none is refused, the chains together are the whole
+/// curve, and none passes a point twice.
+#[test]
+fn the_curves_of_any_sheet_of_heights_are_decided() {
+    let mut random = noise();
+    let mut meeting = 0;
+    for case in 0..1500 {
+        let n = 2 + case % 4;
+        let table: Vec<f64> = (0..(n + 1) * (n + 1))
+            .map(|_| [-1.0, 0.0, 1.0, 1.0, -1.0][random() as usize % 5])
+            .collect();
+        let (points, indices) = heights(n, |i, j| table[(j * (n + 1) + i) as usize]);
+        let mesh = TriMesh::new(points, indices);
+        let answer = registry()
+            .section_request(
+                &mesh,
+                &request(horizontal(0.0)).with_role(SectionRole::Sheet),
+                &options(),
+            )
+            .unwrap_or_else(|error| panic!("{case}: {table:?} {error}"));
+        let mut length = 0.0;
+        for (k, chain) in answer.chains.iter().enumerate() {
+            assert!(!repeats(&chain.points), "{case}: {:?}", chain.points);
+            let count = chain.points.len() - usize::from(!chain.is_closed());
+            length += (0..count)
+                .map(|k| chain.points[k].distance(chain.points[(k + 1) % chain.points.len()]))
+                .sum::<f64>();
+            meeting += usize::from(
+                answer.chains[..k]
+                    .iter()
+                    .any(|other| other.points.iter().any(|p| chain.points.contains(p))),
+            );
+        }
+        let (_, whole) = above(&mesh, usize::MAX);
+        // A curve along a mesh edge between a triangle above and one below it.
+        let edges = level_edges(&mesh);
+        assert!(
+            (length - whole - edges).abs() < 1e-9,
+            "{case}: {length} {whole} {edges}"
+        );
+    }
+    assert!(meeting > 500, "{meeting}");
+}
+
+/// The length of the edges in the plane with a triangle above on one side and one
+/// below on the other.
+fn level_edges(mesh: &TriMesh) -> f64 {
+    let mut thirds = std::collections::BTreeMap::<(u32, u32), Vec<f64>>::new();
+    for t in mesh.indices.chunks(3) {
+        for k in 0..3 {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let z = |i: u32| mesh.positions[i as usize].z;
+            if z(a) == 0.0 && z(b) == 0.0 {
+                thirds.entry((a.min(b), a.max(b))).or_default().push(z(c));
+            }
+        }
+    }
+    thirds
+        .iter()
+        .filter(|(_, z)| z.len() == 2 && z[0] * z[1] < 0.0)
+        .map(|((a, b), _)| mesh.positions[*a as usize].distance(mesh.positions[*b as usize]))
+        .sum()
+}
+
+/// A sheet folded through itself at a vertex in the plane: around it two curves
+/// leave next to each other and two arrive, so which go on into each other is not
+/// told, and it is refused by name.
+#[test]
+fn a_sheet_through_itself_at_a_vertex_is_refused_by_name() {
+    // The ring's edges cross the plane at (1,0), (0.5,1.5), (1,1) and (1.5,-0.5),
+    // which is not their order around the centre.
+    let mesh = mesh_of(
+        &[
+            [0.0, 0.0, 0.0],
+            [1.0, -1.0, 1.0],
+            [1.0, 1.0, -1.0],
+            [0.0, 2.0, 1.0],
+            [2.0, 0.0, -1.0],
+        ],
+        &[0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1],
+    );
+    assert_unsupported(sheet(&mesh, horizontal(0.0)), REFUSED_SADDLE_VERTEX);
+}
+
+/// A chain that touches another keeps the point where it does, though its own two
+/// segments there are one straight line.
+#[test]
+fn a_straight_chain_keeps_the_point_another_touches() {
+    // Above the plane beyond `y = 2` and below it before, but for a peak at (2,1),
+    // whose foot reaches the line at (2,2).
+    let mesh = block_under(4, |i, j| match (i, j) {
+        (_, 2) => 0.0,
+        (2, 1) | (_, 3 | 4) => 1.0,
+        _ => -1.0,
+    });
+    let answer = cut(&mesh, horizontal(0.0)).expect("section");
+    let straight = ring(&[(0.0, 2.0), (2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (0.0, 4.0)]);
+    let peak = ring(&[(1.5, 1.0), (2.0, 0.5), (2.5, 1.0), (2.0, 2.0)]);
+    let chains: Vec<_> = answer.chains.iter().map(|c| c.points.clone()).collect();
+    assert_eq!(chains, [straight.clone(), peak.clone()]);
+    let regions = answer.cut_regions.expect("cut regions");
+    let outer: Vec<_> = regions.iter().map(|r| r.outer.clone()).collect();
+    assert_eq!(outer, [straight, peak]);
+}
+
+/// Whole numbers, the same every run.
+fn noise() -> impl FnMut() -> u64 {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state >> 16
     }
 }
