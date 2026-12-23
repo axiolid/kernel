@@ -225,3 +225,40 @@ fn polyline_closure_is_declared_not_inferred() {
         "a closed polyline does not repeat its first point"
     );
 }
+
+/// The parameters of a point on a round cone near flat are read to the point's own rounding: its
+/// height in the cone's frame alone would carry that times the slope into the radius (#470).
+#[test]
+fn a_near_flat_carrier_reads_a_point_by_its_foot() {
+    use axiolid_curve::{Carrier, RuledCarrier};
+    for slope in [1e6, -1e6, 1e4, 0.5] {
+        let z = Vec3::new(-0.56, 0.83, 0.1).normalize();
+        let x = z.any_orthonormal_vector();
+        let carrier = Carrier::Ruled(RuledCarrier {
+            frame: Frame3 {
+                origin: Point3::new(1234.5, -876.25, 31.0),
+                x,
+                y: z.cross(x),
+                z,
+            },
+            x_radius: 1.95,
+            y_radius: 1.95,
+            slope,
+        });
+        for (u, run) in [(0.3, 0.0), (2.0, 0.1), (-1.0, -0.4)] {
+            let v = run / slope;
+            let point = carrier.jet(u, v).point;
+            let (a, b) = carrier.parameters(point);
+            assert!((a - u).abs() < 1e-11, "{slope}: {a} for {u}");
+            // As a radius: the height's own error is that over the slope.
+            assert!(((b - v) * slope).abs() < 1e-11, "{slope}: {b} for {v}");
+        }
+        // On the other nappe the angle is the nappe's own.
+        let v = -5.0 / slope;
+        let (a, b) = carrier.parameters(carrier.jet(0.3, v).point);
+        assert!(
+            (a - 0.3).abs() < 1e-11 && ((b - v) * slope).abs() < 1e-11,
+            "{slope}: {a} {b}"
+        );
+    }
+}

@@ -78,6 +78,7 @@ use axiolid_topology::{
 
 use crate::extrude_exact::extrude_profile_exact;
 use crate::revolve::{along_axis, side_of_axis};
+use crate::revolve_contour::STEEPEST;
 use crate::BACKEND_ID;
 
 fn unsupported(input: &'static str) -> GeomError {
@@ -137,6 +138,11 @@ pub fn revolve_profile_exact(
 /// one, for the axis's tilt); above that, however far inside the tolerance, it
 /// is authored and stays refused, as is any residue at [`Tolerance::ZERO`].
 ///
+/// An edge off the axis within a microradian of perpendicular or parallel to it, as those of a
+/// rectangle turned about an axis tilted that little are, sweeps a cone too flat for one to
+/// carry or a cylinder but for a hair, which later steps have no digits left to tell from
+/// one. It is read as perpendicular or parallel within the tolerance (#470).
+///
 /// # Errors
 ///
 /// What [`revolve_profile_exact`] refuses the input for.
@@ -147,10 +153,18 @@ pub fn revolve_profile_within_rounding(
     angle: Scalar,
     tolerance: Tolerance,
 ) -> GeomResult<(ExactBRep, Scalar)> {
-    let given = revolve_profile_exact(profile, axis_origin, axis_direction, angle, tolerance);
-    let Err(refusal @ GeomError::UnsupportedInput { .. }) = given else {
-        return given.map(|solid| (solid, 0.0));
+    let given = axis_frame(axis_origin, axis_direction).and_then(|frame| {
+        let solid = revolve_about(profile, &frame, angle, tolerance)?;
+        Ok((solid, frame.hair.get()))
+    });
+    let read_too = match &given {
+        Ok((_, hair)) => *hair,
+        Err(refusal) => matches!(refusal, GeomError::UnsupportedInput { .. }),
     };
+    let given = given.map(|(solid, _)| (solid, 0.0));
+    if !read_too {
+        return given;
+    }
     let read = || {
         let tilt = axis_direction.z.abs() / axis_direction.length();
         if tilt > ROUNDING {
@@ -170,7 +184,32 @@ pub fn revolve_profile_within_rounding(
         // At a tolerance of zero nothing is read.
         (moved <= tolerance.linear()).then_some((solid, moved))
     };
-    read().ok_or(refusal)
+    read().map_or(given, Ok)
+}
+
+/// How an edge that is a hair from it runs to the axis.
+enum Hair {
+    /// Perpendicular.
+    Flat,
+    /// Parallel.
+    Upright,
+}
+
+/// Whether the straight edge from `here` to `there`, off the axis `x = axis_x`, is within a
+/// microradian of perpendicular or parallel to it, and neither to the `rounding` of its
+/// coordinates.
+fn hair(here: ArcVertex, there: Point2, axis_x: Scalar, rounding: Scalar) -> Option<Hair> {
+    let edge = (there - here.point).abs();
+    if here.bulge != 0.0 || here.point.x == axis_x || there.x == axis_x {
+        return None;
+    }
+    if edge.y > rounding && edge.x > STEEPEST * edge.y {
+        Some(Hair::Flat)
+    } else if edge.x > rounding && edge.y > STEEPEST * edge.x {
+        Some(Hair::Upright)
+    } else {
+        None
+    }
 }
 
 /// How far a coordinate may be off, in units of the largest coordinate it was
@@ -190,7 +229,7 @@ struct Reading {
     axis: Cell<Scalar>,
     /// By putting a vertex on the axis.
     across: Cell<Scalar>,
-    /// By levelling an edge ending there.
+    /// By levelling edges, those ending there and those too near perpendicular to it.
     along: Cell<Scalar>,
 }
 
@@ -274,6 +313,27 @@ impl Reading {
                 }
             }
         }
+        // An edge a hair from perpendicular or parallel to the axis (#470): its far end goes to
+        // its near one's height or radius, and so do those after it, so the moves add up.
+        for k in 0..count {
+            let next = (k + 1) % count;
+            let (here, there) = (ring.vertices[k], ring.vertices[next]);
+            let Some(hair) = hair(here, there.point, axis_x, gate) else {
+                continue;
+            };
+            let off = match hair {
+                Hair::Flat => {
+                    ring.vertices[next].point.y = here.point.y;
+                    there.point.y - here.point.y
+                }
+                Hair::Upright => {
+                    ring.vertices[next].point.x = here.point.x;
+                    there.point.x - here.point.x
+                }
+            };
+            self.along
+                .set(self.along.get() + off.abs() * spread(there.bulge));
+        }
     }
 }
 
@@ -338,6 +398,8 @@ struct AxisFrame {
     /// What to read within rounding, and what was (#465): `None` for the exact
     /// revolution of the input as given.
     reading: Option<Reading>,
+    /// Whether a section had an edge [`hair`] finds, which the exact revolution took as given.
+    hair: Cell<bool>,
 }
 
 /// The axis `axis_origin` + `axis_direction`, which must lie exactly in the
@@ -379,6 +441,7 @@ fn axis_frame(axis_origin: Point3, axis_direction: Vec3) -> GeomResult<AxisFrame
         unit,
         placement,
         reading: None,
+        hair: Cell::new(false),
     })
 }
 
@@ -913,6 +976,13 @@ fn revolve_via_contour(
         };
         if let Some(reading) = &frame.reading {
             reading.settle(&mut mapped, axis_origin.x, gate);
+        }
+        let ends = mapped.vertices.iter().cycle().skip(1);
+        let mut edges = mapped.vertices.iter().zip(ends);
+        if edges.any(|(here, there)| {
+            hair(*here, there.point, axis_origin.x, ROUNDING * scale).is_some()
+        }) {
+            frame.hair.set(true);
         }
         Ok(mapped)
     };

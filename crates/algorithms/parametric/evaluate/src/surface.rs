@@ -1055,6 +1055,21 @@ impl axiolid_surface::SurfaceEvaluator<Surface> for ScalarSurface {
     }
 }
 
+/// The height along a cone of radius `radius` at height zero that grows by `slope` a point on
+/// it in the cone's frame lies at.
+///
+/// It is the point's own, but on a cone steeper than it is long: a rounding of that height is
+/// one of the radius times the slope, a nanometre where the cone is a microradian from flat
+/// (#470). There it is the height of the foot on the slant, which moves by no more than the
+/// point.
+fn height_on_cone(radius: Scalar, slope: Scalar, local: Vec3) -> Scalar {
+    if slope.abs() <= 1.0 || !slope.is_finite() {
+        return local.z;
+    }
+    let ring = local.x.hypot(local.y);
+    ((ring - radius) * slope + local.z) / (slope * slope + 1.0)
+}
+
 /// Surface parameters `(u, v)` whose evaluation reproduces `point`.
 ///
 /// This is the exact inverse of [`evaluate`] for the analytic surfaces,
@@ -1103,7 +1118,8 @@ pub fn invert(
             // At the apex the radius vanishes and every u names the same
             // point, so the angle is unrecoverable rather than merely
             // imprecise.
-            (angle_about_axis(local, "cone")?, local.z)
+            let u = angle_about_axis(local, "cone")?;
+            (u, height_on_cone(c.radius, c.semi_angle.tan(), local))
         }
         Surface::Sphere(s) => {
             positive(s.radius, "sphere radius")?;

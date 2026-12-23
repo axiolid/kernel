@@ -598,3 +598,61 @@ fn a_pipe_touching_the_top_of_a_torus_tube_meets_it_in_a_tacnode() {
     assert_eq!((meeting.len(), bridges), (4, 4));
     assert!(meeting.iter().all(|p| (*p - meeting[0]).length() < 1e-12));
 }
+
+/// A plane along the axis of a cone near flat cuts it in a hyperbola, which crosses the thin
+/// cone and the cylinder about the same axis where it is as far from it (#470). It was
+/// reported to lie in them: the square of the slope, `1e10`, made its metres rounding.
+#[test]
+fn a_section_of_a_near_flat_cone_crosses_the_walls_beside_it() {
+    let axis = Vec3::new(-0.56, 0.83, 0.1);
+    let at = frame(Point3::new(12.4, -3.9, 4.7), axis);
+    for tilt in [1e-6_f64, 1e-5, 1e-3] {
+        let flat = Surface::Cone(Cone {
+            frame: at,
+            radius: 1.95,
+            semi_angle: core::f64::consts::FRAC_PI_2 - tilt,
+        });
+        let rise = 0.1 * tilt.tan();
+        let plane = Surface::Plane(axiolid_surface::Plane {
+            frame: frame(at.origin + at.x * 1.5, at.x),
+        });
+        let curves = implicit_surface_intersection(
+            &flat,
+            &plane,
+            Some((Point2::new(0.0, -rise), Point2::new(TAU, 2.0 * rise))),
+        )
+        .unwrap_or_else(|error| panic!("{tilt:e}: {error:?}"));
+        let near = |semi_angle: f64, radius: f64| {
+            Surface::Cone(Cone {
+                frame: at,
+                radius,
+                semi_angle,
+            })
+        };
+        for wall in [
+            cylinder(at.origin, axis, 2.0),
+            near(-tilt, 2.0),
+            near(tilt, 2.0),
+        ] {
+            let mut hits = Vec::new();
+            for curve in &curves {
+                let curve = Curve3::ImplicitSection(curve.clone());
+                match axiolid_nurbs::exact_curve_surface_intersection(&curve, &wall) {
+                    Ok(axiolid_nurbs::ExactCurveIntersection::Points(points)) => {
+                        hits.extend(points.into_iter().map(|hit| hit.point));
+                    }
+                    other => panic!("{tilt:e} {wall:?}: {other:?}"),
+                }
+            }
+            assert_eq!(hits.len(), 2, "{tilt:e} {wall:?}: {hits:?}");
+            for hit in hits {
+                assert!(off(&wall, hit).abs() < 1e-9, "{tilt:e}: {hit}");
+                let across = (hit - at.origin).dot(at.y).abs();
+                assert!(
+                    (across - (4.0_f64 - 2.25).sqrt()).abs() < 1e-6,
+                    "{tilt:e}: {across}"
+                );
+            }
+        }
+    }
+}

@@ -415,7 +415,6 @@ fn build(stations: &[Station], axis_origin: Point3, epsilon: Scalar) -> GeomResu
                     stations,
                     index,
                     true,
-                    epsilon,
                 )?
             }
         } else if here.bulge != 0.0 {
@@ -427,39 +426,24 @@ fn build(stations: &[Station], axis_origin: Point3, epsilon: Scalar) -> GeomResu
                 stations,
                 index,
             )?
-        } else if (here.radius - there.radius).abs() <= epsilon {
-            // Constant radius: a cylinder. A zero-height run would be a
-            // degenerate face, so it is skipped rather than emitted.
-            if (here.height - there.height).abs() <= epsilon {
-                continue;
-            }
-            straight_wall(
-                &mut builder,
-                axis_origin.x,
-                &circles,
-                &vertices,
-                &points,
-                stations,
-                index,
-                false,
-                epsilon,
-            )?
-        } else if (here.height - there.height).abs() <= epsilon {
-            // Constant height: a planar annulus.
-            annulus_wall(&mut builder, axis_origin.x, &circles, stations, index)?
         } else {
-            // Neither constant: a cone.
-            straight_wall(
-                &mut builder,
-                axis_origin.x,
-                &circles,
-                &vertices,
-                &points,
-                stations,
-                index,
-                true,
-                epsilon,
-            )?
+            match straight(here, there, epsilon) {
+                // A degenerate face, skipped rather than emitted.
+                Straight::Nothing => continue,
+                Straight::Annulus => {
+                    annulus_wall(&mut builder, axis_origin.x, &circles, stations, index)?
+                }
+                swept => straight_wall(
+                    &mut builder,
+                    axis_origin.x,
+                    &circles,
+                    &vertices,
+                    &points,
+                    stations,
+                    index,
+                    swept == Straight::Cone,
+                )?,
+            }
         };
         faces.push((face, index, next));
     }
@@ -473,31 +457,85 @@ fn build(stations: &[Station], axis_origin: Point3, epsilon: Scalar) -> GeomResu
     finish(builder, stations, faces)
 }
 
-/// The semi-angle of the cone an oblique segment sweeps, measured so that the
-/// radius grows as `r + v * tan(angle)`, which is exactly the segment's slope.
-///
-/// The angle must carry the slope: for a near-flat edge `tan` of it is off the
-/// slope by far more than the coordinates' rounding, and the cone leaves its
-/// edge (a pcurve 7e-5 off the curve for a rise of 1e-12). It may be off by the
-/// tolerance, or by eight machine epsilons of the largest coordinate, whichever
-/// is larger: the round trip through `atan` and `tan` costs a few ulps of the
-/// coordinates.
-pub(crate) fn cone_angle(here: Station, there: Station, epsilon: Scalar) -> GeomResult<Scalar> {
-    let rise = there.height - here.height;
-    let semi_angle = ((there.radius - here.radius) / rise).atan();
-    let scale = here
-        .radius
-        .abs()
-        .max(there.radius.abs())
+/// What a straight edge off the axis sweeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Straight {
+    /// Its ends are one point.
+    Nothing,
+    /// At one distance from the axis.
+    Cylinder,
+    /// At one height.
+    Annulus,
+    /// Neither, however slightly (#470).
+    Cone,
+}
+
+/// What the straight edge from `here` to `there` sweeps. Radii or heights are one within
+/// the rounding of the coordinates they were computed from, and never within the caller's
+/// tolerance: the edge's ends would then lie off the surface named, unreported (#470).
+pub(crate) fn straight(here: Station, there: Station, epsilon: Scalar) -> Straight {
+    let magnitude = here
+        .magnitude
+        .max(there.magnitude)
         .max(here.height.abs())
         .max(there.height.abs());
-    let carried = rise * semi_angle.tan() - (there.radius - here.radius);
-    if carried.is_nan() || carried.abs() > epsilon.max(8.0 * Scalar::EPSILON * scale) {
+    // At a tolerance of zero nothing is read.
+    let one = |a: Scalar, b: Scalar| (a - b).abs() <= epsilon.min(EDGE_ROUNDING * magnitude);
+    match (
+        one(here.radius, there.radius),
+        one(here.height, there.height),
+    ) {
+        (true, true) => Straight::Nothing,
+        (true, false) => Straight::Cylinder,
+        (false, true) => Straight::Annulus,
+        (false, false) => Straight::Cone,
+    }
+}
+
+/// How far apart two radii or heights may be, in units of the largest coordinate they were
+/// computed from, and be one: the gate of [`CENTRE_ROUNDING`].
+const EDGE_ROUNDING: Scalar = 64.0 * Scalar::EPSILON;
+
+/// The steepest slope, radius over height, of a cone built here. Its height parameter keeps
+/// 33 of a radius's 53 bits there, and a point's rounding along it is a million times the
+/// point's own; past it the traced sections and the inversion of a point run out (#470).
+pub(crate) const STEEPEST: Scalar = 1_048_576.0;
+
+/// The semi-angle of the cone an oblique segment sweeps, measured so that the radius grows as
+/// `r + v tan(angle)`, and the `v` of its two ends from the end `basis` it is framed at.
+///
+/// On a cone steeper than it is long, `v` is read from the radius: near a right angle `tan`
+/// loses the last digits of the slope, which at the height given would leave the end off its
+/// circle by a nanometre along the cone, and at that `v` leaves it off the cone by its rise
+/// times those digits, far below rounding.
+///
+/// # Errors
+///
+/// A slope past [`STEEPEST`], or a rise that is not a number.
+pub(crate) fn cone_wall(
+    here: Station,
+    there: Station,
+    basis: Station,
+) -> GeomResult<(Scalar, [Scalar; 2])> {
+    let (run, rise) = (there.radius - here.radius, there.height - here.height);
+    let semi_angle = (run / rise).atan();
+    let slope = semi_angle.tan();
+    let along = |station: Station| {
+        if run.abs() > rise.abs() {
+            (station.radius - basis.radius) / slope
+        } else {
+            station.height - basis.height
+        }
+    };
+    let ends = [along(here), along(there)];
+    // Not `>`: a NaN is refused.
+    let carried = run.abs() <= STEEPEST * rise.abs();
+    if !(carried && semi_angle != 0.0 && ends.iter().all(|v| v.is_finite())) {
         return Err(unsupported(
             "exact revolution of an edge so near perpendicular to the axis that a cone cannot carry its slope",
         ));
     }
-    Ok(semi_angle)
+    Ok((semi_angle, ends))
 }
 
 /// A cylinder or cone wall between two coaxial circles.
@@ -519,7 +557,6 @@ fn straight_wall(
     stations: &[Station],
     index: usize,
     cone: bool,
-    epsilon: Scalar,
 ) -> GeomResult<FaceId> {
     let count = stations.len();
     let next = (index + 1) % count;
@@ -540,28 +577,24 @@ fn straight_wall(
     // The station the surface is framed at: the apex when an end is on the
     // axis, else the start, as before.
     let basis = if there.on_axis { there } else { here };
-    let surface = if cone {
-        let semi_angle = cone_angle(here, there, epsilon)?;
-        builder.add_surface(Surface::Cone(Cone {
+    let (surface, [from, to]) = if cone {
+        let (semi_angle, ends) = cone_wall(here, there, basis)?;
+        let cone = Cone {
             frame: frame_at(axis_x, basis.height),
             radius: basis.radius,
             semi_angle,
-        }))
+        };
+        (builder.add_surface(Surface::Cone(cone)), ends)
     } else {
-        builder.add_surface(Surface::Cylinder(Cylinder {
+        let cylinder = Cylinder {
             frame: frame_at(axis_x, here.height),
             radius: here.radius,
-        }))
+        };
+        let ends = [0.0, there.height - here.height];
+        (builder.add_surface(Surface::Cylinder(cylinder)), ends)
     };
 
-    let loop_id = seam_loop_between(
-        builder,
-        circles[index],
-        circles[next],
-        seam,
-        here.height - basis.height,
-        there.height - basis.height,
-    );
+    let loop_id = seam_loop_between(builder, circles[index], circles[next], seam, from, to);
     Ok(add_face(builder, surface, loop_id, Orientation::Forward))
 }
 

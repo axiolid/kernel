@@ -24,6 +24,9 @@ caret rule for `0.x` versions.
   (#524, ADR 0101).
 - A sweep along a trim across the seam of a circle or an ellipse that a surface curve or a
   placement carries runs along that arc, not its complement (#524).
+- A solid cut by a revolution about an axis tilted by up to a hundredth has an exact result, and
+  its mesh a certified bound. The boolean refused it, for its operand's corners were off their
+  own surfaces by up to the tolerance (#470).
 
 ## [0.3.59] - 2026-12-23
 

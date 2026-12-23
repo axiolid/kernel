@@ -20,7 +20,7 @@
 use axiolid_brep::ExactBRep;
 use axiolid_brep_audit::geometric_audit;
 use axiolid_construct::revolve_contour::revolve_arc_ring;
-use axiolid_construct::revolve_exact::revolve_profile_exact;
+use axiolid_construct::revolve_exact::{revolve_profile_exact, revolve_profile_within_rounding};
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Frame2, Interval, Point2, Point3, Tolerance, Vec2, Vec3};
 use axiolid_curve::{Circle2, Curve2, Curve3, Line2};
@@ -906,8 +906,7 @@ fn a_semicircle_between_two_points_of_the_axis_is_a_ball() {
 
 #[test]
 fn a_near_flat_cone_the_representation_cannot_carry_is_refused_at_zero_tolerance() {
-    // A rise of 1e-12 over a radius of 1: `atan` then `tan` is off the slope
-    // by 2e-4 of the radius, and the cone leaves its edge by 7e-5.
+    // A rise of 1e-12 over a radius of 1, far past the steepest slope a cone carries.
     for points in [
         vec![(0.0, 0.0), (1.0, 1e-12), (0.0, 1e-12)],
         vec![(1.0, 0.0), (2.0, 1e-12), (2.0, 1.0), (1.0, 1.0)],
@@ -1112,4 +1111,109 @@ fn a_solid_inside_a_cavity_along_the_axis_is_refused_by_name() {
         ),
         "nested inside a cavity",
     );
+}
+
+/// Edges off the axis a fraction of the tolerance from perpendicular or parallel to it sweep
+/// cones, whose circles and corners lie on them (#470). They were read as planes and cylinders
+/// and left up to the tolerance off their own edges, by a revolution that calls itself exact.
+#[test]
+fn an_edge_within_tolerance_of_level_sweeps_a_cone_and_not_a_plane() {
+    let coarse = Tolerance::new(1e-3, 1e-9).unwrap();
+    let fine = Tolerance::new(1e-14, 1e-14).unwrap();
+    for tilt in [2e-6_f64, 1e-5, 1e-4, 1e-3] {
+        for angle in [TAU, 1.0, -2.0] {
+            let section = Profile::Rectangle(RectangleProfile {
+                x: 0.1,
+                y: 0.3,
+                thickness: None,
+                outer_radius: None,
+                inner_radius: None,
+            });
+            let direction = Vec3::new(tilt.sin(), tilt.cos(), 0.0);
+            let origin = Point3::new(-2.0, 0.0, 0.0);
+            let solid = revolve_profile_exact(&section, origin, direction, angle, coarse)
+                .unwrap_or_else(|error| panic!("{tilt:e} {angle}: {error:?}"));
+            assert_eq!(
+                count(&solid, |s| matches!(s, Surface::Cone(_))),
+                4,
+                "{tilt:e}"
+            );
+            let health = geometric_audit(&solid, fine);
+            assert!(
+                health.is_consistent(),
+                "{tilt:e} {angle}: {:?}",
+                health.defects()
+            );
+            // Pappus: the centroid's way round times the area.
+            close(volume(&solid), angle.abs() * 2.0 * tilt.cos() * 0.03);
+            let (read, moved) =
+                revolve_profile_within_rounding(&section, origin, direction, angle, coarse)
+                    .unwrap();
+            assert_eq!((moved, read), (0.0, solid));
+        }
+    }
+}
+
+/// An edge within a microradian of perpendicular or parallel to the axis is read as such, with
+/// the farthest it moved: a cone too flat to be carried by one, and a cylinder but for a hair.
+#[test]
+fn an_edge_a_hair_from_level_is_read_as_level_and_said_to_be() {
+    let within = |points: &[(f64, f64)], tolerance: Tolerance| {
+        revolve_profile_within_rounding(&polygon(points), Point3::ZERO, Vec3::Y, TAU, tolerance)
+    };
+    let strict = |points: &[(f64, f64)]| {
+        revolve_profile_exact(
+            &polygon(points),
+            Point3::ZERO,
+            Vec3::Y,
+            TAU,
+            Tolerance::METRE,
+        )
+    };
+    let flat = [(1.0, 0.0), (2.0, 5e-7), (2.0, 1.0), (1.0, 1.0)];
+    named(strict(&flat), "cannot carry its slope");
+    let (solid, moved) = within(&flat, Tolerance::METRE).unwrap();
+    assert!((moved - 5e-7).abs() < 1e-15, "{moved:e}");
+    assert_eq!(count(&solid, |s| matches!(s, Surface::Plane(_))), 2);
+    close(volume(&solid), 3.0 * PI);
+
+    let upright = [(1.0, 0.0), (2.0, 0.0), (2.0 + 5e-7, 1.0), (1.0, 1.0)];
+    assert_eq!(
+        count(&strict(&upright).unwrap(), |s| matches!(
+            s,
+            Surface::Cone(_)
+        )),
+        1
+    );
+    let (solid, moved) = within(&upright, Tolerance::METRE).unwrap();
+    assert!((moved - 5e-7).abs() < 1e-15, "{moved:e}");
+    assert_eq!(count(&solid, |s| matches!(s, Surface::Cylinder(_))), 2);
+
+    // Two such edges move the corner between them twice.
+    let both = [(1.0, 0.0), (2.0, 2e-7), (3.0, 5e-7), (3.0, 1.0), (1.0, 1.0)];
+    let (_, moved) = within(&both, Tolerance::METRE).unwrap();
+    assert!((moved - 7e-7).abs() < 1e-15, "{moved:e}");
+
+    // Not past the tolerance, and not at none.
+    let tight = Tolerance::new(1e-7, 1e-9).unwrap();
+    for tolerance in [tight, Tolerance::ZERO] {
+        assert!(within(&flat, tolerance).is_err());
+        let (solid, moved) = within(&upright, tolerance).unwrap();
+        assert_eq!(
+            (moved, count(&solid, |s| matches!(s, Surface::Cone(_)))),
+            (0.0, 1)
+        );
+    }
+    // A coordinate a unit in the last place off is level, and nothing is read.
+    let (_, moved) = within(
+        &[
+            (1.0, 1.0),
+            (2.0, 1.0 + f64::EPSILON),
+            (2.0, 2.0),
+            (1.0, 2.0),
+        ],
+        Tolerance::METRE,
+    )
+    .unwrap();
+    assert_eq!(moved, 0.0);
 }

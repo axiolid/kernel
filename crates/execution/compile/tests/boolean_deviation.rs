@@ -1881,3 +1881,34 @@ fn a_warped_wall_is_bounded_by_its_distance_not_by_where_the_search_stops() {
         }
     }
 }
+
+/// A ring groove about an axis tilted by up to a hundredth out of the wall's normal is cut and
+/// measured within the budget, as an upright one is (#470). Its walls are cones: near flat or
+/// near a cylinder where the tilt is a microradian, and read as a plane and a cylinder, which
+/// the report says, where it is less.
+#[test]
+fn a_ring_groove_about_a_slightly_tilted_axis_is_certified() {
+    let options = options(1e-3);
+    // Through the wall's top and bottom, and inside it.
+    for (x, z) in [(-2.0, 1.5), (-0.5, 0.5)] {
+        for tilt in [1e-9_f64, 1e-6, 1e-4, 1e-2] {
+            let (_, _, _, report, _) = compile(
+                |g| {
+                    let wall = g.extrusion(rect(6.0, 0.6), 3.0);
+                    let wall = g.place(wall, building());
+                    let ring = g.revolution(
+                        rect(0.1, 0.3),
+                        Point3::new(x, 0.0, 0.0),
+                        Vec3::new(tilt.sin(), tilt.cos(), 0.0),
+                        2.0 * PI,
+                    );
+                    let at = Transform3::from_translation(Vec3::new(2.0, 0.3, z));
+                    let ring = g.place(ring, building() * at);
+                    g.boolean(wall, ring, BooleanOperator::Difference)
+                },
+                &options,
+            );
+            assert!(report.meets_requested(), "{x} {tilt:e}: {report:?}");
+        }
+    }
+}

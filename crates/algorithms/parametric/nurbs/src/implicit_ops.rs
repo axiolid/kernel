@@ -324,15 +324,13 @@ pub fn section_curve_surface_intersection(
         section_field(&view.carrier, surface).ok_or(ExactCurveRefusal::UnsupportedSurface)?;
     let own = &view.curve;
     // Contained: the second field vanishes along the whole curve, to the
-    // rounding of its own size.
-    let scale = 1e-9 * other.magnitude().max(1.0);
-    let samples: Vec<Scalar> = (0..=32)
-        .filter_map(|i| {
-            let p = own.point(own.end() * i as Scalar / 32.0)?;
-            Some(other.value(p))
-        })
-        .collect();
-    if samples.len() == 33 && samples.iter().all(|h| h.abs() <= scale) {
+    // rounding of its own size there. The coefficients' size is no measure of it: on a cone
+    // near flat it is the square of the slope, and a curve a metre off would pass (#470).
+    let vanishes = (0..=32).all(|i| {
+        own.point(own.end() * Scalar::from(i) / 32.0)
+            .is_some_and(|p| other.value(p).abs() <= 1e-9 * other.scale_at(p).max(1.0))
+    });
+    if vanishes {
         return Ok(ExactCurveIntersection::Contained);
     }
     let (pu, pv) = view.carrier.periodic();

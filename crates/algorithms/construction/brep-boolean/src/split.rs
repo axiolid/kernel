@@ -702,6 +702,20 @@ fn lifted_piece(
     })
 }
 
+/// The slope past which a cone is read as near flat: its two nappes then meet a plane along
+/// its axis in branches closer than two ten-thousandths of the distance between their ends.
+const NEAR_FLAT: Scalar = 1e4;
+
+/// Whether a trace on a plane would have to tell the two nappes of a near-flat cone apart,
+/// micrometres from each other over the whole face (#470). The section itself, traced on the
+/// cone, is one of them.
+fn nappes_nearly_touch(surface: &Surface, other: &Surface) -> bool {
+    matches!(
+        (surface, other),
+        (Surface::Plane(_), Surface::Cone(cone)) if cone.semi_angle.tan().abs() > NEAR_FLAT
+    )
+}
+
 /// A section edge's implicit pcurve (ADR 0077): the stretch of the other
 /// surface's traced equation, in this face's parameters, from the edge's
 /// start through its middle to its end.
@@ -733,6 +747,9 @@ fn implicit_piece(
         (section.start - section.end).length(),
         tolerance,
     );
+    if nappes_nearly_touch(surface, other) {
+        return lifted_piece(surface, section, index, lo, hi, tolerance);
+    }
     let curves = match traces.of(surface, other, lo, hi) {
         Ok(curves) => curves,
         // The other surface has no equation to read here (a B-spline), or

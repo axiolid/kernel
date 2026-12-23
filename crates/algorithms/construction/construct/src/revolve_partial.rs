@@ -64,7 +64,9 @@ use axiolid_topology::{
 
 use crate::contour_lower::arc_ring_signed_area;
 use crate::revolve::side_of_axis;
-use crate::revolve_contour::{cone_angle, frame_at, meridian, split_axis_semicircles, Station};
+use crate::revolve_contour::{
+    cone_wall, frame_at, meridian, split_axis_semicircles, straight, Station, Straight,
+};
 use crate::BACKEND_ID;
 
 const TAU: Scalar = core::f64::consts::TAU;
@@ -576,7 +578,12 @@ impl Sweep {
                     to: end,
                 }
             }
-            Segment::Line { .. } if (here.radius - there.radius).abs() <= epsilon => {
+            Segment::Line { .. }
+                if matches!(
+                    straight(here, there, epsilon),
+                    Straight::Cylinder | Straight::Nothing
+                ) =>
+            {
                 let surface = builder.add_surface(Surface::Cylinder(Cylinder {
                     frame: frame_at(self.axis_x, here.height),
                     radius: here.radius,
@@ -587,14 +594,18 @@ impl Sweep {
                     to: there.height - here.height,
                 }
             }
-            Segment::Line { .. } if (here.height - there.height).abs() <= epsilon => {
-                // Its rise is rounding, not geometry: as the full turn, an edge
-                // ending on the axis is a sector exactly or not at all.
-                if (here.on_axis || there.on_axis) && here.height != there.height {
-                    return Err(unsupported(
-                        "exact revolution of an edge ending on the axis within the tolerance of perpendicular to it but not exactly",
-                    ));
-                }
+            // As the full turn: an edge ending on the axis is a sector exactly, or a
+            // cone that rises by more than the tolerance, or neither.
+            Segment::Line { .. }
+                if (here.on_axis || there.on_axis)
+                    && here.height != there.height
+                    && (here.height - there.height).abs() <= epsilon =>
+            {
+                return Err(unsupported(
+                    "exact revolution of an edge ending on the axis within the tolerance of perpendicular to it but not exactly",
+                ));
+            }
+            Segment::Line { .. } if straight(here, there, epsilon) == Straight::Annulus => {
                 let surface = builder.add_surface(Surface::Plane(Plane {
                     frame: frame_at(self.axis_x, here.height),
                 }));
@@ -605,16 +616,13 @@ impl Sweep {
                 // axis, so the apex is `v = 0` exactly rather than a radius
                 // rounded a hair below zero, which the surface refuses.
                 let basis = if there.on_axis { there } else { here };
+                let (semi_angle, [from, to]) = cone_wall(here, there, basis)?;
                 let surface = builder.add_surface(Surface::Cone(Cone {
                     frame: frame_at(self.axis_x, basis.height),
                     radius: basis.radius,
-                    semi_angle: cone_angle(here, there, epsilon)?,
+                    semi_angle,
                 }));
-                Wall::Ruled {
-                    surface,
-                    from: here.height - basis.height,
-                    to: there.height - basis.height,
-                }
+                Wall::Ruled { surface, from, to }
             }
         };
         Ok(wall)
