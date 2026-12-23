@@ -312,16 +312,22 @@ fn an_open_composite_has_no_joint_to_pass() {
 /// Parameters past the curve's ends are refused, not taken round.
 #[test]
 fn a_parameter_past_the_length_is_refused() {
-    let (graph, curve, disk, stations) =
-        graph_of(false, &[(LENGTH + 0.5, 1.0, true)], None, &[0.0]);
-    for refused in [
-        compiler().compile_polyline(&graph, curve, &options()).err(),
-        compiler().compile_mesh(&graph, disk, &options()).err(),
-        resolve(&graph, stations[0]).err(),
+    for trim in [
+        (LENGTH + 0.5, 1.0, true),
+        (1.0, LENGTH + 0.5, true),
+        (-0.5, 1.0, true),
+        (-0.5, 1.0, false),
     ] {
-        assert!(
-            matches!(refused, Some(GeomError::InvalidInput(_))),
-            "{refused:?}"
-        );
+        let (graph, curve, disk, stations) = graph_of(false, &[trim], None, &[0.0]);
+        for refused in [
+            compiler().compile_polyline(&graph, curve, &options()).err(),
+            compiler().compile_mesh(&graph, disk, &options()).err(),
+            resolve(&graph, stations[0]).err(),
+        ] {
+            assert!(
+                matches!(refused, Some(GeomError::InvalidInput(_))),
+                "{trim:?}: {refused:?}"
+            );
+        }
     }
 }

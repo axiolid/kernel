@@ -470,17 +470,18 @@ fn flatten_in<'g>(
                         None => {
                             let a = crate::directrix::parameter_only(start, *preference, "start")?;
                             let b = crate::directrix::parameter_only(end, *preference, "end")?;
-                            // A closed one is trimmed round its joint (#433).
+                            // A closed one is trimmed round its joint (#433), between
+                            // selectors on it.
                             let (x, y) = (a.min(b), a.max(b));
+                            if a != b {
+                                composite.pieces_between(x, y)?;
+                            }
                             if a != b
                                 && (b > a) != *sense_agreement
                                 && super::trim::is_closed(&composite)?
                             {
                                 let length = composite.length();
                                 let near = ARC_LENGTH_TOLERANCE * length.max(1.0);
-                                if x < -near || y > length + near {
-                                    composite.pieces_between(x, y)?;
-                                }
                                 super::round_the_joint(length, (x, y), near)
                             } else {
                                 (x, y)

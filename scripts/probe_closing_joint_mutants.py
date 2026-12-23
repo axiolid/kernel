@@ -21,7 +21,7 @@ MUTANTS = [
     ("a station keeps the part between the selectors", B,
      "                            if a != b\n", "                            if false && a != b\n"),
     ("a station past the length is read round", B,
-     "                                if x < -near || y > length + near {\n", "                                if false {\n"),
+     "                                composite.pieces_between(x, y)?;\n", ""),
     ("a sampled sweep keeps the part between the selectors", D,
      "            if (b > a) != *sense_agreement && runs_along_composite(graph, *basis, 0) {\n",
      "            if false && (b > a) != *sense_agreement && runs_along_composite(graph, *basis, 0) {\n"),
