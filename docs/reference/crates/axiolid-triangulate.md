@@ -40,8 +40,8 @@ Latest release, 0.3.8 (2026-12-23):
 
 ### Changed
 
-- Point location starts from a coarser cell while the grid is still empty, which
-  takes 1,000,000 points in random order from 26 s to 9 s. The output is the same
-  (#495).
+- Point location starts from a coarser cell while the grid is still empty, so the
+  first quarter of many points no longer walks across the triangulation. The
+  output is the same (#495).
 
 Full history: [`crates/algorithms/planar/triangulate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/triangulate/CHANGELOG.md)

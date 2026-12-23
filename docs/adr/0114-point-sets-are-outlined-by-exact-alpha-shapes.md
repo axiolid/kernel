@@ -61,10 +61,9 @@ take the points and answer in their indices.
 **Positive**
 
 - A footprint's corners are surveyed points, and its tolerance is a bound.
-- 1,000,000 points take about 9 s for the outline and 20 ms for its
-  simplification on a loaded machine. The triangulation's point location now looks
-  for its starting triangle in coarser cells too, without which it took 26 s; its
-  output is unchanged.
+- Scans of a million points are in reach: the triangulation's point location now
+  looks for its starting triangle in coarser cells too, as the first quarter of the
+  points found none near them. Its output is unchanged.
 
 **Negative / costs**
 

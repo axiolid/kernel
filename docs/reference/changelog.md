@@ -10846,9 +10846,9 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ### Changed
 
-- Point location starts from a coarser cell while the grid is still empty, which
-  takes 1,000,000 points in random order from 26 s to 9 s. The output is the same
-  (#495).
+- Point location starts from a coarser cell while the grid is still empty, so the
+  first quarter of many points no longer walks across the triangulation. The
+  output is the same (#495).
 
 ### 0.3.7 - 2026-11-03
 
