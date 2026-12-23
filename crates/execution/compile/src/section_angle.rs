@@ -2833,6 +2833,83 @@ mod tests {
             "{angle}"
         );
         assert!(curved_section_angle(whole(&upright), whole(&thick)).unwrap() < 0.01);
+        // A rod that ends before the post, and the half of the post it passes by.
+        let beyond = Part {
+            lo: Point2::new(0.0, 0.8),
+            ..whole(&thin)
+        };
+        assert_eq!(curved_section_angle(whole(&upright), beyond), None);
+        assert_eq!(curved_section_angle(beyond, whole(&upright)), None);
+        let Surface::Cylinder(post) = &upright else {
+            unreachable!()
+        };
+        let toward = Vec3::X.dot(post.frame.y).atan2(Vec3::X.dot(post.frame.x));
+        let beside = Part {
+            lo: Point2::new(toward + 0.6, -2.0),
+            hi: Point2::new(toward + 2.5, 2.0),
+            ..whole(&upright)
+        };
+        assert_eq!(curved_section_angle(whole(&thin), beside), None);
+    }
+
+    /// A thin rod into a wall so slightly round that only the rod's own normals turn:
+    /// the angle is held to the sampled one all the same, from either side.
+    #[test]
+    fn curved_faces_of_very_different_size_meet_at_their_angle() {
+        use axiolid_surface::Cylinder;
+        let wall = Surface::Cylinder(Cylinder {
+            frame: frame_of(Vec3::X * 50.0, Vec3::Z),
+            radius: 50.0,
+        });
+        let face = Part {
+            surface: &wall,
+            lo: Point2::new(0.0, -2.0),
+            hi: Point2::new(TAU, 2.0),
+        };
+        for lean in [0.2_f64, 0.7, 1.1] {
+            let rod = Surface::Cylinder(Cylinder {
+                frame: frame_of(Point3::ZERO, Vec3::new(lean.cos(), 0.0, lean.sin())),
+                radius: 0.1,
+            });
+            // The wall is a plane to a part in a thousand here, and the rod's
+            // normals lean at most by the lean itself from it.
+            let want = core::f64::consts::FRAC_PI_2 - lean;
+            for angle in [
+                curved_section_angle(whole(&rod), face),
+                curved_section_angle(face, whole(&rod)),
+            ] {
+                let angle = angle.expect("they cross");
+                assert!(angle <= want + 2e-3, "{lean}: {angle} above {want}");
+                assert!(angle >= want - 0.1, "{lean}: {angle} far below {want}");
+            }
+        }
+    }
+
+    /// Both operands take the sine of half the angle: a rod of 0.2 square through a
+    /// post of 0.5 is met at `acos(0.4)` at the least.
+    #[test]
+    fn two_curved_faces_take_half_their_angle() {
+        use axiolid_surface::Cylinder;
+        let face = |z: Vec3, radius: Scalar| Face {
+            shape: Shape::Curved {
+                surface: Surface::Cylinder(Cylinder {
+                    frame: frame_of(Point3::ZERO, z),
+                    radius,
+                }),
+                lo: Point2::new(0.0, -2.0),
+                hi: Point2::new(TAU, 2.0),
+            },
+            ball: None,
+            outward: true,
+        };
+        let (post, rod) = (face(Vec3::Z, 0.5), face(Vec3::X, 0.2));
+        let factor = curved_factor(&[post], &[rod], 1e-6);
+        let half = 0.5 * 0.4_f64.acos();
+        assert!(
+            factor <= half.sin() && factor >= (half - 0.5 * RESOLUTION).sin() - 1.0 / GRID,
+            "{factor} {}",
+            half.sin()
+        );
     }
 
     /// Surfaces that only touch, from outside, from inside and along a line, are

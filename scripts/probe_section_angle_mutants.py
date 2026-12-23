@@ -185,7 +185,7 @@ MUTANTS = [
      "    let both = curved_factor(&left, &right, reach);\n",
      "    let both = curved_factor(&left, &right, reach).max(1.0);\n", [ROUND]),
     ("the whole angle taken for half of it", S,
-     "quantized((0.5 * angle).sin())", "quantized(angle.sin())", [ROUND]),
+     "quantized((0.5 * angle).sin())", "quantized(angle.sin())", [UNIT]),
     ("a part's normals do not turn", S,
      "        let turn = turn + reading.turn;\n", "        let turn = turn + 0.0 * reading.turn;\n", [UNIT]),
     ("the other face's normals do not turn", S,
