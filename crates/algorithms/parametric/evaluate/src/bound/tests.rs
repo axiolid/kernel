@@ -779,4 +779,28 @@ fn a_spline_s_bounds_over_a_box_are_the_box_s_own() {
     }
     // Somewhere a hundredth of the domain says far less than all of it.
     assert!(tightest.iter().all(|t| *t < 0.3), "{tightest:?}");
+
+    // On a patch of one span the span's net is the whole one, and the box's says less: beside the
+    // corner its control points come together in, far less.
+    let mut patch = knotted_patch();
+    let corner = patch.control_points[0][0];
+    patch.control_points.truncate(4);
+    patch
+        .control_points
+        .iter_mut()
+        .for_each(|row| row.truncate(3));
+    let weights = patch.weights.as_mut().unwrap();
+    weights.truncate(4);
+    weights.iter_mut().for_each(|row| row.truncate(3));
+    for row in &mut patch.control_points {
+        row[0] = corner;
+    }
+    (patch.u_knots, patch.u_multiplicities) = (vec![0.0, 1.0], vec![4, 4]);
+    (patch.v_knots, patch.v_multiplicities) = (vec![0.0, 1.0], vec![3, 3]);
+    let surface = Surface::BSpline(patch);
+    let oracle = SurfaceBoundOracle::new(&surface).unwrap();
+    let whole = oracle.bounds((0.0, 1.0), (0.0, 1.0)).unwrap();
+    let beside = oracle.bounds((0.4, 0.5), (0.0, 0.01)).unwrap();
+    assert!(beside.du < 0.05 * whole.du && beside.duu < 0.05 * whole.duu);
+    assert!(beside.duv < 0.8 * whole.duv && beside.dvv < 0.8 * whole.dvv);
 }

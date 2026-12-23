@@ -68,24 +68,30 @@ struct Reading {
     /// The collapsed edge runs along `v`, at the end of `u`.
     along_v: bool,
     pcurves: bool,
+    /// The face lies on the back of the surface.
+    back: bool,
 }
 
 const READINGS: [Reading; 4] = [
     Reading {
         along_v: false,
         pcurves: true,
+        back: false,
     },
     Reading {
         along_v: false,
         pcurves: false,
+        back: false,
     },
     Reading {
         along_v: true,
         pcurves: true,
+        back: false,
     },
     Reading {
         along_v: true,
         pcurves: false,
+        back: false,
     },
 ];
 
@@ -141,7 +147,7 @@ fn triangle(
             orientation: Orientation::Forward,
             outer: true,
         }],
-        orientation: if reading.along_v {
+        orientation: if reading.along_v != reading.back {
             Orientation::Reversed
         } else {
             Orientation::Forward
@@ -389,14 +395,18 @@ fn a_sail_with_askew_meridians_is_certified_at_its_head() {
     let surface = sail();
     let samples = dense(&|u, v| value(&surface, u, v));
     let mut areas = Vec::new();
-    for reading in READINGS {
+    let backs = READINGS.map(|reading| Reading {
+        back: true,
+        ..reading
+    });
+    for reading in READINGS.into_iter().chain(backs) {
         let name = format!(
             "sail along v {} pcurves {}",
             reading.along_v, reading.pcurves
         );
         let compiled = sail_sheet(&surface, reading).unwrap_or_else(|e| panic!("{name}: {e}"));
         held(&name, &compiled, &samples, 2.0 * BUDGET);
-        // Seen from the front whichever way it is read.
+        // Seen from its own side whichever way it is read.
         let mesh = &compiled.0;
         let area: Vec3 = mesh
             .triangles()
@@ -405,7 +415,7 @@ fn a_sail_with_askew_meridians_is_certified_at_its_head() {
                 0.5 * (b - a).cross(c - a)
             })
             .sum();
-        areas.push(area);
+        areas.push(if reading.back { -area } else { area });
     }
     // The vector area is the boundary's alone: `1/2 oint r x dr` over the three parabolas.
     let net = &surface.control_points;
@@ -431,6 +441,7 @@ fn a_surface_ending_in_a_point_both_ways_is_refused() {
         let reading = Reading {
             along_v,
             pcurves: true,
+            back: false,
         };
         let error = both_ways(&surface, reading).expect_err("refused");
         let text = error.to_string();

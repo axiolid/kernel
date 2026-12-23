@@ -2215,6 +2215,77 @@ mod tests {
         assert!(beyond_chord, "the chord bound is never needed");
     }
 
+    /// On a patch that ends in a point, with meridians that leave it at speeds
+    /// from 0.9 to 1.7 askew to its parallels: whatever surface points lie
+    /// between two distances from the point, the meridians between the lowest
+    /// and the highest `v` of any of them stray from their chords by no more
+    /// than the spread, and by much of it (#499).
+    #[test]
+    fn a_collapsed_patch_s_meridians_stray_no_more_than_their_spread() {
+        let head = Vec3::new(0.4, 1.6, 0.3);
+        let patch = Surface::BSpline(BSplineSurface {
+            u_degree: 2,
+            v_degree: 2,
+            control_points: vec![
+                vec![Vec3::ZERO, Vec3::new(0.4, 0.8, 0.2), head],
+                vec![Vec3::new(1.0, -0.2, 0.5), Vec3::new(0.9, 0.7, 0.9), head],
+                vec![Vec3::new(2.0, 0.0, 0.0), Vec3::new(1.0, 1.1, 0.1), head],
+            ],
+            u_knots: vec![0.0, 1.0],
+            u_multiplicities: vec![3, 3],
+            v_knots: vec![0.0, 1.0],
+            v_multiplicities: vec![3, 3],
+            weights: None,
+            knot_spec: axiolid_curve::KnotSpec::Unspecified,
+            u_closed: false,
+            v_closed: false,
+            self_intersect: None,
+        });
+        let support = Support::Surface(&patch);
+        let bound = FaceBound::new(support);
+        let at = |u: Scalar, v: Scalar| support.evaluate(u, v).unwrap();
+        let (mut most, mut told) = (0.0_f64, 0);
+        for far in [0.02, 0.05, 0.1, 0.15] {
+            for near in [0.0, 0.5 * far, 0.8 * far] {
+                let mut reached = (1.0_f64, 0.0_f64);
+                for i in 0..=100 {
+                    for j in 0..=4000 {
+                        let (u, v) = (Scalar::from(i) / 100.0, 1.0 - Scalar::from(j) / 10_000.0);
+                        if (near..=far).contains(&(at(u, v) - head).length()) {
+                            reached = (reached.0.min(v), reached.1.max(v));
+                        }
+                    }
+                }
+                let (low, high) = reached;
+                let Some(spread) = bound.collapsed_spread(1.0, high, (near, far)) else {
+                    continue;
+                };
+                told += 1;
+                for i in 0..=100 {
+                    let u = Scalar::from(i) / 100.0;
+                    let middle = at(u, 0.5 * (low + high));
+                    let stray = (middle - 0.5 * (at(u, low) + at(u, high))).length();
+                    assert!(stray <= spread, "{near} {far} {u}: {stray:e} {spread:e}");
+                    most = most.max(stray / spread);
+                }
+                // The term of a span into the pole holds it and what it is given.
+                let span = SpanBound {
+                    chord: 3e-4,
+                    arc: far,
+                };
+                let term = bound.pole_span(Point2::new(0.5, high), 1.0, &span, 1e-4);
+                let whole = bound.collapsed_spread(1.0, high, (0.0, far + 1e-4));
+                let (term, whole) = (term.unwrap(), whole.unwrap());
+                assert!((term - (4e-4 + whole)).abs() < 1e-15, "{term} {whole}");
+            }
+        }
+        assert!(told >= 9, "{told}");
+        assert!(most > 0.2, "the spread is {most} at most of what strays");
+        // Too far for the bound to hold, or a sample past what the distances allow.
+        assert_eq!(bound.collapsed_spread(1.0, 0.9, (0.0, 1.5)), None);
+        assert_eq!(bound.collapsed_spread(1.0, 0.5, (0.0, 0.02)), None);
+    }
+
     /// The bound along the meridians against dense closed-form sampling on
     /// a curved profile, the canopy's cubic from the axis to the axis
     /// turned about it: a span near the top pole oblique to the meridians
