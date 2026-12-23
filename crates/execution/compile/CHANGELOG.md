@@ -16,6 +16,13 @@ caret rule for `0.x` versions.
 - Faces over swept and ruled surfaces whose edges carry no pcurves are certified
   where they end at or cross a corner of the swept curve. They were unbounded by
   name (#498, ADR 0110).
+- Holes that reach a pole of a curved face are cut out of it, where they were
+  refused by name (#501, ADR 0112).
+
+### Fixed
+
+- A face with a pole, a seam and a hole is a manifold: the triangles between two
+  samples of the seam and the pole are gone (#501).
 
 ### Added
 

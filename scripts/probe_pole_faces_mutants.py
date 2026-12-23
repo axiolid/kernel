@@ -117,6 +117,22 @@ MUTANTS = [
     ("a pole ring with uneven samples left to the clipper", B,
      "    if uniform.is_some() || !(has_pole_row(boundary) || broken) {\n",
      "    if true {\n"),
+    # Holes that reach a pole (#501).
+    ("a hole at a pole is walked as it is given", P,
+     "            if (to > from) != (b.x > a.x) {\n", "            if false {\n"),
+    ("a hole at a pole stays in its own chart", P,
+     "                p.x += shift;\n", "                p.x += 0.0 * shift;\n"),
+    ("a hole beside the row is cut out of it", P,
+     "        if hi > lo && first >= lo - slack && last <= hi + slack {\n", "        if hi > lo {\n"),
+    ("the row's samples in the notch stay", P,
+     "                    p.x < first - slack\n                } else {\n                    p.x > last + slack\n",
+     "                    p.x < last - slack\n                } else {\n                    p.x > first + slack\n"),
+    ("a hole along one meridian is a notch", P,
+     "        if (chain.last().x - chain.first().x).abs() <= angular {\n            return Err(hole_refusal());\n",
+     "        if false {\n            return Err(hole_refusal());\n"),
+    ("triangles along a meridian stay", B,
+     "        off_meridians(&boundary.uv, &poles, &mut indices, &ring_edges);\n",
+     "        let _ = (off_meridians, &poles, &mut indices);\n"),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, command=probe_lib.CARGO_TEST + ("--all-features",), timeout=1800)

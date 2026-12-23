@@ -157,7 +157,7 @@ face needs fine triangles there and may report above the budget.
 | P1 | `UnsupportedInput`: "a curved B-rep face whose trim closes across a collapsed edge of a surface that is not a sphere, a cone, a surface of revolution or a ruled surface with an apex" | a trim jumps across a collapsed edge of a support without a pole kind (a B-spline's degenerate edge), #499 |
 | P2 | `UnsupportedInput`: "a curved B-rep face between two poles whose edge uses carry no pcurves: the side of its meridians it covers is not determined" | D3's fall-through, #500 |
 | P3 | `InvalidInput`: "a pole row of a curved B-rep face spans more than one period" | D3 |
-| P4 | `UnsupportedInput`: "a hole of a curved B-rep face whose trim reaches a pole" | a row in an inner ring, #501 |
+| P4 | `UnsupportedInput`: "a hole of a curved B-rep face whose trim reaches a pole its outer trim does not, reaches it across the outer trim's seam, or runs between two poles" | a row in an inner ring that is no notch of the outer one's (amended by #501) |
 | P5 | `Degenerate`: "runs into the cone apex / sphere pole / axis / apex", unchanged | a sample at a pole that is no end of its edge |
 | P6 | `Degenerate`: "turns a quarter period or more between consecutive samples", unchanged | an edge crossing a pole between samples |
 | P7 | `Degenerate`: "runs into a collapsed ruling", unchanged | a sample on a collapsed ruling, now #502 |
@@ -180,7 +180,7 @@ side of its ring a face covers is #500's question.
 **D8. Scope.** The collapsed ruling (ADR 0110's R3) leaves #463 for #502:
 there `v` is undetermined, not `u`, and it needs a column, not a row. A
 B-spline's collapsed edge (#499), a face between two poles without pcurves
-(#500) and holes reaching a pole (#501) are refused by name. Known limits
+(#500) and, until #501, holes reaching a pole are refused by name. Known limits
 without an issue of their own: a trim circling a pole with no seam edge is
 refused as before, and a pole row that is no lattice is bounded only to
 first order. Everything is crate-private in `axiolid-mesh-compile`: no
@@ -226,7 +226,7 @@ Hausdorff lower bounds, both within the bound):
 | sphere, one seam, pcurves | dense sample | 7,808 | 19 ms | 9.4e-4 | 6.0e-4 |
 | sphere, one seam, none | dense sample | 16,256 | 34 ms | 1.13e-3 | 6.2e-4 |
 | sphere by revolution, one seam, pcurves | dense sample | 32,000 | 251 ms | 7.6e-4 | 1.7e-4 |
-| sphere by revolution, one seam, none | | | | unbounded (#498) | |
+| sphere by revolution, one seam, none | | | | unbounded, certified since #498 | |
 | two halves of a sphere, pcurves | dense sample | 7,808 | 23 ms | 9.4e-4 | 6.0e-4 |
 | two halves by revolution, pcurves | dense sample | 32,000 | 342 ms | 7.6e-4 | 1.7e-4 |
 | two halves, either, none | | | | refused (P2) | |
@@ -275,7 +275,8 @@ the argument needs it on any other support.
 - A face without pcurves whose seam crosses a tangent break of its profile
   (a semicircle as two rational quadratic arcs) is meshed but unbounded by
   name: the seam is not certified across the break (#498), so it stays
-  coarse and its spans into the poles cannot be shown regular.
+  coarse and its spans into the poles cannot be shown regular. Certified since
+  #498 (ADR 0110).
 - The generic regime is first order at the pole and can reach the
   certified refinement depth near it.
 - Unrelated to poles, found here and since fixed (#503): the curved path took
@@ -291,11 +292,9 @@ the argument needs it on any other support.
 
 - #499: a B-spline surface's collapsed edge.
 - #500: the side between two poles from the loop's winding.
-- #501: holes reaching a pole.
 - #502: a collapsed ruling.
 - #497: edge sampling graded by local speed; a span next to a pole is still
   halved with the whole piece.
-- #498: tangent breaks of the swept curve.
 
 ## Relation to existing code
 
@@ -310,3 +309,27 @@ with a pole row, the fans' refinement). Tests: the modules' unit tests,
 `tests/relation_edge_inversion.rs`, `src/brep/exact_tests.rs`. Mutation
 probe: `scripts/probe_pole_faces_mutants.py`. The ledger rows B5 and C8
 record the level.
+
+## Amendment 2026-12-23: holes that reach a pole (#501)
+
+- **Decision.** A hole whose trim leaves a pole and comes back to it is cut out of
+  the outer ring. Beyond the pole line there is no surface, so a face with such a
+  hole reaches the pole itself on both sides of it, and its outer ring runs along
+  the line there: the hole is a notch in the outer row. Its samples, moved by whole
+  periods onto the row, take the place of the row between its ends, and the face
+  has one ring the less for everything after. Several holes at a pole are cut out
+  one after the other; other holes follow.
+- **Which way round** a notch runs is read from its place and not from its flag.
+- **Refused (P4):** a hole at a pole the outer trim stays away from (it is not in
+  the face), one across the outer trim's seam (it crosses a trim edge), one between
+  two poles (it cuts the face in two), and one that leaves and reaches the pole
+  along one meridian, whose side is not determined.
+- **Triangles along a meridian.** A face with a pole that is no grid is meshed by
+  the clipper, which joined two samples of a seam to a point of the pole's row: a
+  triangle with area in the parameters and none on the surface, its twin across the
+  seam on the same vertices, their sides used twice each way. A dome with any hole
+  and a seam came out non-manifold. Such triangles are flipped away before the
+  refinement (`off_meridians`).
+- **Tests and probe.** `tests/pole_faces.rs`: one, two and mixed holes in a sector
+  and in a full turn, with and without pcurves, charted a turn away and flagged the
+  other way round, against closed-form areas; `scripts/probe_pole_faces_mutants.py`.
