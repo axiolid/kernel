@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-23
+
 ### Added
 
 - `boolean_agreement`: shows that a mesh is the boolean of others, half-spaces

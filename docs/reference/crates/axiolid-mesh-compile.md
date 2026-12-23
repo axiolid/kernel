@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.55 (2026-12-23) |
+| Latest release | 0.3.56 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,28 +128,15 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.55 (2026-12-23):
+Latest release, 0.3.56 (2026-12-23):
 
 ### Added
 
-- A rectangular trim of a surface of revolution, of linear extrusion or of a
-  ruled surface compiles as an open sheet with a certified bound, where only an
-  atomic surface was trimmed (#455).
-- The exact compiler revolves a profile whose axis, or whose contact with it, is
-  off by rounding only, and reports the move as a `RevolutionAxis` reading. It
-  refused such input (#465).
-- A swept disk along an elevated or banked curve under a vertical clothoid is
-  certified. It was unbounded by name, its heights carrying no error (#481).
-
-### Changed
-
-- A union whose result holds a crack thinner than its coordinates' rounding,
-  between faces that should have fused, is decided by the exact compiler or
-  refused as `SKIN_WITHIN_ROUNDING`, as a difference is. It was returned as a
-  Solid where the exact compiler refused (#434).
-- A rectangular trim's grid runs along the surface's creases (a B-spline's knot
-  of full multiplicity, a corner of a swept curve), so a creased patch is
-  certified instead of unbounded by name. A trim past a surface's parameter
-  range is refused as such (#455).
+- `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
+  and the exact solid can disagree about a point. It needs no exact result, so
+  booleans the exact compiler refuses and ones with B-spline faces have it too
+  (#513).
+- `DeviationReport::two_sided` for booleans whose exact result has elliptical
+  cylinders, as a round opening extruded obliquely leaves (#514).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

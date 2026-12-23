@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-23
+
 ### Fixed
 
 - The exact boundary distance closes where it ran to its step budget (#446):

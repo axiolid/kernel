@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.16 (2026-12-22) |
+| Latest release | 0.3.17 (2026-12-23) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,18 +42,13 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.16 (2026-12-22):
+Latest release, 0.3.17 (2026-12-23):
 
 ### Fixed
 
-- Plan overlap, face domains (`FaceDomain`) and the layout of a body's items are
-  decided at georeferenced coordinates as at the origin. Their slacks were a part
-  in 1e9 of where the geometry sits, millimetres at a site's coordinates, and are
-  now that part of its own size plus the rounding of its coordinates (#440).
-- `closest_points_on_triangles`, and the mesh distances built on it, decide by
-  exact orientation signs whether an edge passes through the other's face. Flush
-  triangles whose corners a turn had rounded off one plane could be answered 0
-  while lying apart (#517). The crate now depends on `axiolid-predicates` and
-  `axiolid-guarantees`.
+- The exact boundary distance closes where it ran to its step budget (#446):
+  cylinders and spheres that touch each other or a plane, at a site's coordinates
+  too, end on the point their axes name, and boxes a hair apart along an edge or
+  at a corner bound at their diagonal gap.
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

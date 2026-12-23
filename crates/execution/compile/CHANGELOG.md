@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.56] - 2026-12-23
+
 ### Added
 
 - `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
