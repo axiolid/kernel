@@ -11,6 +11,9 @@ caret rule for `0.x` versions.
 
 ### Added
 
+- `PathHomotopy`: whether a closed path of mesh edges shrinks to a point, and whether two paths
+  with the same ends deform into each other, exactly, on every two-manifold triangle mesh, with
+  or without boundary and orientable or not (#144).
 - `PreparedSolid`: a closed mesh checked once, with `intersection_volume` and
   `difference_volume` against others. One body against many no longer repeats the check for
   self-intersections, nearly all of a call's time: 200 small columns against one of 4,028

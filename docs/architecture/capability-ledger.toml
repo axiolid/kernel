@@ -179,18 +179,18 @@ effort = "Medium"
 number = 172
 
 [[issue]]
+key = "free-homotopy"
+title = "Free homotopy of closed paths, and to a simple cycle"
+priority = "Low"
+effort = "Low"
+number = 530
+
+[[issue]]
 key = "barycentric-coords"
 title = "Public barycentric and mean-value coordinates"
 priority = "Low"
 effort = "Low"
 number = 143
-
-[[issue]]
-key = "mesh-topology-invariants"
-title = "Mesh genus with boundaries and components, and a homology cycle basis"
-priority = "Low"
-effort = "Low"
-number = 144
 
 [[issue]]
 key = "frechet-distance"
@@ -904,10 +904,10 @@ issue = "mesh-segmentation-shape"
 id = "D20"
 area = "mesh"
 name = "topology queries (genus, homotopy, cycles)"
-issue = "mesh-topology-invariants"
+issue = "free-homotopy"
 level = "narrow"
-summary = "Exact, combinatorial classification of every connected component of a two-manifold triangle mesh (axiolid-inspect::topology): vertex/edge/triangle counts, Euler characteristic, boundary loops, orientability and consistent winding, and the surface (genus g orientable or k crosscaps non-orientable); non-manifold edges and vertices are refused. Every component gets a first-homology basis with Z2 (GF(2)) coefficients by tree-cotree: 2g simple edge loops closed and orientable, k closed and non-orientable, and 2g + (b - 1) or k + (b - 1) with b >= 1 boundary loops (boundary edges attach to a virtual dual node per loop; b - 1 of the loops complete the basis), tested independent and non-separating. Refused: homotopy queries (contractibility, homotopy of two paths)."
-evidence = ["crates/algorithms/query/inspect/src/topology.rs::topology", "crates/algorithms/query/inspect/tests/topology.rs", "scripts/probe_mesh_topology_mutants.py", "scripts/probe_homology_boundary_mutants.py", "crates/algorithms/query/inspect/src/genus.rs::genus", "crates/algorithms/query/inspect/tests/queries.rs"]
+summary = "Exact, combinatorial classification of every connected component of a two-manifold triangle mesh (axiolid-inspect::topology): vertex/edge/triangle counts, Euler characteristic, boundary loops, orientability and consistent winding, and the surface (genus g orientable or k crosscaps non-orientable); non-manifold edges and vertices are refused. Every component gets a first-homology basis with Z2 (GF(2)) coefficients by tree-cotree: 2g simple edge loops closed and orientable, k closed and non-orientable, and 2g + (b - 1) or k + (b - 1) with b >= 1 boundary loops (boundary edges attach to a virtual dual node per loop; b - 1 of the loops complete the basis), tested independent and non-separating. Whether a closed edge path is contractible, and whether two paths with the same ends are homotopic, is decided exactly for every component (axiolid-inspect::PathHomotopy): the surface, or its orientation double cover, is cut along a tree-cotree graph into one polygon, a path is a word in its sides, and the word problem is solved in the free group (with boundary), the free commutative one (torus) and by Dehn's algorithm (genus two and more). Not provided: free homotopy, where a closed path may leave its start, and homotopy to a simple cycle."
+evidence = ["crates/algorithms/query/inspect/src/topology.rs::topology", "crates/algorithms/query/inspect/tests/topology.rs", "crates/algorithms/query/inspect/src/homotopy.rs::PathHomotopy", "crates/algorithms/query/inspect/tests/homotopy.rs::a_path_is_contractible_where_its_lift_closes", "scripts/probe_homotopy_mutants.py", "scripts/probe_mesh_topology_mutants.py", "scripts/probe_homology_boundary_mutants.py", "crates/algorithms/query/inspect/src/genus.rs::genus", "crates/algorithms/query/inspect/tests/queries.rs"]
 occt = []
 cgal = ["Surface_mesh_topology"]
 
