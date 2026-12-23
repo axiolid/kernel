@@ -6,7 +6,7 @@
 //! within a small tolerance, and where it is accepted the stated bound
 //! covers the deviation measured on a grid.
 
-use axiolid_contracts::{GeomError, Operation};
+use axiolid_contracts::GeomError;
 use axiolid_core::Point3;
 use axiolid_curve::KnotSpec;
 use axiolid_evaluate::curve::bspline_jet3;
@@ -133,6 +133,34 @@ fn a_knot_that_carries_shape_is_kept() {
     }
 }
 
+/// Without the knot a light middle row would weigh `(w - 0.5) / 0.5`, nothing at `w = 0.5`: the
+/// knot stays, whatever the tolerance, and the surface with it.
+#[test]
+fn a_knot_whose_removal_leaves_no_weight_is_kept() {
+    let row = |x: f64, z: f64| vec![Point3::new(x, 0.0, z), Point3::new(x, 1.0, z)];
+    let light = |w: f64| BSplineSurface {
+        u_degree: 2,
+        v_degree: 1,
+        control_points: vec![row(0.0, 0.0), row(1.0, 1.0), row(2.0, -1.0), row(3.0, 0.0)],
+        u_knots: vec![0.0, 0.5, 1.0],
+        u_multiplicities: vec![3, 1, 3],
+        v_knots: vec![0.0, 1.0],
+        v_multiplicities: vec![2, 2],
+        weights: Some([1.0, w, w, 1.0].map(|w| vec![w, 1.0]).to_vec()),
+        knot_spec: KnotSpec::Unspecified,
+        u_closed: false,
+        v_closed: false,
+        self_intersect: None,
+    };
+    let at = |w| remove_surface_knot_u(&light(w), 0.5, 1, 1e6).unwrap();
+    assert_eq!(at(0.6).removed, 1);
+    for w in [0.5, 0.3] {
+        let kept = at(w);
+        assert_eq!((kept.removed, kept.deviation_upper_bound), (0, 0.0));
+        assert_eq!(kept.surface, light(w));
+    }
+}
+
 #[test]
 fn an_accepted_lossy_removal_stays_within_its_bound() {
     for rational in [false, true] {
@@ -194,38 +222,34 @@ fn elevation_keeps_the_surface_in_bezier_form() {
 
 #[test]
 fn reduction_recovers_an_elevated_surface_and_refuses_otherwise() {
-    let surface = patch(false);
-    let back = reduce_surface_degree_u(&elevate_surface_degree_u(&surface).unwrap(), 1e-9).unwrap();
-    assert_eq!(back.surface.u_degree, 3);
-    assert!(back.deviation_upper_bound < 1e-12);
-    assert!(largest_gap(&surface, &back.surface) < 4e-12);
-    let back = reduce_surface_degree_v(&elevate_surface_degree_v(&surface).unwrap(), 1e-9).unwrap();
-    assert_eq!(back.surface.v_degree, 2);
-    assert!(largest_gap(&surface, &back.surface) < 4e-12);
+    for rational in [false, true] {
+        let surface = patch(rational);
+        let back =
+            reduce_surface_degree_u(&elevate_surface_degree_u(&surface).unwrap(), 1e-9).unwrap();
+        assert_eq!(back.surface.u_degree, 3);
+        assert!(back.deviation_upper_bound < 1e-12);
+        assert!(largest_gap(&surface, &back.surface) < 4e-12);
+        let back =
+            reduce_surface_degree_v(&elevate_surface_degree_v(&surface).unwrap(), 1e-9).unwrap();
+        assert_eq!(back.surface.v_degree, 2);
+        assert!(largest_gap(&surface, &back.surface) < 4e-12);
 
-    // This patch needs its degree on both axes.
-    for result in [
-        reduce_surface_degree_u(&surface, 1e-6),
-        reduce_surface_degree_v(&surface, 1e-6),
-    ] {
-        assert!(
-            matches!(result, Err(GeomError::Degenerate(_))),
-            "{result:?}"
-        );
+        // This patch needs its degree on both axes.
+        for result in [
+            reduce_surface_degree_u(&surface, 1e-6),
+            reduce_surface_degree_v(&surface, 1e-6),
+        ] {
+            assert!(
+                matches!(result, Err(GeomError::Degenerate(_))),
+                "{result:?}"
+            );
+        }
+        // Where a lossy reduction is accepted, its bound covers the deviation.
+        let loose = reduce_surface_degree_u(&surface, 100.0).unwrap();
+        let measured = largest_gap(&surface, &loose.surface);
+        assert!(measured > 1e-3 && measured <= loose.deviation_upper_bound);
+        assert_eq!(loose.surface.weights.is_some(), rational);
     }
-    // Where a lossy reduction is accepted, its bound covers the deviation.
-    let loose = reduce_surface_degree_u(&surface, 100.0).unwrap();
-    let measured = largest_gap(&surface, &loose.surface);
-    assert!(measured > 1e-3 && measured <= loose.deviation_upper_bound);
-
-    // Refused for the surface, not only by the curve step beneath it.
-    assert!(matches!(
-        reduce_surface_degree_u(&patch(true), 1.0),
-        Err(GeomError::Unsupported {
-            operation: Operation::SurfaceEvaluation,
-            ..
-        })
-    ));
 }
 
 /// A degenerate strip, both columns the segment from `x = 0` to `x = 2`,

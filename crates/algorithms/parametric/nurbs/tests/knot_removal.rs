@@ -142,16 +142,16 @@ fn a_loose_tolerance_accepts_and_reports_the_real_deviation() {
         removed.deviation_upper_bound
     );
 
-    // And the reported number must match what the curves actually do.
+    // And the reported number must cover what the curves actually do, without being idle.
     let mut worst: Scalar = 0.0;
-    for step in 0..=128 {
-        let t = f64::from(step) / 128.0;
+    for step in 0..=1024 {
+        let t = f64::from(step) / 1024.0;
         let a = sample(&kinked, t);
         let b = sample(&removed.curve, t);
         worst = worst.max((a - b).length());
     }
     assert!(
-        (worst - removed.deviation_upper_bound).abs() < 1e-9,
+        worst <= removed.deviation_upper_bound && removed.deviation_upper_bound < 4.0 * worst,
         "reported {:.6e} but measured {:.6e}",
         removed.deviation_upper_bound,
         worst

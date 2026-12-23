@@ -39,6 +39,7 @@ mod exact_surface_intersection;
 pub mod extrema;
 mod field;
 mod fit;
+mod homogeneous;
 mod implicit_ops;
 mod implicit_section;
 mod implicit_trace;

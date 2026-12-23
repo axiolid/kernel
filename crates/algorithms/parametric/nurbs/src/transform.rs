@@ -23,12 +23,7 @@ pub fn reverse3(curve: &BSplineCurve3) -> GeomResult<BSplineCurve3> {
 /// and knots whose multiplicity already reaches the degree are rejected.
 pub fn insert_knot2(curve: &BSplineCurve2, parameter: Scalar) -> GeomResult<BSplineCurve2> {
     bspline_jet2(curve, parameter)?;
-    insert(
-        curve,
-        parameter,
-        |p| [p.x, p.y],
-        |p| Point2::new(p[0], p[1]),
-    )
+    insert(curve, parameter, lift2, lower2)
 }
 
 /// Insert one interior knot into a spatial curve in homogeneous coordinates.
@@ -37,12 +32,20 @@ pub fn insert_knot2(curve: &BSplineCurve2, parameter: Scalar) -> GeomResult<BSpl
 /// and knots whose multiplicity already reaches the degree are rejected.
 pub fn insert_knot3(curve: &BSplineCurve3, parameter: Scalar) -> GeomResult<BSplineCurve3> {
     bspline_jet3(curve, parameter)?;
-    insert(
-        curve,
-        parameter,
-        |p| [p.x, p.y, p.z],
-        |p| Point3::new(p[0], p[1], p[2]),
-    )
+    insert(curve, parameter, lift3, lower3)
+}
+
+fn lift2(p: &Point2) -> [Scalar; 2] {
+    [p.x, p.y]
+}
+fn lower2([x, y]: [Scalar; 2]) -> Point2 {
+    Point2::new(x, y)
+}
+fn lift3(p: &Point3) -> [Scalar; 3] {
+    [p.x, p.y, p.z]
+}
+fn lower3([x, y, z]: [Scalar; 3]) -> Point3 {
+    Point3::new(x, y, z)
 }
 
 /// Split a planar curve exactly at an interior parameter.
@@ -78,15 +81,19 @@ pub fn split3(
 }
 
 /// Decompose a planar B-spline into exact rational/polynomial Bézier segments.
+///
+/// A curve whose ends are not clamped is clamped first, so every segment has
+/// `degree + 1` control points and both its knots at multiplicity `degree + 1`.
 pub fn bezier_segments2(curve: &BSplineCurve2) -> GeomResult<Vec<BSplineCurve2>> {
     bspline_jet2(curve, 0.0)?;
-    decompose(curve, split2)
+    decompose(&clamp(curve, lift2, lower2)?, split2)
 }
 
-/// Decompose a spatial B-spline into exact rational/polynomial Bézier segments.
+/// Decompose a spatial B-spline into exact rational/polynomial Bézier segments;
+/// as [`bezier_segments2`].
 pub fn bezier_segments3(curve: &BSplineCurve3) -> GeomResult<Vec<BSplineCurve3>> {
     bspline_jet3(curve, 0.0)?;
-    decompose(curve, split3)
+    decompose(&clamp(curve, lift3, lower3)?, split3)
 }
 
 fn reverse<P: Clone>(curve: &BSplineCurve<P>) -> GeomResult<BSplineCurve<P>> {
@@ -147,6 +154,11 @@ fn split_ready<P: Clone>(
     curve: &BSplineCurve<P>,
     parameter: Scalar,
 ) -> GeomResult<(BSplineCurve<P>, BSplineCurve<P>)> {
+    if multiplicity(curve, parameter) > usize::from(curve.degree) {
+        return Err(GeomError::InvalidInput(format!(
+            "the curve is broken at knot {parameter}: its two sides share no point"
+        )));
+    }
     let expanded = expand(curve);
     let p = usize::from(curve.degree);
     let n = curve.control_points.len() - 1;
@@ -205,6 +217,43 @@ fn split_ready<P: Clone>(
         ),
     ))
 }
+/// The same curve with its domain's end knots at multiplicity `degree + 1` and nothing beyond.
+fn clamp<const N: usize, P: Clone>(
+    curve: &BSplineCurve<P>,
+    coordinates: impl Fn(&P) -> [Scalar; N],
+    point: impl Fn([Scalar; N]) -> P,
+) -> GeomResult<BSplineCurve<P>> {
+    let p = usize::from(curve.degree);
+    let expanded = expand(curve);
+    let (lo, hi) = (expanded[p], expanded[curve.control_points.len()]);
+    let mut full = curve.clone();
+    for end in [lo, hi] {
+        while multiplicity(&full, end) < p {
+            full = insert_at(&full, end, &coordinates, &point)?;
+        }
+    }
+    // The curve's points at its two ends are control points now: the one before the first copy
+    // of the knot, of the last `degree` the one `degree` before.
+    let expanded = expand(&full);
+    let copies = |end: Scalar| expanded.iter().enumerate().filter(move |(_, &k)| k == end);
+    let first = copies(lo).next_back().map_or(0, |(i, _)| i - p);
+    let last = copies(hi).next().map_or(0, |(i, _)| i - 1);
+    full.control_points = full.control_points[first..=last].to_vec();
+    full.weights = full.weights.map(|w| w[first..=last].to_vec());
+    let inside = full.knots.iter().zip(&full.multiplicities);
+    let inside = inside.filter(|(&k, _)| k > lo && k < hi);
+    let ends = u32::from(curve.degree) + 1;
+    let (mut knots, mut multiplicities) = (vec![lo], vec![ends]);
+    for (&knot, &times) in inside {
+        knots.push(knot);
+        multiplicities.push(times);
+    }
+    knots.push(hi);
+    multiplicities.push(ends);
+    (full.knots, full.multiplicities) = (knots, multiplicities);
+    Ok(full)
+}
+
 type SplitFn<P> = fn(&BSplineCurve<P>, Scalar) -> GeomResult<(BSplineCurve<P>, BSplineCurve<P>)>;
 
 fn decompose<P: Clone>(
@@ -252,7 +301,22 @@ pub(crate) fn insert<const N: usize, P: Clone>(
             "inserted knot {parameter} must be strictly inside ({lo}, {hi})"
         )));
     }
-    let k = find_span(&expanded, n, p, parameter);
+    insert_at(curve, parameter, coordinates, point)
+}
+
+/// Insert a knot inside the domain or at an end of it that is not clamped.
+fn insert_at<const N: usize, P: Clone>(
+    curve: &BSplineCurve<P>,
+    parameter: Scalar,
+    coordinates: impl Fn(&P) -> [Scalar; N],
+    point: impl Fn([Scalar; N]) -> P,
+) -> GeomResult<BSplineCurve<P>> {
+    let expanded = expand_knots(curve);
+    let p = usize::from(curve.degree);
+    let n = curve.control_points.len() - 1;
+    // After the copies there are; `find_span` knows no span past the domain's end.
+    let present = expanded.iter().rposition(|&knot| knot == parameter);
+    let k = present.unwrap_or_else(|| find_span(&expanded, n, p, parameter));
     let s = expanded.iter().filter(|&&knot| knot == parameter).count();
     if s >= p {
         return Err(GeomError::InvalidInput(format!(
