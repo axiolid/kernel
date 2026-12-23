@@ -1917,6 +1917,67 @@ mod tests {
         assert_eq!(piece_fractions(&breaks, &graded)[1], 0.0125);
     }
 
+    /// An arched sail whose head, `v = 1`, is the one point `(0, 0, 1)`.
+    fn sail() -> Surface {
+        let foot = [(-1.0, 0.0), (0.2, 0.9), (1.0, 0.1)].map(|(x, y)| Vec3::new(x, y, 0.0));
+        let waist = [(-0.6, 0.1), (0.1, 0.7), (0.5, 0.0)].map(|(x, y)| Vec3::new(x, y, 0.6));
+        let net = foot
+            .into_iter()
+            .zip(waist)
+            .map(|(low, mid)| vec![low, mid, Vec3::Z])
+            .collect();
+        let clamped = vec![0.0, 1.0];
+        Surface::BSpline(axiolid_surface::BSplineSurface {
+            u_degree: 2,
+            v_degree: 2,
+            control_points: net,
+            u_knots: clamped.clone(),
+            v_knots: clamped,
+            u_multiplicities: vec![3; 2],
+            v_multiplicities: vec![3; 2],
+            weights: None,
+            knot_spec: axiolid_curve::KnotSpec::Unspecified,
+            self_intersect: None,
+            u_closed: false,
+            v_closed: false,
+        })
+    }
+
+    /// However near the head a point is, it is named where it is (#499): the search of the whole
+    /// surface runs out of work there, the band along the collapsed edge does not.
+    #[test]
+    fn a_point_beside_the_end_of_a_patch_is_inverted() {
+        let surface = sail();
+        let inverter = AtomicInverter::new(&surface, Tolerance::METRE).expect("an inverter");
+        let mut banded = 0;
+        for from_head in [0.1, 1e-2, 1e-3, 1e-4, 3e-5] {
+            for u in [0.07, 0.5, 0.81] {
+                let v = 1.0 - from_head;
+                let point = axiolid_reference::surface::evaluate(&surface, u, v).expect("a point");
+                let found = inverter
+                    .invert(point)
+                    .unwrap_or_else(|e| panic!("{from_head:e} from the head at {u}: {e}"));
+                assert!((found.y - v).abs() <= 1e-3 * from_head, "{found:?}");
+                assert!((found.x - u).abs() <= 1e-3, "{found:?}");
+                let Surface::BSpline(spline) = &surface else {
+                    unreachable!()
+                };
+                let strict = strict_tolerance(Tolerance::METRE).expect("a tolerance");
+                let options = bspline_options(spline, strict).expect("options");
+                banded += usize::from(!matches!(
+                    axiolid_nurbs::invert_surface_certified(spline, point, options),
+                    Ok(Ok(_))
+                ));
+                if from_head <= 1e-2 {
+                    let beside = inverter.beside_pole(point).expect("a search");
+                    let v_there = beside.expect("a certified band").v;
+                    assert!((v_there - v).abs() <= 1e-3 * from_head, "{v_there}");
+                }
+            }
+        }
+        assert!(banded > 0, "the whole surface's search named every point");
+    }
+
     /// A profile of two pieces that meet at `u = 0.4` turned by `turn`, the second
     /// `ratio` times as fast, bulging by `bulge`, swept along `z` and spread by
     /// `twist` on the way, which itself sags by `sag`.
