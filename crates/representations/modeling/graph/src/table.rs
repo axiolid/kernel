@@ -15,11 +15,11 @@ use crate::id::{GraphId, NodeId};
 ///
 /// ```
 /// use axiolid_core::Point3;
-/// use axiolid_model::{GeometryGraphBuilder, NodeTable};
+/// use axiolid_model::{GeometryGraphBuilder, GeometryNode, NodeTable};
 ///
 /// let mut builder = GeometryGraphBuilder::new();
 /// let mut sources = NodeTable::new();
-/// let origin = builder.push_value(Point3::ZERO)?;
+/// let origin = builder.push(GeometryNode::Point3(Point3::ZERO))?;
 /// sources.insert(origin, "#12")?;
 /// assert_eq!(sources.get(origin), Some(&"#12"));
 /// # Ok::<(), axiolid_model::GraphError>(())

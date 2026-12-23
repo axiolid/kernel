@@ -138,8 +138,7 @@ impl GeometryGraph {
     /// # use axiolid_core::Point3;
     /// # use axiolid_model::{GeometryGraphBuilder, GeometryNode, NodeFamily};
     /// # let mut builder = GeometryGraphBuilder::new();
-    /// # let unused = builder.push_value(Point3::ONE)?;
-    /// # let origin = builder.push_value(Point3::ZERO)?;
+    /// # let unused = builder.push(GeometryNode::Point3(Point3::ONE))?;
     /// # let group = builder.push(GeometryNode::Collection(vec![]))?;
     /// # let root = builder.push(GeometryNode::Collection(vec![group]))?;
     /// # let graph = builder.finish(vec![root])?;
