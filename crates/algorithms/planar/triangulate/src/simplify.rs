@@ -17,7 +17,7 @@
 //!
 //! The points go in order of how far they move their ring, ties by how many
 //! points the new segment stands for and then by position. No ring falls below
-//! three points.
+//! three points. A polyline is a ring that is not closed: its ends stay.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -97,10 +97,87 @@ pub fn simplify_rings(
     rings: &mut [Vec<u32>],
     tolerance: Scalar,
 ) -> Result<(), SimplifyError> {
+    let mut chains: Vec<Chain> = rings.iter().map(|r| Chain::ring(r.clone())).collect();
+    simplify_chains(points, &mut chains, tolerance, 0)?;
+    for (ring, chain) in rings.iter_mut().zip(chains) {
+        *ring = chain.points;
+    }
+    Ok(())
+}
+
+/// A polygon or a polyline, as indices into a list of points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chain {
+    /// Its points in order, a ring's first not repeated at its end.
+    pub points: Vec<u32>,
+    /// Whether the last point is joined to the first.
+    pub closed: bool,
+}
+
+impl Chain {
+    /// A polyline.
+    #[must_use]
+    pub const fn line(points: Vec<u32>) -> Self {
+        Self {
+            points,
+            closed: false,
+        }
+    }
+
+    /// A polygon.
+    #[must_use]
+    pub const fn ring(points: Vec<u32>) -> Self {
+        Self {
+            points,
+            closed: true,
+        }
+    }
+
+    /// How many points it keeps at least, and stays what it is.
+    const fn least(&self) -> usize {
+        if self.closed {
+            3
+        } else {
+            2
+        }
+    }
+}
+
+/// [`simplify_rings`] for polylines among the rings, whose ends stay, down to `fewest` points over
+/// all chains: the points that move their chain least go first, so a chain cut short by the count is
+/// the nearest this way finds of so many points. Returns how many are left, which is more where the
+/// tolerance or a neighbour in the way allows no fewer.
+///
+/// No chain crosses another or itself where it did not: a map's borders stay borders, and a point two
+/// chains share stays in both.
+///
+/// ```
+/// use axiolid_core::Point2;
+/// use axiolid_triangulate::{simplify_chains, Chain};
+///
+/// let points: Vec<Point2> = [(0.0, 0.0), (1.0, 0.1), (2.0, 0.0), (3.0, 1.0), (4.0, 0.0)]
+///     .map(Point2::from)
+///     .to_vec();
+/// let mut coast = [Chain::line(vec![0, 1, 2, 3, 4])];
+/// assert_eq!(simplify_chains(&points, &mut coast, 0.2, 0), Ok(4));
+/// assert_eq!(coast[0].points, [0, 2, 3, 4]);
+/// // However far it takes, three are left.
+/// assert_eq!(simplify_chains(&points, &mut coast, f64::MAX, 3), Ok(3));
+/// ```
+///
+/// # Errors
+///
+/// As [`simplify_rings`].
+pub fn simplify_chains(
+    points: &[Point2],
+    chains: &mut [Chain],
+    tolerance: Scalar,
+    fewest: usize,
+) -> Result<usize, SimplifyError> {
     if !(tolerance.is_finite() && tolerance >= 0.0) {
         return Err(SimplifyError::InvalidTolerance);
     }
-    for &index in rings.iter().flatten() {
+    for &index in chains.iter().flat_map(|chain| &chain.points) {
         let point = points
             .get(index as usize)
             .ok_or(SimplifyError::PointOutOfRange { index })?;
@@ -108,26 +185,31 @@ pub fn simplify_rings(
             return Err(SimplifyError::NonFinitePoint { index });
         }
     }
-    let mut nodes = Nodes::new(points, rings);
+    let mut nodes = Nodes::new(points, chains);
     let mut queue = BinaryHeap::new();
     for node in 0..nodes.at.len() {
         nodes.queue(node, tolerance, &mut queue);
     }
-    while let Some(Reverse((_, _, node, stamp))) = queue.pop() {
+    let mut count = nodes.at.len();
+    while count > fewest {
+        let Some(Reverse((_, _, node, stamp))) = queue.pop() else {
+            break;
+        };
         if nodes.stamp[node] != stamp || !nodes.free(node) {
             continue;
         }
         let (before, after) = nodes.drop(node);
+        count -= 1;
         nodes.queue(before, tolerance, &mut queue);
         nodes.queue(after, tolerance, &mut queue);
     }
-    for (ring, range) in rings.iter_mut().zip(nodes.ranges.clone()) {
-        *ring = range
+    for (chain, range) in chains.iter_mut().zip(nodes.ranges.clone()) {
+        chain.points = range
             .filter(|&n| nodes.alive[n])
             .map(|n| nodes.index[n])
             .collect();
     }
-    Ok(())
+    Ok(count)
 }
 
 /// A distance as a totally ordered key.
@@ -167,14 +249,18 @@ struct Nodes {
     /// How many points each node's ring has left.
     ring: Vec<usize>,
     left: Vec<usize>,
+    /// The fewest each ring may have left.
+    least: Vec<usize>,
+    /// Whether a node is an end of a line, which stays.
+    end: Vec<bool>,
     /// Each ring's nodes, in its given order.
     ranges: Vec<core::ops::Range<usize>>,
     grid: Grid,
 }
 
 impl Nodes {
-    fn new(points: &[Point2], rings: &[Vec<u32>]) -> Self {
-        let total = rings.iter().map(Vec::len).sum();
+    fn new(points: &[Point2], rings: &[Chain]) -> Self {
+        let total = rings.iter().map(|chain| chain.points.len()).sum();
         let mut nodes = Self {
             at: Vec::with_capacity(total),
             index: Vec::with_capacity(total),
@@ -183,11 +269,14 @@ impl Nodes {
             alive: vec![true; total],
             stamp: vec![0; total],
             ring: Vec::with_capacity(total),
-            left: rings.iter().map(Vec::len).collect(),
+            left: rings.iter().map(|chain| chain.points.len()).collect(),
+            least: rings.iter().map(Chain::least).collect(),
+            end: Vec::with_capacity(total),
             ranges: Vec::with_capacity(rings.len()),
             grid: Grid::default(),
         };
-        for (which, ring) in rings.iter().enumerate() {
+        for (which, chain) in rings.iter().enumerate() {
+            let ring = &chain.points;
             let first = nodes.at.len();
             for (k, &index) in ring.iter().enumerate() {
                 nodes.at.push(points[index as usize]);
@@ -195,6 +284,9 @@ impl Nodes {
                 nodes.before.push(first + (k + ring.len() - 1) % ring.len());
                 nodes.after.push(first + (k + 1) % ring.len());
                 nodes.ring.push(which);
+                nodes
+                    .end
+                    .push(!chain.closed && (k == 0 || k + 1 == ring.len()));
             }
             nodes.ranges.push(first..nodes.at.len());
         }
@@ -202,12 +294,18 @@ impl Nodes {
         nodes
     }
 
+    /// Whether the ring of `node` can do with a point less.
+    fn spare(&self, node: usize) -> bool {
+        let ring = self.ring[node];
+        self.left[ring] > self.least[ring]
+    }
+
     /// Queue `node` with how far dropping it moves its ring, if within the
     /// tolerance.
     fn queue(&mut self, node: usize, tolerance: Scalar, queue: &mut Queue) {
         self.stamp[node] += 1;
         let (a, c) = (self.before[node], self.after[node]);
-        if a == c || self.left[self.ring[node]] <= 3 {
+        if self.end[node] || a == c || !self.spare(node) {
             return;
         }
         let (from, to) = (self.at[a], self.at[c]);
@@ -245,7 +343,7 @@ impl Nodes {
     /// Whether no other point left lies in the closed triangle that dropping
     /// `node` sweeps.
     fn free(&self, node: usize) -> bool {
-        if self.left[self.ring[node]] <= 3 {
+        if !self.spare(node) {
             return false;
         }
         let (a, c) = (self.before[node], self.after[node]);

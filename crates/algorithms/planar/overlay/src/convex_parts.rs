@@ -28,10 +28,18 @@ use crate::minkowski::orient;
 /// no certified decomposition was found.
 pub(crate) fn convex_parts(outer: &[Point2], holes: &[Vec<Point2>]) -> Option<Vec<Vec<Point2>>> {
     let outer = oriented(outer, true)?;
-    let holes: Vec<Vec<Point2>> = holes
+    let mut holes: Vec<Vec<Point2>> = holes
         .iter()
         .map(|h| oriented(h, false))
         .collect::<Option<_>>()?;
+    let mut outer = outer;
+    if !holes.is_empty() {
+        let all: Vec<Point2> = holes.iter().flatten().chain(&outer).copied().collect();
+        outer = noded(&outer, &all);
+        for hole in &mut holes {
+            *hole = noded(hole, &all);
+        }
+    }
     let bridged = bridge(outer.clone(), &holes)?;
     // Where clipping starts decides the triangles, and so how many pieces
     // the merge leaves: try several starts and keep the fewest pieces.
@@ -75,6 +83,30 @@ fn oriented(ring: &[Point2], ccw: bool) -> Option<Vec<Point2>> {
         out.reverse();
     }
     Some(out)
+}
+
+/// The ring with those of `points` that lie inside its edges as vertices, so
+/// that rings which touch do so at a vertex of both.
+fn noded(ring: &[Point2], points: &[Point2]) -> Vec<Point2> {
+    let mut out = Vec::with_capacity(ring.len());
+    for (i, &a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let from = out.len();
+        out.push(a);
+        out.extend(
+            points.iter().copied().filter(|&p| {
+                p != a && p != b && within_box(a, b, p) && orient(a, b, p) == Sign::Zero
+            }),
+        );
+        // In line, so in order by the coordinates, up or down with the edge.
+        out[from..].sort_by(|p, q| {
+            let axis =
+                |p: f64, q: f64, up: bool| if up { p.total_cmp(&q) } else { q.total_cmp(&p) };
+            axis(p.x, q.x, a.x <= b.x).then(axis(p.y, q.y, a.y <= b.y))
+        });
+        out.dedup();
+    }
+    out
 }
 
 /// Whether `p` lies on the closed segment `a b`, given that the three are
@@ -130,8 +162,9 @@ fn in_cone(prev: Point2, v: Point2, next: Point2, h: Point2) -> bool {
 }
 
 /// The outer ring (counter-clockwise) with every hole (clockwise) spliced
-/// in along a bridge from the hole's rightmost vertex to a vertex it sees
-/// to its right: a weakly simple ring whose bridges are walked both ways.
+/// in: at a vertex it touches the ring in, or along a bridge from the hole's
+/// rightmost vertex to a vertex it sees to its right. A weakly simple ring
+/// whose bridges are walked both ways.
 fn bridge(mut ring: Vec<Point2>, holes: &[Vec<Point2>]) -> Option<Vec<Point2>> {
     // Rightmost hole first, so a later hole's bridge never needs a vertex
     // of a hole not yet spliced in.
@@ -147,6 +180,12 @@ fn bridge(mut ring: Vec<Point2>, holes: &[Vec<Point2>]) -> Option<Vec<Point2>> {
     });
     for (rank, &hi) in order.iter().enumerate() {
         let hole = &holes[hi];
+        if let Some((j, k)) = touch(&ring, hole) {
+            let after: Vec<Point2> = ring.split_off(j + 1);
+            ring.extend((1..=hole.len()).map(|i| hole[(k + i) % hole.len()]));
+            ring.extend(after);
+            continue;
+        }
         let at = right(hole);
         let h = hole[at];
         // Every edge a bridge must keep clear of: the ring so far, and
@@ -193,10 +232,21 @@ fn bridge(mut ring: Vec<Point2>, holes: &[Vec<Point2>]) -> Option<Vec<Point2>> {
     Some(ring)
 }
 
+/// A vertex `j` of the ring and `k` of the hole at the same point, where the
+/// hole lies in the ring's corner.
+fn touch(ring: &[Point2], hole: &[Point2]) -> Option<(usize, usize)> {
+    let n = ring.len();
+    (0..n).find_map(|j| {
+        let (before, after) = (ring[(j + n - 1) % n], ring[(j + 1) % n]);
+        let k = hole.iter().position(|&h| h == ring[j])?;
+        in_cone(before, ring[j], after, hole[(k + 1) % hole.len()]).then_some((j, k))
+    })
+}
+
 /// Triangles of a (weakly) simple counter-clockwise ring by ear clipping:
 /// a vertex is clipped when it turns left and no other vertex, by
 /// coordinates distinct from the three corners, lies in the closed
-/// triangle.
+/// triangle, nor an edge leaves another vertex at the same point into it.
 fn ear_clip(ring: &[Point2], start: usize) -> Option<Vec<[Point2; 3]>> {
     let mut live: Vec<usize> = (0..ring.len()).collect();
     let mut triangles = Vec::with_capacity(ring.len().saturating_sub(2));
@@ -207,10 +257,16 @@ fn ear_clip(ring: &[Point2], start: usize) -> Option<Vec<[Point2; 3]>> {
         let (ia, ib, ic) = ((at + n - 1) % n, at % n, (at + 1) % n);
         let (a, b, c) = (ring[live[ia]], ring[live[ib]], ring[live[ic]]);
         let ear = orient(a, b, c) == Sign::Positive
-            && !live.iter().any(|&k| {
-                let p = ring[k];
+            && !(0..n).any(|k| {
+                let p = ring[live[k]];
+                if p == b {
+                    let into = |q: Point2| {
+                        orient(a, b, q) == Sign::Positive && orient(b, c, q) == Sign::Positive
+                    };
+                    return k != ib
+                        && (into(ring[live[(k + n - 1) % n]]) || into(ring[live[(k + 1) % n]]));
+                }
                 p != a
-                    && p != b
                     && p != c
                     && orient(a, b, p) != Sign::Negative
                     && orient(b, c, p) != Sign::Negative

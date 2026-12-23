@@ -130,13 +130,6 @@ effort = "Medium"
 number = 134
 
 [[issue]]
-key = "polygon-partition-simplify"
-title = "Polygon partition, polyline simplification and snap rounding"
-priority = "Low"
-effort = "Medium"
-number = 135
-
-[[issue]]
 key = "shape-healing-brep"
 title = "B-rep shape healing: sewing, tolerance repair and small-feature removal"
 priority = "Medium"
@@ -1048,12 +1041,11 @@ cgal = ["Minkowski_sum_2"]
 id = "F7"
 area = "planar"
 name = "polygon partition (convex/monotone)"
-level = "absent"
-summary = "No convex or monotone polygon partition algorithm found; the CDT-based triangulation (E1) fully partitions into triangles but that is a different, finer-grained capability."
-evidence = []
+level = "implemented"
+summary = "Region::convex_parts cuts a region with holes, touching ones too, into convex pieces along diagonals between its own vertices (Hertel and Mehlhorn 1983: at most four times the fewest), every decision exact and the tiling certified; None where no certified cut was found. A convex piece is monotone in every direction. Not offered: the fewest pieces possible, which CGAL finds for polygons without holes."
+evidence = ["crates/algorithms/planar/overlay/src/region.rs::convex_parts", "crates/algorithms/planar/overlay/tests/convex_parts.rs", "scripts/probe_partition_mutants.py"]
 occt = []
 cgal = ["Partition_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F8"
@@ -1069,23 +1061,21 @@ cgal = ["Visibility_2"]
 id = "F9"
 area = "planar"
 name = "snap rounding"
-level = "narrow"
-summary = "Binary64-grid snap rounding of exact arrangements; no user pixel size, no crossing input: snap_round routes straight, pairwise interior-disjoint edges (a boundary subgraph of an arrangement) through the hot cells of the binary64 tensor grid they meet, decided exactly (half-open cells, ties to even), arranges the fragments and refuses a crossing left among them; class_boundary nets a class's chain per fragment and check_winding certifies winding 0 or 1. The result carries a displacement bound in the maximum norm. Used by the visible face regions (ADR 0100), free faces (ADR 0109) and mesh sections (#435)."
-evidence = ["crates/algorithms/planar/exact-arrangement/src/snap.rs::snap_round", "crates/algorithms/planar/exact-arrangement/src/trace.rs::check_winding", "crates/algorithms/planar/exact-arrangement/tests/snap.rs", "scripts/probe_snap_rounding_mutants.py"]
+level = "implemented"
+summary = "snap_to_pixels rounds straight segments, which may cross and overlap, to pixels of a size given, on exact points: polylines through the hot pixels' centres, as whole multiples of the size, within half a pixel and meeting in vertices only. snap_round routes the pairwise interior-disjoint edges of an exact arrangement through the hot cells of the binary64 grid itself and carries a displacement bound; class_boundary nets a class's chain per fragment and check_winding certifies winding 0 or 1 (ADR 0100, ADR 0109, #435). Not covered: iterated rounding, which keeps centres half a pixel from other polylines."
+evidence = ["crates/algorithms/planar/exact-arrangement/src/pixel.rs::snap_to_pixels", "crates/algorithms/planar/exact-arrangement/src/snap.rs::snap_round", "crates/algorithms/planar/exact-arrangement/src/trace.rs::check_winding", "crates/algorithms/planar/exact-arrangement/tests/pixel.rs", "crates/algorithms/planar/exact-arrangement/tests/snap.rs", "scripts/probe_partition_mutants.py", "scripts/probe_snap_rounding_mutants.py"]
 occt = []
 cgal = ["Snap_rounding_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F10"
 area = "planar"
 name = "polyline simplification"
-level = "narrow"
-summary = "simplify_rings drops points of closed rings within a tolerance that bounds the distance both ways, sweeping no other ring's point (decided exactly), so rings keep their topology (#495, ADR 0114). Not covered: open polylines, and a target count of points."
-evidence = ["crates/algorithms/planar/triangulate/src/simplify.rs::simplify_rings", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py"]
+level = "implemented"
+summary = "simplify_chains drops points of polylines and closed rings within a tolerance that bounds the distance both ways, down to a count of points where one is given, sweeping no other chain's point (decided exactly), so chains keep their topology and lines their ends; simplify_rings is the case of rings (#495, ADR 0114)."
+evidence = ["crates/algorithms/planar/triangulate/src/simplify.rs::simplify_chains", "crates/algorithms/planar/triangulate/src/simplify.rs::simplify_rings", "crates/algorithms/planar/triangulate/tests/chains.rs", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_partition_mutants.py", "scripts/probe_point_outline_mutants.py"]
 occt = []
 cgal = ["Polyline_simplification_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F11"

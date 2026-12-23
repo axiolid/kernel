@@ -330,6 +330,40 @@ impl Region {
         self.polygons.len()
     }
 
+    /// The region cut into convex pieces along diagonals between its own vertices, which move by
+    /// nothing: each piece counter-clockwise, none overlapping another, together the region. A convex
+    /// piece is monotone in every direction, so this is the monotone partition too.
+    ///
+    /// Triangles are merged while they stay convex (Hertel and Mehlhorn 1983), so there are at most
+    /// four times the fewest pieces possible, and usually about as many. The triangles come from ear
+    /// clipping, whose time grows with the square of a polygon's vertices at least; a
+    /// thousand are well within reach. Every decision is exact and the tiling is certified.
+    /// Corners that are in line but for their rounding leave slivers between them.
+    /// `None` where a polygon was not cut with that certificate, as where rounding left
+    /// its holes crossing it.
+    ///
+    /// ```
+    /// use axiolid_core::{Point2, Tolerance};
+    /// use axiolid_overlay::{Polygon, Region, Ring};
+    ///
+    /// // An L.
+    /// let points = [(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)];
+    /// let outer = Ring { points: points.map(Point2::from).to_vec() };
+    /// let l = Region::new(vec![Polygon { outer, holes: vec![] }], Tolerance::METRE)?;
+    /// assert_eq!(l.convex_parts().expect("a simple polygon").len(), 2);
+    /// # Ok::<(), axiolid_overlay::OverlayError>(())
+    /// ```
+    #[must_use]
+    pub fn convex_parts(&self) -> Option<Vec<Ring>> {
+        let mut parts = Vec::new();
+        for polygon in &self.polygons {
+            let holes: Vec<Vec<Point2>> = polygon.holes.iter().map(|h| h.points.clone()).collect();
+            let pieces = crate::convex_parts::convex_parts(&polygon.outer.points, &holes)?;
+            parts.extend(pieces.into_iter().map(|points| Ring { points }));
+        }
+        Some(parts)
+    }
+
     /// Every boundary ring, outer boundaries first then holes.
     #[must_use]
     pub fn boundary_rings(&self) -> Vec<Ring> {
