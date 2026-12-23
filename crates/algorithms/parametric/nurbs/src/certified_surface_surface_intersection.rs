@@ -154,9 +154,12 @@ pub enum CertifiedSurfaceSurfaceIntersection3 {
 /// Certify bounded intersections of two clamped, internally continuous NURBS surfaces.
 ///
 /// Coordinate-hull exclusion is available for general polynomial and positive-weight
-/// rational inputs. Complete traced segments currently require single-span polynomial
-/// affine patches. Non-affine, multispan, coincident, tangential, corner-owned, and
-/// proof-insufficient candidates remain [`Unresolved`](CertifiedSurfaceSurfaceIntersection3::Unresolved).
+/// rational inputs. Traced segments require polynomial surfaces of degree one whose pieces are
+/// affine, as folded plates are; there is one per pair of pieces that cross, and two that go on
+/// over a crease share an end there. A crease may be a single knot, or one of multiplicity two
+/// whose pieces meet; a gap is refused as invalid. Non-affine, coincident, tangential,
+/// corner-owned, and proof-insufficient candidates remain
+/// [`Unresolved`](CertifiedSurfaceSurfaceIntersection3::Unresolved).
 pub fn intersect_surface_surface_certified(
     first: &BSplineSurface,
     second: &BSplineSurface,
@@ -184,66 +187,90 @@ pub fn intersect_surface_surface_certified(
     let visited_patch_pairs = u32::try_from(pair_count).map_err(|_| GeomError::BudgetExceeded {
         resource: "certified surface/surface refinement budget",
     })?;
+    let mut traces: Vec<TransverseSurfaceSurfaceTrace3> = Vec::new();
     let mut candidates = Vec::new();
     candidates
         .try_reserve_exact(pair_count)
         .map_err(|_| allocation_error("certified surface/surface candidate allocation"))?;
-    for first_patch in &first_patches {
-        for second_patch in &second_patches {
-            if !patches_are_disjoint(first_patch, second_patch)? {
+    let mut boundary_queries = 0u8;
+    for (i, first_patch) in first_patches.iter().enumerate() {
+        for (j, second_patch) in second_patches.iter().enumerate() {
+            if patches_are_disjoint(first_patch, second_patch)? {
+                continue;
+            }
+            let pieces = affine_piece(first, i).zip(affine_piece(second, j));
+            let normal_lower = normal_cross_squared_lower_bound(first_patch, second_patch)?;
+            let Some((one, other)) = pieces.filter(|_| normal_lower > 0.0) else {
+                candidates.push(parameter_box(first_patch, second_patch));
+                continue;
+            };
+            boundary_queries = boundary_queries.saturating_add(BOUNDARY_QUERY_COUNT);
+            let (found, resolved) = match trace_affine_pair(&one, &other, options, normal_lower)? {
+                AffineTraceOutcome::Complete(found) => (found, true),
+                AffineTraceOutcome::Unresolved(found) => (found, false),
+            };
+            for trace in found {
+                // One along a crease is met from either side of it.
+                let same = |known: &TransverseSurfaceSurfaceTrace3| {
+                    endpoint_boxes_overlap(&known.start, &trace.start)
+                        && endpoint_boxes_overlap(&known.end, &trace.end)
+                };
+                if !traces.iter().any(same) {
+                    traces.push(trace);
+                }
+            }
+            if !resolved {
                 candidates.push(parameter_box(first_patch, second_patch));
             }
         }
     }
     if candidates.is_empty() {
-        return Ok(CertifiedSurfaceSurfaceIntersection3::Complete {
-            traces: Vec::new(),
+        Ok(CertifiedSurfaceSurfaceIntersection3::Complete {
+            traces,
             visited_patch_pairs,
-            boundary_queries: 0,
-        });
-    }
-    if candidates.len() != 1
-        || first_patches.len() != 1
-        || second_patches.len() != 1
-        || !is_exact_single_span_affine(first)
-        || !is_exact_single_span_affine(second)
-    {
-        return unresolved(candidates, visited_patch_pairs, 0);
-    }
-    let normal_lower = normal_cross_squared_lower_bound(&first_patches[0], &second_patches[0])?;
-    if normal_lower <= 0.0 {
-        return unresolved(candidates, visited_patch_pairs, 0);
-    }
-    match trace_affine_pair(first, second, options, normal_lower)? {
-        AffineTraceOutcome::Complete(traces) => {
-            Ok(CertifiedSurfaceSurfaceIntersection3::Complete {
-                traces,
-                visited_patch_pairs,
-                boundary_queries: BOUNDARY_QUERY_COUNT,
-            })
-        }
-        AffineTraceOutcome::Unresolved(traces) => {
-            Ok(CertifiedSurfaceSurfaceIntersection3::Unresolved {
-                traces,
-                candidate_boxes: candidates,
-                visited_patch_pairs,
-                boundary_queries: BOUNDARY_QUERY_COUNT,
-            })
-        }
+            boundary_queries,
+        })
+    } else {
+        Ok(CertifiedSurfaceSurfaceIntersection3::Unresolved {
+            traces,
+            candidate_boxes: candidates,
+            visited_patch_pairs,
+            boundary_queries,
+        })
     }
 }
 
-fn unresolved(
-    candidate_boxes: Vec<SurfaceSurfaceParameterBox>,
-    visited_patch_pairs: u32,
-    boundary_queries: u8,
-) -> GeomResult<CertifiedSurfaceSurfaceIntersection3> {
-    Ok(CertifiedSurfaceSurfaceIntersection3::Unresolved {
-        traces: Vec::new(),
-        candidate_boxes,
-        visited_patch_pairs,
-        boundary_queries,
-    })
+/// The piece `index` of a surface, counted as its patches are, `v` fastest, as a surface of its
+/// own; `None` where it is not affine.
+fn affine_piece(surface: &BSplineSurface, index: usize) -> Option<BSplineSurface> {
+    if surface.u_degree != 1 || surface.v_degree != 1 || surface.weights.is_some() {
+        return None;
+    }
+    let spans = surface.v_knots.len() - 1;
+    let (u, v) = (index / spans, index % spans);
+    // The control point a span starts at: the last of its knot's.
+    let first = |multiplicities: &[u32], span: usize| -> Option<usize> {
+        let knots: u32 = multiplicities[..=span].iter().sum();
+        usize::try_from(knots).ok()?.checked_sub(2)
+    };
+    let row = first(&surface.u_multiplicities, u)?;
+    let column = first(&surface.v_multiplicities, v)?;
+    let rows = surface.control_points.get(row..row + 2)?;
+    let rows: Option<Vec<Vec<Point3>>> = rows
+        .iter()
+        .map(|row| Some(row.get(column..column + 2)?.to_vec()))
+        .collect();
+    let piece = BSplineSurface {
+        control_points: rows?,
+        u_knots: surface.u_knots[u..u + 2].to_vec(),
+        u_multiplicities: vec![2, 2],
+        v_knots: surface.v_knots[v..v + 2].to_vec(),
+        v_multiplicities: vec![2, 2],
+        u_closed: false,
+        v_closed: false,
+        ..surface.clone()
+    };
+    is_exact_single_span_affine(&piece).then_some(piece)
 }
 
 fn allocation_error(resource: &'static str) -> GeomError {

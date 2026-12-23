@@ -64,7 +64,7 @@ It does **not** implement or claim:
 - general tangency, coincidence, or overlap classification;
 - ownership/deduplication for patch, knot, periodic, or trim boundaries;
 - periodic curve/surface solving;
-- full-multiplicity internal knots or discontinuous span joins;
+- discontinuous span joins;
 - surface/surface intersection or intersection-curve tracing;
 - pcurve construction, face splitting, trimming, or watertight B-rep integration;
 - globally certified surface closest-point projection.
@@ -76,3 +76,23 @@ Those capabilities require separate contracts and tests. They must consume this 
 - `crates/algorithms/parametric/nurbs/tests/certified_curve_surface_intersection.rs`
 - tensor refinement/partial tests in `crates/algorithms/parametric/nurbs/src/certified_surface_bezier.rs`
 - public exports from `crates/algorithms/parametric/nurbs/src/lib.rs`
+
+## Amendment 2026-12-23: joints (#209)
+
+- **Accepted.** An internal knot of the degree and one more, as a composite profile is written, where
+  the pieces meet: exactly, in the point of a curve, in the points and the proportions of the weights
+  along a surface. A gap is refused as `InvalidInput`.
+- **Roots on a knot.** A root where a corner or a crease runs through it lies on the side of every box
+  about it and was left `Unresolved`. The Krawczyk operator is taken over all the pieces a box across
+  the knots meets, with an interval Jacobian that holds each of theirs; for a map that is continuous
+  and smooth on each piece its proof is the same (`certified_joint_roots.rs`). The root is reported
+  once, and whatever else lies in its box holds none. Where some mix of the directions on two sides is
+  singular, as at a crease only touched, the root stays a candidate.
+- **Roots on an edge of the domain.** The reduced solve on an edge was centred on the middle of the
+  patch, not on the edge, and so could certify a point off the surface; and a box was taken as done with
+  its edge root, whatever else it held. It is centred on the edge now, all three equations are checked,
+  and the box is done only where the operator, with the surface continued past its edge by reflection,
+  shows that it holds one root at most.
+- **Surfaces.** Two surfaces of degree one with affine pieces are traced pair by pair of pieces.
+- **Checked** on 400 random polylines over folded strips, whose crossings are known: 327 decided, none
+  lost, invented or doubled, 8 left with candidates. `scripts/probe_joint_roots_mutants.py`.

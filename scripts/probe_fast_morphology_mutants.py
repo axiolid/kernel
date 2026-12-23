@@ -27,6 +27,8 @@ Equivalent mutants, deliberately not listed:
   the same test;
 - proposals reaching a sixteenth of the disc by depth (#340): what is deeper
   is proposed as needles joined over their valleys (#483);
+- the exact route joining at a distance of zero: it proposes no needle, so what a
+  chord spans is within its depth and the join asks for no more;
 - the order of the halving limits over the supports: the bound is a
   minimum over all of them.
 - the box of a part in `Along::merged` with its corners on one side of the
@@ -187,8 +189,6 @@ MUTANTS = [
     ('no needle proposed past the reach', C,
      '    if reach.needle.is_nan() || reach.needle <= 0.0 {\n        return false;',
      '    if true {\n        return false;', ALL),
-    ('the exact route joins across a valley on the chord', C,
-     'let join = reach.needle > 0.0 && over', 'let join = over', ALL),
     ('a needle of any width proposed', C,
      '    len <= reach.needle && spans.lo >= -lean && spans.hi <= len + lean',
      '    spans.lo >= -lean && spans.hi <= len + lean', ALL),

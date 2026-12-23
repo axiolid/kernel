@@ -9,6 +9,19 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- The certified queries of curves and surfaces take an internal knot whose multiplicity is the degree
+  and one more, as composite profiles have, where the pieces meet there. They refused it (#209).
+- `intersect_curve_surface_certified` certifies a root where a corner of the curve or a crease of the
+  surface runs through it, once, and left it unresolved before. `intersect_surface_surface_certified`
+  traces folded surfaces piece by piece (#209, ADR 0027).
+
+### Fixed
+
+- `intersect_curve_surface_certified` could certify a point off the surface as a root on its edge, and
+  drop other roots of the box about a root on the edge (#209).
+
 ## [0.3.15] - 2026-12-23
 
 ### Changed
