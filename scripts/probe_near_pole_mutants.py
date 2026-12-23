@@ -9,7 +9,7 @@ import probe_lib
 B = "crates/algorithms/construction/brep-boolean/src/"
 L, R, C, S = B + "lib.rs", B + "report.rs", B + "consistency.rs", B + "split.rs"
 M = "crates/algorithms/query/measure/src/exact_face.rs"
-TESTS = ["-p", "axiolid-brep-boolean", "-p", "axiolid-evaluate", "--release", "--test", "cone_apex",
+TESTS = ["-p", "axiolid-brep-boolean", "-p", "axiolid-evaluate", "--release", "--lib", "--test", "cone_apex",
          "--test", "poles", "--test", "section_beside_pole", "--test", "curved", "--test", "quadrics",
          "--test", "split_faces", "--test", "openings"]
 COMPILE = ["-p", "axiolid-mesh-compile", "--release", "--lib", "--test", "boolean_deviation", "--",

@@ -1340,7 +1340,8 @@ fn join_loose_ends(
                 // Near on the surface too, not across a seam, a thin tube or a pole.
                 let (here, there, off) = (steps(p)?, steps(q)?, (p - q).abs());
                 let along = here.max(there) * off;
-                let at_pole = here.x.min(there.x) <= report::rounding();
+                let floor = report::rounding().max(1e-15 * (1.0 + here.y));
+                let at_pole = here.x.min(there.x) <= floor;
                 if off.x < PI && along.x + along.y <= PI * reach && (!at_pole || off.x <= 1e-7) {
                     nearest = Some((gap, i));
                 }
@@ -1696,4 +1697,151 @@ pub(crate) fn inside_polygon(polygon: &[Point2], p: Point2) -> bool {
         }
     }
     inside
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axiolid_core::{Frame3, Vec3};
+    use axiolid_curve::Line3;
+    use axiolid_surface::{Plane, Sphere};
+    use core::f64::consts::FRAC_PI_2;
+
+    const WORLD: Frame3 = Frame3 {
+        origin: Point3::ZERO,
+        x: Vec3::X,
+        y: Vec3::Y,
+        z: Vec3::Z,
+    };
+
+    /// A piece straight in the parameters; its curve is not read here.
+    fn piece(from: (Scalar, Scalar), to: (Scalar, Scalar), source: PieceSource) -> Piece {
+        let (from, to) = (Point2::from(from), Point2::from(to));
+        Piece {
+            curve: Curve3::Line(Line3 {
+                origin: Point3::ZERO,
+                direction: Vec3::X,
+            }),
+            span: Interval::new(0.0, 1.0),
+            pcurve: Curve2::Line(Line2 {
+                origin: from,
+                direction: to - from,
+            }),
+            pspan: Interval::new(0.0, 1.0),
+            source,
+        }
+    }
+
+    fn unit_sphere() -> Surface {
+        Surface::Sphere(Sphere {
+            frame: WORLD,
+            radius: 1.0,
+        })
+    }
+
+    /// Where the pieces' ends are joined to, and how far the report says they moved.
+    fn joined(
+        surface: &Surface,
+        vertices: &[(Scalar, Scalar)],
+        ends: &[[usize; 2]],
+    ) -> (Vec<[usize; 2]>, Scalar) {
+        let session = report::open(&[], Tolerance::METRE);
+        let vertices: Vec<(Point2, Point3)> = vertices
+            .iter()
+            .map(|&(u, v)| (Point2::new(u, v), surface_point(surface, u, v).unwrap()))
+            .collect();
+        let section = piece((0.0, 0.0), (1.0, 0.0), PieceSource::Section(0));
+        let pieces = vec![(section, true); ends.len()];
+        let mut ends = ends.to_vec();
+        join_loose_ends(surface, &pieces, &vertices, &mut ends, Tolerance::METRE).unwrap();
+        (ends, session.finish().unwrap().linear())
+    }
+
+    #[test]
+    fn a_loose_end_joins_the_nearest_vertex_and_says_how_far() {
+        let plane = Surface::Plane(Plane { frame: WORLD });
+        // Vertex 3 ends one section; 1 and 2 are beside it, the farther first. Both are met.
+        let at = [
+            (0.0, 0.0),
+            (1.0 + 6e-7, 0.0),
+            (1.0 - 3e-7, 0.0),
+            (1.0, 0.0),
+            (1.0, 2.0),
+        ];
+        let ends = [[0, 3], [1, 4], [2, 4], [1, 0], [2, 0]];
+        let (joined_to, moved) = joined(&plane, &at, &ends);
+        assert_eq!(joined_to, [[0, 2], [1, 4], [2, 4], [1, 0], [2, 0]]);
+        assert!((moved - 3e-7).abs() < 1e-15, "{moved:e}");
+
+        // Met by another piece, however near the others are, it stays, and nothing is read.
+        let met = [[0, 3], [1, 4], [2, 4], [1, 0], [2, 0], [3, 4]];
+        assert_eq!(joined(&plane, &at, &met), (met.to_vec(), 0.0));
+        // Nor is a vertex farther than the tolerance taken.
+        let far = [(0.0, 0.0), (1.0, 0.0), (1.0 + 2e-6, 0.0), (1.0, 2.0)];
+        let ends = [[0, 1], [2, 3], [2, 0], [3, 0]];
+        assert_eq!(joined(&plane, &far, &ends), (ends.to_vec(), 0.0));
+    }
+
+    #[test]
+    fn beside_a_pole_ends_join_round_it_but_not_across_the_seam() {
+        let sphere = unit_sphere();
+        let v = FRAC_PI_2 - 2e-7;
+        // A radian apart, two tenths of a micrometre from the pole: one point.
+        let ends = [[0, 1], [2, 0]];
+        let (joined_to, moved) = joined(&sphere, &[(0.0, 0.0), (1.0, v), (2.0, v)], &ends);
+        assert_eq!(joined_to, [[0, 2], [2, 0]]);
+        assert!(moved > 1e-7 && moved < 2.1e-7, "{moved:e}");
+        // On either side of the seam they are the ends of its two uses.
+        let seam = [(3.0, 0.0), (0.01, v), (TAU - 0.01, v)];
+        assert_eq!(joined(&sphere, &seam, &ends), (ends.to_vec(), 0.0));
+        // At the pole itself each angle is a vertex of its own.
+        let at_pole = [(0.0, 0.0), (1.0, FRAC_PI_2), (2.0, FRAC_PI_2)];
+        assert_eq!(joined(&sphere, &at_pole, &ends), (ends.to_vec(), 0.0));
+    }
+
+    #[test]
+    fn a_lone_end_beside_a_pole_is_at_it_unless_a_corner_is_there() {
+        let sphere = unit_sphere();
+        let near = FRAC_PI_2 - 5e-7;
+        let end = Point2::new(1.0, near);
+        let read = |corner: Option<(Scalar, Scalar)>, last: bool| {
+            let session = report::open(&[], Tolerance::METRE);
+            if last {
+                assert!(session.retry_reading_what_is_refused(Tolerance::METRE));
+            }
+            let pole = (0.0, FRAC_PI_2);
+            let mut pieces = vec![
+                (
+                    piece((1.0, 0.0), (1.0, near), PieceSource::Section(0)),
+                    true,
+                ),
+                (piece(pole, (TAU, pole.1), PieceSource::Collapsed), false),
+            ];
+            // Any edge will do for a boundary piece that starts at the corner.
+            let edge = {
+                let mut brep = axiolid_topology::BRep::<(), (), ()>::default();
+                let vertex = brep.add_vertex(axiolid_topology::Vertex {
+                    position: Point3::ZERO,
+                });
+                brep.add_edge(axiolid_topology::Edge {
+                    start: vertex,
+                    end: vertex,
+                    curve: None,
+                })
+            };
+            pieces.extend(
+                corner.map(|at| (piece(at, (4.0, 0.0), PieceSource::Boundary(edge)), false)),
+            );
+            let ends = [Point2::new(1.0, 0.0), end];
+            let found = ends_read_on_poles(&sphere, &pieces, &ends, Tolerance::METRE).unwrap();
+            (found, session.finish().unwrap().linear())
+        };
+        let (found, moved) = read(None, true);
+        assert_eq!(found, [(end, Point2::new(1.0, FRAC_PI_2))]);
+        assert!((moved - 5e-7).abs() < 1e-12, "{moved:e}");
+        // A corner of the boundary beside it is where it ends instead.
+        assert_eq!(read(Some((1.4, near)), true), (Vec::new(), 0.0));
+        // And no cut but the last reads it so.
+        assert_eq!(read(None, false), (Vec::new(), 0.0));
+    }
 }
