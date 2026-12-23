@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.17 (2026-12-23) |
+| Latest release | 0.1.18 (2026-12-23) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -51,11 +51,25 @@ results against them.
 
 ## Changes
 
-Latest release, 0.1.17 (2026-12-23):
+Latest release, 0.1.18 (2026-12-23):
+
+### Fixed
+
+- A block whose edge passes a cone's apex or a ball's pole within microns to nanometres cuts it at
+  every depth. It was refused in bands: `VertexOffCurve` from 2 to 80 micrometres, where the
+  sections are known to 3e-11, over the floor of an exact report; `Assembly` from 1 to 26
+  nanometres, where their ends lay radians apart round the apex; and an integral short of its
+  bound near 5 micrometres. A residue over the floor and within the tolerance is now recorded as
+  `IncidentPoint` once every other cut is refused. A section end is at the pole within the
+  rounding floor of it, no longer within a slack in its parameters (#528).
+- Where every other cut is refused, a section end that meets no other piece of its face joins the
+  nearest vertex within the tolerance, and the report says so. Ends were welded within 1e-7 of their parameters only, so a
+  cut whose sections were read a few tenths of a micrometre apart left the face unsplit: a wall
+  less a ring turned about an axis 1e-7 to 4e-7 rad off the wall's normal did not sew (#529).
 
 ### Changed
 
-- The section of a plane and a cone near flat keeps its space curve as its pcurve on the plane,
-  where the cone's two nappes lie micrometres apart: a cut that took 80 s takes 3 (#470).
+- Requires `axiolid-measure` 0.3.19 and `axiolid-evaluate` 0.3.29, whose integrals converge and
+  whose sections are found beside a pole.
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

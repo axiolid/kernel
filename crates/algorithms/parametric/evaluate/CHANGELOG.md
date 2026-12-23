@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.29] - 2026-12-23
+
 ### Changed
 
 - The derivative bounds of a B-spline surface over a box are read from its control net over the

@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.18 (2026-12-23) |
+| Latest release | 0.3.19 (2026-12-23) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,12 +42,12 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.18 (2026-12-23):
+Latest release, 0.3.19 (2026-12-23):
 
-### Changed
+### Fixed
 
-- The rounding of evaluated boundary points is read from `axiolid-evaluate` (#460).
-  No result changes.
-- Requires `axiolid-evaluate` 0.3.27, which states that rounding.
+- `exact_properties` converges on a face whose trim turns within microns of a cone's apex. The
+  trim's points are rounded by more than a step along it there, and that noise was multiplied by
+  the whole face under it; such a stretch is now measured from a line at its own start (#528).
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.60 (2026-12-23) |
+| Latest release | 0.3.61 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,31 +128,40 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.60 (2026-12-23):
+Latest release, 0.3.61 (2026-12-23):
 
 ### Added
 
-- A trim of a composite, a trim, a placed curve or a surface curve reads point and
-  arc-length selectors, for a polyline, a station and a sweep alike (#432, ADR 0101).
-- A trim of a polyline reads point selectors, and a sweep range on a closed polyline cuts it
-  open. Both were refused (#524).
-
-### Fixed
-
-- A trim of a closed polyline or B-spline whose selectors run against its sense goes round
-  through the curve's seam, as a trim of a circle does. It kept the part the trim leaves out,
-  and reported nothing. A curve is closed where its ends meet, whatever it is flagged as
-  (#524, ADR 0101).
-- A sweep along a trim across the seam of a circle or an ellipse that a surface curve or a
-  placement carries runs along that arc, not its complement (#524).
-- A solid cut by a revolution about an axis tilted by up to a hundredth has an exact result, and
-  its mesh a certified bound. The boolean refused it, for its operand's corners were off their
-  own surfaces by up to the tolerance (#470).
+- A curved face on a B-spline surface that ends in a point (a degenerate patch, as STEP files
+  round a corner with) is tessellated with a certified bound, whichever parameter the collapsed
+  edge runs along, with and without pcurves (#499, ADR 0112).
+- A curved face between two poles of its surface whose edges carry no pcurves (a lune, half a ball)
+  is meshed on the side its loop has on its left. A reversed one needs a reversed planar face in
+  the same B-rep to say which way its producer walks such loops, and is refused without (#500, ADR
+  0115).
 
 ### Changed
 
-- Requires `axiolid-construct` 0.4.3 and `axiolid-brep-boolean` 0.1.17, and with them
-  `axiolid-curve` 0.3.13, `axiolid-evaluate` 0.3.28 and `axiolid-nurbs` 0.3.12, which the exact
-  results of slightly tilted revolutions rest on.
+- B-spline faces are certified with fewer triangles: a rational octant of a ball within 1e-3
+  takes 3,156 where it took 8,380 (#499).
+- An edge without a pcurve on any face is sampled closely only where it needs it. Quarter arcs
+  ruled 1:0.03 take 9,134 triangles where they took 49,366, and 10:0.03, which ran out of
+  vertices after 220 s, are certified in 0.65 s (#497, ADR 0110).
+- A curved face whose edges carry no pcurves is certified within the chord budget: it reported up
+  to 1.7 times it, its edges having taken all of it (#497).
+- Requires `axiolid-brep-boolean` 0.1.18, which cuts a wall by a slightly tilted ring (#529) and
+  blocks microns past a cone's apex (#528), and `axiolid-evaluate` 0.3.29 for the tighter bounds.
+
+### Fixed
+
+- A reversed planar face of a graph B-rep whose loop runs about the face's normal, as STEP and IFC
+  write it (`SameSense = .F.`), is no longer meshed inside out, and a reversed bound turns its loop
+  and not a curved face. Solids with such faces came out inverted or `OpenSolid` (#531, ADR 0115).
+- A face round the rest of a sphere from a loop at its pole, with no seam, is refused by name. It
+  was meshed as the region the loop encloses (#500).
+- A wall less a ring turned about an axis 2e-8 to 1e-6 rad off its normal is certified. A gap in
+  an exact face's loop is measured along each parameter at the surface's own rate there, not at
+  the larger of the two, which made a gap along a tube's height as many times longer as its
+  radius (#529).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

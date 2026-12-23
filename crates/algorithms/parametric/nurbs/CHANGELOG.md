@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-23
+
 ### Added
 
 - `remove_knot2/3`, `reduce_degree2/3` and `reduce_surface_degree_u/v` take rational splines. They

@@ -8,7 +8,7 @@ Analytic and spline curve/surface evaluation, jets, and inversion.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.28 (2026-12-23) |
+| Latest release | 0.3.29 (2026-12-23) |
 | crates.io | [`axiolid-evaluate`](https://crates.io/crates/axiolid-evaluate) |
 | Facade | [`axiolid`](./axiolid) feature `evaluate` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -45,12 +45,18 @@ intrinsics, threading or feature gates.
 
 ## Changes
 
-Latest release, 0.3.28 (2026-12-23):
+Latest release, 0.3.29 (2026-12-23):
+
+### Changed
+
+- The derivative bounds of a B-spline surface over a box are read from its control net over the
+  box itself, not from the nets of the knot spans the box meets. They are never looser, and far
+  tighter for a small box in a large span (#499).
 
 ### Fixed
 
-- `surface::invert` finds a point on a cone steeper than it is long to the point's own rounding.
-  It read the height alone, whose rounding is the slope times as much in the radius, and refused
-  points on a cone near flat (#470).
+- `locate3` and `invert3` find the end of a traced section beside a pole of its carrier. A length
+  far within the tolerance is an angle there that takes the point past the last cell, and the
+  point was refused as off the curve (#528).
 
 Full history: [`crates/algorithms/parametric/evaluate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/evaluate/CHANGELOG.md)

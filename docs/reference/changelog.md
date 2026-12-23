@@ -346,6 +346,27 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-boolean
 
+### 0.1.18 - 2026-12-23
+
+### Fixed
+
+- A block whose edge passes a cone's apex or a ball's pole within microns to nanometres cuts it at
+  every depth. It was refused in bands: `VertexOffCurve` from 2 to 80 micrometres, where the
+  sections are known to 3e-11, over the floor of an exact report; `Assembly` from 1 to 26
+  nanometres, where their ends lay radians apart round the apex; and an integral short of its
+  bound near 5 micrometres. A residue over the floor and within the tolerance is now recorded as
+  `IncidentPoint` once every other cut is refused. A section end is at the pole within the
+  rounding floor of it, no longer within a slack in its parameters (#528).
+- Where every other cut is refused, a section end that meets no other piece of its face joins the
+  nearest vertex within the tolerance, and the report says so. Ends were welded within 1e-7 of their parameters only, so a
+  cut whose sections were read a few tenths of a micrometre apart left the face unsplit: a wall
+  less a ring turned about an axis 1e-7 to 4e-7 rad off the wall's normal did not sew (#529).
+
+### Changed
+
+- Requires `axiolid-measure` 0.3.19 and `axiolid-evaluate` 0.3.29, whose integrals converge and
+  whose sections are found beside a pole.
+
 ### 0.1.17 - 2026-12-23
 
 ### Changed
@@ -2940,6 +2961,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-evaluate
 
+### 0.3.29 - 2026-12-23
+
+### Changed
+
+- The derivative bounds of a B-spline surface over a box are read from its control net over the
+  box itself, not from the nets of the knot spans the box meets. They are never looser, and far
+  tighter for a small box in a large span (#499).
+
+### Fixed
+
+- `locate3` and `invert3` find the end of a traced section beside a pole of its carrier. A length
+  far within the tolerance is an angle there that takes the point past the last cell, and the
+  point was refused as off the curve (#528).
+
 ### 0.3.28 - 2026-12-23
 
 ### Fixed
@@ -4711,6 +4746,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-measure
 
+### 0.3.19 - 2026-12-23
+
+### Fixed
+
+- `exact_properties` converges on a face whose trim turns within microns of a cone's apex. The
+  trim's points are rounded by more than a step along it there, and that noise was multiplied by
+  the whole face under it; such a stretch is now measured from a line at its own start (#528).
+
 ### 0.3.18 - 2026-12-23
 
 ### Changed
@@ -5490,6 +5533,42 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.61 - 2026-12-23
+
+### Added
+
+- A curved face on a B-spline surface that ends in a point (a degenerate patch, as STEP files
+  round a corner with) is tessellated with a certified bound, whichever parameter the collapsed
+  edge runs along, with and without pcurves (#499, ADR 0112).
+- A curved face between two poles of its surface whose edges carry no pcurves (a lune, half a ball)
+  is meshed on the side its loop has on its left. A reversed one needs a reversed planar face in
+  the same B-rep to say which way its producer walks such loops, and is refused without (#500, ADR
+  0115).
+
+### Changed
+
+- B-spline faces are certified with fewer triangles: a rational octant of a ball within 1e-3
+  takes 3,156 where it took 8,380 (#499).
+- An edge without a pcurve on any face is sampled closely only where it needs it. Quarter arcs
+  ruled 1:0.03 take 9,134 triangles where they took 49,366, and 10:0.03, which ran out of
+  vertices after 220 s, are certified in 0.65 s (#497, ADR 0110).
+- A curved face whose edges carry no pcurves is certified within the chord budget: it reported up
+  to 1.7 times it, its edges having taken all of it (#497).
+- Requires `axiolid-brep-boolean` 0.1.18, which cuts a wall by a slightly tilted ring (#529) and
+  blocks microns past a cone's apex (#528), and `axiolid-evaluate` 0.3.29 for the tighter bounds.
+
+### Fixed
+
+- A reversed planar face of a graph B-rep whose loop runs about the face's normal, as STEP and IFC
+  write it (`SameSense = .F.`), is no longer meshed inside out, and a reversed bound turns its loop
+  and not a curved face. Solids with such faces came out inverted or `OpenSolid` (#531, ADR 0115).
+- A face round the rest of a sphere from a loop at its pole, with no seam, is refused by name. It
+  was meshed as the region the loop encloses (#500).
+- A wall less a ring turned about an axis 2e-8 to 1e-6 rad off its normal is certified. A gap in
+  an exact face's loop is measured along each parameter at the surface's own rate there, not at
+  the larger of the two, which made a gap along a tube's height as many times longer as its
+  radius (#529).
 
 ### 0.3.60 - 2026-12-23
 
@@ -8791,6 +8870,30 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-nurbs
+
+### 0.3.13 - 2026-12-23
+
+### Added
+
+- `remove_knot2/3`, `reduce_degree2/3` and `reduce_surface_degree_u/v` take rational splines. They
+  work in homogeneous coordinates, and refuse where a weight would not stay positive (#202).
+
+### Changed
+
+- The deviation `remove_knot2/3` and `reduce_degree2/3` report is a bound at every parameter, read
+  off the control nets as for surfaces. It was the largest of 129 samples, which a curve can
+  exceed between them. For a knot or a degree that carries shape it is a few times larger, so a
+  tolerance just above the sampled deviation may now be refused (#202).
+
+### Fixed
+
+- `elevate_degree2/3`, `reduce_degree2/3` and their surface counterparts returned another curve
+  for one whose ends are not clamped, and `bezier_segments2/3` end pieces that were not Bezier.
+  They clamp it first (#202).
+- `remove_knot2/3` and `remove_surface_knot_u/v` panicked at a knot outside the domain of a spline
+  that is not clamped, and refuse it (#202).
+- A spline broken at a knot of multiplicity `degree + 1` is refused where it was elevated,
+  reduced or split into one with a wrong number of control points (#202).
 
 ### 0.3.12 - 2026-12-23
 

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-23
+
 ### Fixed
 
 - A block whose edge passes a cone's apex or a ball's pole within microns to nanometres cuts it at

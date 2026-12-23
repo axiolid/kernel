@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-23
+
 ### Fixed
 
 - `exact_properties` converges on a face whose trim turns within microns of a cone's apex. The

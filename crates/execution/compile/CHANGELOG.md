@@ -9,12 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.61] - 2026-12-23
+
 ### Added
 
 - A curved face on a B-spline surface that ends in a point (a degenerate patch, as STEP files
   round a corner with) is tessellated with a certified bound, whichever parameter the collapsed
   edge runs along, with and without pcurves (#499, ADR 0112).
-
 - A curved face between two poles of its surface whose edges carry no pcurves (a lune, half a ball)
   is meshed on the side its loop has on its left. A reversed one needs a reversed planar face in
   the same B-rep to say which way its producer walks such loops, and is refused without (#500, ADR
@@ -29,6 +30,8 @@ caret rule for `0.x` versions.
   vertices after 220 s, are certified in 0.65 s (#497, ADR 0110).
 - A curved face whose edges carry no pcurves is certified within the chord budget: it reported up
   to 1.7 times it, its edges having taken all of it (#497).
+- Requires `axiolid-brep-boolean` 0.1.18, which cuts a wall by a slightly tilted ring (#529) and
+  blocks microns past a cone's apex (#528), and `axiolid-evaluate` 0.3.29 for the tighter bounds.
 
 ### Fixed
 
@@ -41,9 +44,6 @@ caret rule for `0.x` versions.
   an exact face's loop is measured along each parameter at the surface's own rate there, not at
   the larger of the two, which made a gap along a tube's height as many times longer as its
   radius (#529).
-
-- Requires `axiolid-brep-boolean` 0.1.18, which cuts that wall, and blocks microns past a cone's
-  apex (#528), and `axiolid-evaluate` 0.3.29 for the tighter bounds (#499).
 
 ## [0.3.60] - 2026-12-23
 
