@@ -77,10 +77,10 @@ impl SignExpr for NormalComponent<'_> {
 }
 
 /// `n1·n2 - cosine·|n1|·|n2|` as the sign of `d + (-cosine)·sqrt(s)`.
-struct Crease<'a> {
-    first: &'a [Point3; 3],
-    second: &'a [Point3; 3],
-    cosine: f64,
+pub(crate) struct Crease<'a> {
+    pub first: &'a [Point3; 3],
+    pub second: &'a [Point3; 3],
+    pub cosine: f64,
 }
 
 impl SignExpr for Crease<'_> {

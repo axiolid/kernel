@@ -44,6 +44,7 @@
 //! `param` (parameters along an edge and their interval algebra), `edges`
 //! (topology and edge kinds), `groups` (face groups, planar ones derived), `broad` (candidate triangles from a BVH), `occlusion` (one edge against the triangles), `caps` (the cross-sections
 //! of solids a near plane cuts),
+//! `cuts` (the lines no mesh edge carries: crossings and cap outlines),
 //! `output` (correctly rounded endpoints), `prepare` (request validation and the
 //! scene shared with the visible-face operation), `provider` (the hidden-line
 //! provider itself), `faces` (the visible-face provider; its module docs give
@@ -51,6 +52,7 @@
 
 mod broad;
 mod caps;
+mod cuts;
 mod decide;
 mod edges;
 mod faces;

@@ -15,6 +15,10 @@
 //! - a triangle flagged [`Occlusion::SeeThrough`] occludes nothing; a visible
 //!   piece counts the see-through triangles in front of it (ADR 0111).
 //!
+//! The lines on which no mesh has an edge, where triangles cross and where a
+//! near plane cuts a solid, are listed by
+//! [`MeshHiddenLines::cut_lines`] for the same request ([`CutLine`], #474).
+//!
 //! Visible face regions are a separate operation, [`MeshVisibleFaces`]
 //! (ADR 0094), over the same view and meshes.
 //!
@@ -27,6 +31,7 @@
 
 pub mod conformance;
 mod contract;
+mod cut_lines;
 mod error;
 mod face_fixtures;
 mod faces;
@@ -38,6 +43,9 @@ pub use contract::{
     EdgeKind, EdgeSelection, HiddenLineEvidence, HiddenLineLimits, HiddenLineMesh,
     HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment, HiddenLineSource, MeshHiddenLines,
     MeshId, MeshRole, Occlusion, SourceEdge, TriangleOcclusion, View, ViewProjection, Visibility,
+};
+pub use cut_lines::{
+    CutLine, CutLineEvidence, CutLineOutcome, CutLineSelection, CutLineSource, SourceTriangle,
 };
 pub use error::{HiddenLineError, RefusedMesh};
 pub use faces::{

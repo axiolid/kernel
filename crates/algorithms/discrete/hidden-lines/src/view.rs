@@ -34,14 +34,20 @@ pub(crate) fn require_orthographic(
 /// One vertex in view space.
 ///
 /// The exact coordinates are homogeneous (ADR 0107): `[U, V, W, h]` stands
-/// for the point `(U / h, V / h, W / h)`. The first three are always the view
+/// for the point `(U / h, V / h, W / h)`. The first three are the view
 /// coordinates themselves. An orthographic view has `h = 1`; a perspective
 /// view has `h = -W`, so the point is its central projection onto the plane
 /// `W = -1` and `U / h`, `V / h` are the image coordinates.
+///
+/// A constructed point ([`Vert::constructed`]) is rational: its coordinates
+/// are `U`, `V`, `W` over its `scale`, and all four are given times it. It is
+/// an end of an edge only, never a corner of a triangle.
 #[derive(Debug, Clone)]
 pub(crate) struct Vert {
-    /// Exact `[U, V, W, h]`.
+    /// Exact `[U, V, W, h]`, times `scale` where there is one.
     pub exact: [Enclosed; 4],
+    /// The positive common denominator of a constructed point; `None` for one.
+    pub scale: Option<Enclosed>,
     /// Sound enclosures of the image coordinates and the depth: `[U, V, W]`
     /// of an orthographic vertex, `[U / h, V / h, W]` of a perspective one
     /// (the whole line for the image when `h` is not certainly positive).
@@ -92,6 +98,32 @@ impl Vert {
         let [u, v, w] = exact;
         Self {
             exact: [u, v, w, one()],
+            scale: None,
+            enc,
+        }
+    }
+
+    /// The point `space / scale` of view space, `scale` positive.
+    pub(crate) fn constructed(space: [Dyadic; 3], scale: Dyadic, perspective: bool) -> Self {
+        let [u, v, w] = space;
+        let h = if perspective { w.neg() } else { scale.clone() };
+        let exact = [u, v, w, h].map(Enclosed::new);
+        let scale = Enclosed::new(scale);
+        let over = |x: &Enclosed, by: &Enclosed| {
+            if by.enclosure().lo() > 0.0 {
+                x.enclosure().quotient(by.enclosure())
+            } else {
+                Interval::WHOLE
+            }
+        };
+        let enc = [
+            over(&exact[0], &exact[3]),
+            over(&exact[1], &exact[3]),
+            over(&exact[2], &scale),
+        ];
+        Self {
+            exact,
+            scale: Some(scale),
             enc,
         }
     }
@@ -111,7 +143,11 @@ impl Vert {
             }
         };
         let enc = [image(&exact[0]), image(&exact[1]), exact[2].enclosure()];
-        Self { exact, enc }
+        Self {
+            exact,
+            scale: None,
+            enc,
+        }
     }
 
     /// The vertex of `p` in `view`.

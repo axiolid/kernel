@@ -252,9 +252,9 @@ mod drawing {
     use axiolid::contracts::{GeomError, Operation};
     use axiolid::core::{Frame3, Point2};
     use axiolid::mesh_hidden_lines::{
-        BehindSurface, EdgeKind, EdgeSelection, FaceGroup, FaceSource, HiddenLineLimits,
-        HiddenLineMesh, HiddenLineRequest, MeshId, MeshRole, Occlusion, RefusedMesh, View,
-        Visibility, VisibleFaceLimits, VisibleFaceRequest,
+        BehindSurface, CutLineSelection, EdgeKind, EdgeSelection, FaceGroup, FaceSource,
+        HiddenLineLimits, HiddenLineMesh, HiddenLineRequest, MeshId, MeshRole, Occlusion,
+        RefusedMesh, View, Visibility, VisibleFaceLimits, VisibleFaceRequest,
     };
 
     use super::*;
@@ -295,6 +295,34 @@ mod drawing {
             ],
             vec![0, 1, 2, 0, 2, 3],
         )
+    }
+
+    #[test]
+    fn a_ramp_through_a_floor_is_drawn_where_they_cross() {
+        // Height y / 2 - 1 over [1,3] x [0,4]: through the floor along y = 2,
+        // on which neither mesh has an edge (#474).
+        let floor = rectangle(0.0, 0.0, 4.0, 4.0, 0.0);
+        let mut ramp = rectangle(1.0, 0.0, 3.0, 4.0, 0.0);
+        for p in &mut ramp.positions {
+            p.z = p.y / 2.0 - 1.0;
+        }
+        let meshes = [
+            HiddenLineMesh::new(MeshId(1), MeshRole::Sheet, &floor),
+            HiddenLineMesh::new(MeshId(2), MeshRole::Sheet, &ramp),
+        ];
+        let edges = EdgeSelection::new(None);
+        let request = HiddenLineRequest::new(&meshes, plan(), edges, lines_limits());
+        let outcome = Application::portable()
+            .expect("portable application")
+            .cut_lines(&request, CutLineSelection::all(), &options())
+            .expect("the crossing");
+        assert_eq!(outcome.evidence.hidden_lines, 0);
+        assert!(outcome
+            .lines
+            .iter()
+            .all(|line| line.start.y == 2.0 && line.end.y == 2.0));
+        let drawn: f64 = outcome.lines.iter().map(|l| l.end.x - l.start.x).sum();
+        assert_eq!(drawn, 2.0);
     }
 
     #[test]

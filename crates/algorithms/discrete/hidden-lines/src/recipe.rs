@@ -14,6 +14,11 @@
 //! `s = a + b + c`: the plane is in front of `P` when `s > 1`, and the hit is
 //! not past the near plane when `near·s - W_P >= 0`. No determinant divides
 //! by a vertex weight, so a triangle behind the eye needs no special case.
+//!
+//! `P` may be a constructed point with a denominator (`Vert::scale`). `L` is
+//! then evaluated times it: every constant beside a coordinate of `P` is
+//! multiplied by it, so `L` stays linear in the homogeneous point, its sign is
+//! the same and the roots along the edge are ordered as before.
 
 use axiolid_exact::{Arith, SignExpr};
 use axiolid_guarantees::Sign;
@@ -103,13 +108,17 @@ impl Constraint {
             return self.eye_value(verts, at);
         }
         let c = |vertex: u32, axis: usize| T::from_enclosed(verts[vertex as usize].affine(axis));
+        let scaled = scaled_by::<T>(&verts[at as usize]);
+        // The point, and a constant beside it.
+        let here = |axis: usize| T::from_enclosed(&verts[at as usize].exact[axis]);
+        let k = |vertex: u32, axis: usize| scaled(c(vertex, axis));
         let signed = |neg: bool, x: T| if neg { x.neg() } else { x };
         match self.kind {
             Kind::ImageSide { p, q, neg } => {
                 let side = c(q, 0)
                     .sub(&c(p, 0))
-                    .mul(&c(at, 1).sub(&c(p, 1)))
-                    .sub(&c(q, 1).sub(&c(p, 1)).mul(&c(at, 0).sub(&c(p, 0))));
+                    .mul(&here(1).sub(&k(p, 1)))
+                    .sub(&c(q, 1).sub(&c(p, 1)).mul(&here(0).sub(&k(p, 0))));
                 signed(neg, side)
             }
             Kind::PlaneAbove {
@@ -128,13 +137,13 @@ impl Constraint {
                     c(t2, 2).sub(&c(t0, 2)),
                 );
                 let depth = match lift {
-                    Lift::Own => c(at, 2),
-                    Lift::Near(near) => T::from_f64(near),
+                    Lift::Own => here(2),
+                    Lift::Near(near) => scaled(T::from_f64(near)),
                 };
                 let (cu, cv, cw) = (
-                    c(at, 0).sub(&c(t0, 0)),
-                    c(at, 1).sub(&c(t0, 1)),
-                    depth.sub(&c(t0, 2)),
+                    here(0).sub(&k(t0, 0)),
+                    here(1).sub(&k(t0, 1)),
+                    depth.sub(&k(t0, 2)),
                 );
                 let det = au
                     .mul(&bv.mul(&cw).sub(&bw.mul(&cv)))
@@ -144,41 +153,51 @@ impl Constraint {
             }
             Kind::ExtentFrom { from, to } => {
                 let (fu, fv) = (c(to, 0).sub(&c(from, 0)), c(to, 1).sub(&c(from, 1)));
-                c(at, 0)
-                    .sub(&c(from, 0))
+                here(0)
+                    .sub(&k(from, 0))
                     .mul(&fu)
-                    .add(&c(at, 1).sub(&c(from, 1)).mul(&fv))
+                    .add(&here(1).sub(&k(from, 1)).mul(&fv))
             }
             Kind::ExtentTo { from, to } => {
                 let (fu, fv) = (c(to, 0).sub(&c(from, 0)), c(to, 1).sub(&c(from, 1)));
-                c(to, 0)
-                    .sub(&c(at, 0))
+                k(to, 0)
+                    .sub(&here(0))
                     .mul(&fu)
-                    .add(&c(to, 1).sub(&c(at, 1)).mul(&fv))
+                    .add(&k(to, 1).sub(&here(1)).mul(&fv))
             }
             Kind::SegmentAbove { from, to } => {
-                let (len2, along) = segment_terms(&c, from, to, at);
-                len2.mul(&c(from, 2).sub(&c(at, 2)))
+                let (len2, along) = segment_terms(&c, &k, &here, from, to);
+                len2.mul(&k(from, 2).sub(&here(2)))
                     .add(&along.mul(&c(to, 2).sub(&c(from, 2))))
             }
             Kind::SegmentAtOrBelow { from, to, near } => {
-                let (len2, along) = segment_terms(&c, from, to, at);
-                T::from_f64(near).mul(&len2).sub(
+                let (len2, along) = segment_terms(&c, &k, &here, from, to);
+                scaled(T::from_f64(near)).mul(&len2).sub(
                     &len2
-                        .mul(&c(from, 2))
+                        .mul(&k(from, 2))
                         .add(&along.mul(&c(to, 2).sub(&c(from, 2)))),
                 )
             }
-            Kind::BelowNear(near) => T::from_f64(near).sub(&c(at, 2)),
-            Kind::AboveFar(far) => c(at, 2).sub(&T::from_f64(far)),
+            Kind::BelowNear(near) => scaled(T::from_f64(near)).sub(&here(2)),
+            Kind::AboveFar(far) => here(2).sub(&scaled(T::from_f64(far))),
             Kind::Region { axis, upper, bound } => {
                 if upper {
-                    T::from_f64(bound).sub(&c(at, axis))
+                    scaled(T::from_f64(bound)).sub(&here(axis))
                 } else {
-                    c(at, axis).sub(&T::from_f64(bound))
+                    here(axis).sub(&scaled(T::from_f64(bound)))
                 }
             }
         }
+    }
+}
+
+/// Multiplication by the denominator of a constructed point; nothing for a
+/// vertex of a mesh.
+fn scaled_by<T: Arith>(vert: &Vert) -> impl Fn(T) -> T {
+    let scale = vert.scale.as_ref().map(T::from_enclosed);
+    move |x| match &scale {
+        Some(scale) => x.mul(scale),
+        None => x,
     }
 }
 
@@ -241,6 +260,7 @@ impl Constraint {
     /// `L(P)` of a perspective view, for the vertex `at`.
     fn eye_value<T: Arith>(&self, verts: &[Vert], at: u32) -> T {
         let v = |vertex: u32| from_eye::<T>(verts, vertex);
+        let scaled = scaled_by::<T>(&verts[at as usize]);
         let signed = |neg: bool, x: T| if neg { x.neg() } else { x };
         match self.kind {
             Kind::ImageSide { p, q, neg } => signed(neg, image_orient(verts, p, q, at)),
@@ -254,7 +274,7 @@ impl Constraint {
                 // eye ray's point at depth `near` scaled by `W_P` to stay
                 // affine.
                 let c = match lift {
-                    Lift::Own => sub3(&v(at), &v(t0)),
+                    Lift::Own => sub3(&v(at), &v(t0).map(&scaled)),
                     Lift::Near(near) => {
                         let p = v(at);
                         sub3(&scale3(&T::from_f64(near), &p), &scale3(&p[2], &v(t0)))
@@ -272,7 +292,7 @@ impl Constraint {
             }
             Kind::SegmentAbove { from, to } => {
                 let (s, normal) = segment_scale(&v(from), &v(to), &v(at));
-                s.sub(&dot3(&normal, &normal))
+                s.sub(&scaled(dot3(&normal, &normal)))
             }
             Kind::SegmentAtOrBelow { from, to, near } => {
                 let (s, normal) = segment_scale(&v(from), &v(to), &v(at));
@@ -280,16 +300,16 @@ impl Constraint {
                     .mul(&s)
                     .sub(&dot3(&normal, &normal).mul(&v(at)[2]))
             }
-            Kind::BelowNear(near) => T::from_f64(near).sub(&v(at)[2]),
-            Kind::AboveFar(far) => v(at)[2].sub(&T::from_f64(far)),
+            Kind::BelowNear(near) => scaled(T::from_f64(near)).sub(&v(at)[2]),
+            Kind::AboveFar(far) => v(at)[2].sub(&scaled(T::from_f64(far))),
             Kind::Region { axis, upper, bound } => {
                 let exact = &verts[at as usize].exact;
                 let coordinate = T::from_enclosed(&exact[axis]);
-                let scaled = T::from_f64(bound).mul(&T::from_enclosed(&exact[3]));
+                let limit = T::from_f64(bound).mul(&T::from_enclosed(&exact[3]));
                 if upper {
-                    scaled.sub(&coordinate)
+                    limit.sub(&coordinate)
                 } else {
-                    coordinate.sub(&scaled)
+                    coordinate.sub(&limit)
                 }
             }
         }
@@ -304,14 +324,21 @@ fn segment_scale<T: Arith>(c: &Vec3x<T>, d: &Vec3x<T>, p: &Vec3x<T>) -> (T, Vec3
     (dot3(&cross3(p, &sub3(d, c)), &normal), normal)
 }
 
-/// `|F'|²` and `(P' - C')·F'` for the segment `CD` and the point `at`.
-fn segment_terms<T: Arith>(c: &impl Fn(u32, usize) -> T, from: u32, to: u32, at: u32) -> (T, T) {
+/// `|F'|²` and `(P' - C')·F'` for the segment `CD` and the point `here`, whose
+/// constants `k` gives.
+fn segment_terms<T: Arith>(
+    c: &impl Fn(u32, usize) -> T,
+    k: &impl Fn(u32, usize) -> T,
+    here: &impl Fn(usize) -> T,
+    from: u32,
+    to: u32,
+) -> (T, T) {
     let (fu, fv) = (c(to, 0).sub(&c(from, 0)), c(to, 1).sub(&c(from, 1)));
     let len2 = fu.mul(&fu).add(&fv.mul(&fv));
-    let along = c(at, 0)
-        .sub(&c(from, 0))
+    let along = here(0)
+        .sub(&k(from, 0))
         .mul(&fu)
-        .add(&c(at, 1).sub(&c(from, 1)).mul(&fv));
+        .add(&here(1).sub(&k(from, 1)).mul(&fv));
     (len2, along)
 }
 
@@ -356,6 +383,12 @@ impl SignExpr for RootOrder<'_> {
     }
 }
 
+/// Whether one of the vertices has a denominator, so that their images are
+/// compared through their weights `h`.
+fn constructed<const N: usize>(verts: &[Vert], ids: [u32; N]) -> bool {
+    ids.iter().any(|&id| verts[id as usize].scale.is_some())
+}
+
 /// `orient2d` of three vertices' images.
 pub(crate) struct Orient2<'a> {
     pub verts: &'a [Vert],
@@ -370,7 +403,7 @@ impl SignExpr for Orient2<'_> {
         if self.c == self.a || self.c == self.b {
             return Some(Sign::Zero);
         }
-        if self.perspective {
+        if self.perspective || constructed(self.verts, [self.a, self.b, self.c]) {
             return image_orient::<T>(self.verts, self.a, self.b, self.c).sign();
         }
         let c =
@@ -424,7 +457,7 @@ impl SignExpr for Delta<'_> {
         if self.from == self.to {
             return Some(Sign::Zero);
         }
-        if self.perspective {
+        if self.perspective || constructed(self.verts, [self.from, self.to]) {
             return image_delta::<T>(self.verts, self.from, self.to, self.axis).sign();
         }
         T::from_enclosed(self.verts[self.to as usize].affine(self.axis))

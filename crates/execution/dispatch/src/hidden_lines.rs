@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axiolid_contracts::{BackendId, ExecutionOptions, GeomError, Operation};
 use axiolid_mesh_hidden_lines_contract::{
     conformance::{
+        cut_lines::CutLineConformanceSuite,
         perspective::{
             PerspectiveConformanceFailure, PerspectiveConformanceReport,
             PerspectiveConformanceSuite,
@@ -13,8 +14,9 @@ use axiolid_mesh_hidden_lines_contract::{
         see_through::SeeThroughConformanceSuite,
         ConformanceFailure, ConformanceReport, ConformanceSuite,
     },
-    EdgeKind, HiddenLineError, HiddenLineOutcome, HiddenLineRequest, MeshHiddenLines, Occlusion,
-    RefusedMesh, ViewProjection, Visibility,
+    CutLineOutcome, CutLineSelection, CutLineSource, EdgeKind, HiddenLineError, HiddenLineOutcome,
+    HiddenLineRequest, MeshHiddenLines, Occlusion, RefusedMesh, SourceTriangle, ViewProjection,
+    Visibility,
 };
 
 use crate::device::matches_device;
@@ -68,7 +70,8 @@ impl MeshHiddenLinesRegistry {
     /// claim is never routed to unverified (ADR 0107). A provider that claims
     /// see-through triangles (`supports_occlusion`) is run through the
     /// see-through suite in the same way, as the case `see-through claim`
-    /// (ADR 0111).
+    /// (ADR 0111), and one that implements `cut_lines` through its suite, as
+    /// the case `cut-line claim` (#474).
     pub fn register_conformant<P>(
         &mut self,
         priority: i32,
@@ -99,6 +102,15 @@ impl MeshHiddenLinesRegistry {
                     ))),
                 });
             }
+        }
+        let cut_lines = CutLineConformanceSuite::run(&provider);
+        if !cut_lines.is_success() {
+            report.failures.push(ConformanceFailure::ReturnedError {
+                case: "cut-line claim",
+                error: HiddenLineError::request(GeomError::InvalidInput(format!(
+                    "cut-line suite: {cut_lines}"
+                ))),
+            });
         }
         if !report.is_success() {
             return Err(Box::new(report));
@@ -184,6 +196,41 @@ impl MeshHiddenLinesRegistry {
         request: &HiddenLineRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<HiddenLineOutcome, HiddenLineError> {
+        self.dispatch(
+            request,
+            options,
+            |provider| provider.hidden_lines(request, options),
+            |backend, outcome| validate_outcome(backend, request, outcome),
+        )
+    }
+
+    /// The lines of the same drawing that no mesh edge carries: where
+    /// triangles cross and where the near plane cuts a solid (#474). Validated
+    /// and routed as [`hidden_lines`](Self::hidden_lines); a provider that does
+    /// not implement the operation is passed over.
+    pub fn cut_lines(
+        &self,
+        request: &HiddenLineRequest<'_>,
+        selection: CutLineSelection,
+        options: &ExecutionOptions,
+    ) -> Result<CutLineOutcome, HiddenLineError> {
+        self.dispatch(
+            request,
+            options,
+            |provider| provider.cut_lines(request, selection, options),
+            |backend, outcome| validate_cut_lines(backend, request, selection, outcome),
+        )
+    }
+
+    /// Validate `request` and give it to the providers that can take it, in
+    /// order, until one answers.
+    fn dispatch<T>(
+        &self,
+        request: &HiddenLineRequest<'_>,
+        options: &ExecutionOptions,
+        run: impl Fn(&dyn MeshHiddenLines) -> Result<T, HiddenLineError>,
+        validate: impl Fn(BackendId, &T) -> Result<(), HiddenLineError>,
+    ) -> Result<T, HiddenLineError> {
         options.check_cancelled()?;
         validate_request_shape(request, options)?;
         // Before routing: a short occlusion slice is the mesh's fault, whoever
@@ -236,7 +283,7 @@ impl MeshHiddenLinesRegistry {
             {
                 continue;
             }
-            let result = entry.provider.hidden_lines(request, options);
+            let result = run(entry.provider.as_ref());
             if let Err(HiddenLineError { mesh: Some(id), .. }) = &result {
                 if !request.meshes.iter().any(|entry| entry.id == *id) {
                     return Err(contract_violation(
@@ -247,7 +294,7 @@ impl MeshHiddenLinesRegistry {
             }
             match result {
                 Ok(outcome) => {
-                    validate_outcome(descriptor.id, request, &outcome)?;
+                    validate(descriptor.id, &outcome)?;
                     return Ok(outcome);
                 }
                 Err(
@@ -419,6 +466,83 @@ fn validate_outcome(
     {
         return Err(violation(
             "hidden-line evidence does not match input/output counts",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_cut_lines(
+    backend: BackendId,
+    request: &HiddenLineRequest<'_>,
+    selection: CutLineSelection,
+    outcome: &CutLineOutcome,
+) -> Result<(), HiddenLineError> {
+    let violation = |detail: &str| contract_violation(backend, detail);
+    if outcome.view != request.view {
+        return Err(violation("provider changed the requested view"));
+    }
+    if outcome.lines.len() > request.limits.max_output_segments {
+        return Err(GeomError::BudgetExceeded {
+            resource: "hidden-line output segments",
+        }
+        .into());
+    }
+    // The position of a source triangle in the request.
+    let place = |triangle: SourceTriangle| {
+        let position = request.meshes.iter().position(|m| m.id == triangle.mesh)?;
+        let count = request.meshes[position].mesh.triangle_count();
+        ((triangle.triangle as usize) < count).then_some((position, triangle.triangle))
+    };
+    let see_through = has_see_through(request.meshes);
+    let mut previous = None;
+    let (mut visible, mut hidden) = (0usize, 0usize);
+    for line in &outcome.lines {
+        let key = match line.source {
+            CutLineSource::Intersection { first, second } if selection.intersections => {
+                place(first)
+                    .zip(place(second))
+                    .filter(|(first, second)| first < second)
+                    .map(|(first, second)| (false, first, second))
+            }
+            CutLineSource::Cap { triangle } if selection.caps => {
+                place(triangle).map(|triangle| (true, triangle, triangle))
+            }
+            _ => return Err(violation("line of a kind that was not selected")),
+        };
+        let Some(key) = key else {
+            return Err(violation(
+                "line names triangles that are not in the request, or not in its order",
+            ));
+        };
+        if previous.is_some_and(|last| last > key) {
+            return Err(violation("lines are not ordered by their triangles"));
+        }
+        previous = Some(key);
+        if !line.start.is_finite() || !line.end.is_finite() {
+            return Err(violation("line contains a non-finite point"));
+        }
+        if line.start == line.end {
+            return Err(violation("line has zero length"));
+        }
+        match line.visibility {
+            Visibility::Visible => visible += 1,
+            Visibility::Hidden if request.edges.hidden => hidden += 1,
+            _ => return Err(violation("hidden line returned although not requested")),
+        }
+        if line.seen_through > 0 && (line.visibility == Visibility::Hidden || !see_through) {
+            return Err(violation(
+                "line counts see-through triangles that are not in front of it",
+            ));
+        }
+    }
+    let evidence = &outcome.evidence;
+    if evidence.source_meshes != request.meshes.len()
+        || Some(evidence.source_triangles) != source_totals(request.meshes).1
+        || evidence.visible_lines != visible
+        || evidence.hidden_lines != hidden
+    {
+        return Err(violation(
+            "cut-line evidence does not match input/output counts",
         ));
     }
     Ok(())

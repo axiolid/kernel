@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `MeshHiddenLines::cut_lines` lists the lines of a drawing that no mesh edge carries: where
+  triangles cross and where the near plane cuts a solid, as `CutLine`s that name their triangles.
+  The default refuses it as `Unsupported`; `CutLineConformanceSuite` checks a provider that has it
+  (#474).
+
 ### Changed
 
 - The rings of visible regions are simple and may touch: none visits a point twice. The

@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `ScalarHiddenLines` lists the lines where triangles cross and the outlines of near-plane caps
+  (`cut_lines`), exactly, in orthographic and perspective views. With the edges they are the
+  outlines of the visible regions (#474).
+
 ### Changed
 
 - A visible region is split where its boundary meets itself at a vertex: an occluder that touches

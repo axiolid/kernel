@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
+  triangles cross and where the near plane cuts a solid (#474).
+
 ## [0.5.3] - 2026-12-22
 
 ### Added

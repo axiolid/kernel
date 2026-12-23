@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `MeshHiddenLinesRegistry::cut_lines`: the crossings of triangles and outlines of near-plane caps,
+  routed and checked as `hidden_lines`. `register_conformant` runs the suite of a provider that has
+  the operation (#474).
+
 ## [0.3.15] - 2026-12-22
 
 ### Added
