@@ -131,24 +131,18 @@ pub(crate) fn of_solid(
                         Curve3::Banked(_) => "banked curve",
                         _ => "B-spline",
                     };
-                    let bound = if let Some(reason) = uncertified_points(&curve) {
-                        DeviationBound::Unbounded(reason)
-                    } else {
-                        tube_bound(
-                            &curve,
-                            (span.start, span.end),
-                            *radius,
-                            *inner_radius,
-                            mesh,
-                            chord,
-                        )
-                        .map_or(
-                            DeviationBound::Unbounded(
-                                "swept disk: the directrix could not be bounded",
-                            ),
-                            DeviationBound::Certified,
-                        )
-                    };
+                    let bound = tube_bound(
+                        &curve,
+                        (span.start, span.end),
+                        *radius,
+                        *inner_radius,
+                        mesh,
+                        chord,
+                    )
+                    .map_or(
+                        DeviationBound::Unbounded("swept disk: the directrix could not be bounded"),
+                        DeviationBound::Certified,
+                    );
                     (DeviationPath::SweptDisk, detail, bound)
                 }
                 DirectrixKind::Other(name) => (
@@ -390,10 +384,6 @@ pub(crate) fn of_curve_bounded(
 
 // --- certified tubes and round primitives ------------------------------------
 
-/// Why a tube along an elevated or banked curve under an intrinsic profile
-/// is unbounded: the points the certificate reads have no certified error.
-pub(crate) const UNCERTIFIED_DIRECTRIX_POINTS: &str = "swept disk: the directrix's points have no certified error (an elevated or banked curve under an intrinsic profile)";
-
 /// Share of the budget the tube's centre line may be off its exact points
 /// ([`ElevatedPositionTable`]): the bound carries it, and the rest of the
 /// budget is certified against the table's points.
@@ -415,14 +405,6 @@ fn has_intrinsic_profile(law: &ElevationLaw) -> bool {
         ElevationLaw::Piecewise { laws, .. } => laws.iter().any(has_intrinsic_profile),
         _ => false,
     }
-}
-
-/// [`UNCERTIFIED_DIRECTRIX_POINTS`] for a curve whose points have no
-/// certified error: an elevated or banked curve under an intrinsic profile
-/// (TODO(#481)).
-fn uncertified_points(curve: &Curve3) -> Option<&'static str> {
-    let base = elevated_base(curve)?;
-    has_intrinsic_profile(&base.elevation).then_some(UNCERTIFIED_DIRECTRIX_POINTS)
 }
 
 /// A disk swept along a smooth curve: its wall (and inner wall), and the
@@ -460,11 +442,14 @@ where
     }
     let pieces = smooth_pieces(curve, lo, hi)?;
     // The centre line of an elevated or banked curve over an intrinsic or a
-    // chain plan is read from a certified table, whose error the bound
+    // chain plan, or under an intrinsic profile, is read from a certified table, whose error the bound
     // carries (and, over a chain plan, the error of its tangent and second
     // derivative: `wall_jet_charge`).
     let positions = match elevated_base(curve) {
-        Some(base) if matches!(base.plan.as_ref(), Curve2::Intrinsic(_) | Curve2::Chain(_)) => {
+        Some(base)
+            if matches!(base.plan.as_ref(), Curve2::Intrinsic(_) | Curve2::Chain(_))
+                || has_intrinsic_profile(&base.elevation) =>
+        {
             Some(ElevatedPositionTable::new(
                 curve,
                 TUBE_POSITION_SHARE * target,
@@ -483,7 +468,7 @@ where
     for &(a, b) in &pieces {
         let reference = perpendicular(unit_tangent(curve, 0.5 * (a + b))?);
         if let Some(table) = positions {
-            jets = jets.max(piece_jet_charge(curve, table, (a, b), radius)?);
+            jets = jets.max(piece_jet_charge(table, (a, b), radius)?);
         }
         walls.push(TubeWall {
             curve,
@@ -589,9 +574,8 @@ fn tube_error(centre: Scalar, jets: Scalar, caps: Scalar) -> Scalar {
 
 /// The charge for one wall piece `(a, b)` read from a table whose tangent and
 /// second derivative carry errors (see [`wall_jet_charge`]): zero over an
-/// intrinsic plan, whose derivatives are exact closed forms.
+/// intrinsic plan under a closed-form profile, whose derivatives are exact.
 fn piece_jet_charge(
-    curve: &Curve3,
     table: &ElevatedPositionTable,
     (a, b): (Scalar, Scalar),
     radius: Scalar,
@@ -601,7 +585,7 @@ fn piece_jet_charge(
         return Some(0.0);
     }
     let half = 0.5 * (b - a);
-    let d2 = axiolid_reference::bound::curve_derivative_bounds3(curve, a, b)?.second;
+    let d2 = table.derivative_bounds(a, b)?.second;
     let (_, c1, _) = table.jet3_on(0.5 * (a + b), SeamSide::Outgoing)?;
     wall_jet_charge(errors, radius, d2, c1.length() - half * d2, half)
 }
@@ -830,7 +814,10 @@ impl Patch for TubeWall<'_> {
     }
 
     fn second(&self, s: (Scalar, Scalar), _theta: (Scalar, Scalar)) -> Option<[Scalar; 3]> {
-        let bounds = axiolid_reference::bound::curve_derivative_bounds3(self.curve, s.0, s.1)?;
+        let bounds = match self.positions {
+            Some(table) => table.derivative_bounds(s.0, s.1)?,
+            None => axiolid_reference::bound::curve_derivative_bounds3(self.curve, s.0, s.1)?,
+        };
         let (d2, d3) = (bounds.second, bounds.third);
         let mid = 0.5 * (s.0 + s.1);
         let half = 0.5 * (s.1 - s.0).abs();
@@ -1103,7 +1090,7 @@ mod tests {
         let [e0, e1, e2] = table.jet_errors();
         assert!(e1 > 1e-9 && e2 > 1e-9, "{e1:e} {e2:e}");
         let (lo, hi, radius) = (10.0, 30.0, 0.3);
-        let charge = piece_jet_charge(&curve, &table, (lo, hi), radius).unwrap();
+        let charge = piece_jet_charge(&table, (lo, hi), radius).unwrap();
         assert!(charge > 0.0);
         let wall = TubeWall {
             curve: &curve,
@@ -1212,7 +1199,7 @@ mod tests {
         let pieces = smooth_pieces(&curve, lo, hi).unwrap();
         let jets = pieces
             .iter()
-            .map(|&piece| piece_jet_charge(&curve, &table, piece, radius).unwrap())
+            .map(|&piece| piece_jet_charge(&table, piece, radius).unwrap())
             .fold(0.0, Scalar::max);
         let tilt = |s: Scalar, side| {
             let c1 = table.jet3_on(s, side).unwrap().1;

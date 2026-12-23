@@ -13,6 +13,12 @@ caret rule for `0.x` versions.
 
 - `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
   `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
+- The heights of a profile given by its own curvature (`ElevationLaw::Intrinsic`,
+  a vertical clothoid) are certified: `ElevatedPositionTable` reads them within a
+  bound, over a line or circle plan too, `chord_bound3` charges the evaluated
+  ends their distance from them, and `certifies_flattening3` claims such curves
+  (#481).
+- `ElevatedPositionTable::derivative_bounds`.
 
 ### Fixed
 

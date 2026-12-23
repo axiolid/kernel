@@ -40,8 +40,13 @@ fn table_error(plan: &Curve2, end: Scalar, tolerance: Scalar) -> Option<Scalar> 
         _ => return None,
     };
     let origin = frame.origin.abs().max_element();
-    let floor = 64.0 * Scalar::EPSILON * (1.0 + origin + frame_stretch2(frame) * end);
-    Some((tolerance * TABLE_SHARE).max(floor))
+    Some(shared_error(origin, frame_stretch2(frame), end, tolerance))
+}
+
+/// [`table_error`] of a curve placed about `origin` by a frame of `stretch`.
+fn shared_error(origin: Scalar, stretch: Scalar, end: Scalar, tolerance: Scalar) -> Scalar {
+    let floor = 64.0 * Scalar::EPSILON * (1.0 + origin + stretch * end);
+    (tolerance * TABLE_SHARE).max(floor)
 }
 
 /// The upper end of `domain`, within the plan's own length.
@@ -143,7 +148,7 @@ impl<'a> ChordReader2<'a> {
 }
 
 /// [`ChordReader2`] in 3D: an elevated or banked curve over an intrinsic or a
-/// chain plan shares its tables, every other family is read as
+/// chain plan, or under an intrinsic profile, shares its tables, every other family is read as
 /// [`evaluate3`] and [`chord_bound3`] read it.
 #[derive(Debug, Clone)]
 pub struct ChordReader3<'a> {
@@ -159,19 +164,24 @@ impl<'a> ChordReader3<'a> {
     /// say.
     #[must_use]
     pub fn new(curve: &'a Curve3, domain: Interval, tolerance: Scalar) -> Self {
-        let plan = match curve {
-            Curve3::Elevated(e) => Some(e.plan.as_ref()),
-            Curve3::Banked(b) => Some(b.base.plan.as_ref()),
+        let base = match curve {
+            Curve3::Elevated(e) => Some(e),
+            Curve3::Banked(b) => Some(&b.base),
             _ => None,
         }
         .filter(|_| over_measured_plan(curve));
-        let end = plan.and_then(|plan| table_end(plan, domain));
+        let end = base.and_then(|base| {
+            let (_, _, length) = elevated_positions::placement(base)?;
+            Some(domain.start.max(domain.end).min(length))
+        });
         Self {
             curve,
             breaks: continuity_breaks3(curve, 1),
-            placed: plan.and_then(|plan| placed(plan, end)),
-            table: plan.zip(end).and_then(|(plan, end)| {
-                ElevatedPositionTable::new(curve, table_error(plan, end, tolerance)?, end)
+            placed: base.and_then(|base| placed(&base.plan, end)),
+            table: base.zip(end).and_then(|(base, end)| {
+                let (origin, stretch, _) = elevated_positions::placement(base)?;
+                let error = shared_error(origin, stretch, end, tolerance);
+                ElevatedPositionTable::new(curve, error, end)
             }),
         }
     }

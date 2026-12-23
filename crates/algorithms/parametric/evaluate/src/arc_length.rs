@@ -238,7 +238,7 @@ fn rotate2(frame: &Frame2, local: Vec2) -> Vec2 {
 /// because the law is written against distance along the plan. A line, an
 /// intrinsic curve and an arc-length chain qualify; a B-spline's parameter is not arc length, so
 /// pairing one would silently mean something else and is refused.
-fn plan_point(plan: &Curve2, d: Scalar) -> GeomResult<Point2> {
+pub(crate) fn plan_point(plan: &Curve2, d: Scalar) -> GeomResult<Point2> {
     match plan {
         Curve2::Line(line) => {
             let direction = unit2(line.direction)?;

@@ -387,13 +387,11 @@ fn the_composed_chord_bound_holds_and_is_not_loose() {
 }
 
 #[test]
-fn flattening_is_certified_for_closed_form_profiles() {
+fn flattening_is_certified_for_every_profile() {
     for (name, curve, length) in curves() {
-        // An intrinsic profile has no certified heights (#481): it is not
-        // claimed, though `chord_bound3` still bounds the exact chord. A
-        // chain plan is, its evaluated ends charged to a table (#438).
-        let closed = !name.ends_with("intrinsic");
-        assert_eq!(certifies_flattening3(&curve), closed, "{name}");
+        // An intrinsic profile's evaluated heights (#481) and a chain plan's
+        // evaluated ends (#438) are charged to their tables.
+        assert!(certifies_flattening3(&curve), "{name}");
         for tol in [1e-3, 1e-4] {
             let points = flatten3(&curve, Interval::new(0.0, length), tol, 20).unwrap();
             // Dense samples of the curve, each within `tol` of the polyline.

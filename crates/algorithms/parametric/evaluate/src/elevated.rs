@@ -291,13 +291,24 @@ pub fn elevated_derivative_bounds(
     a: Scalar,
     b: Scalar,
 ) -> Option<CurveDerivativeBounds> {
+    elevated_bounds_with(curve, a, b, |lo, hi| {
+        crate::elevation::profile_bounds(&curve.elevation, lo, hi)
+    })
+}
+
+/// [`elevated_derivative_bounds`] with the profile's own suprema over a span
+/// read by `profile`.
+pub(crate) fn elevated_bounds_with(
+    curve: &Elevated3,
+    a: Scalar,
+    b: Scalar,
+    profile: impl Fn(Scalar, Scalar) -> Option<[Scalar; 3]>,
+) -> Option<CurveDerivativeBounds> {
     let (lo, hi) = (a.min(b), a.max(b));
     if !(lo.is_finite() && hi.is_finite()) || inside(&elevated_breaks(curve, 2), lo, hi) {
         return None;
     }
-    let plan = plan_bounds(&curve.plan, lo, hi)?;
-    let profile = crate::elevation::profile_bounds(&curve.elevation, lo, hi)?;
-    combined(plan, profile)
+    combined(plan_bounds(&curve.plan, lo, hi)?, profile(lo, hi)?)
 }
 
 /// [`elevated_derivative_bounds`] of a banked curve's point path, the
@@ -308,12 +319,25 @@ pub fn banked_derivative_bounds(
     a: Scalar,
     b: Scalar,
 ) -> Option<CurveDerivativeBounds> {
+    banked_bounds_with(curve, a, b, |lo, hi| {
+        crate::elevation::profile_bounds(&curve.base.elevation, lo, hi)
+    })
+}
+
+/// [`banked_derivative_bounds`] with the profile's own suprema over a span read
+/// by `profile`.
+pub(crate) fn banked_bounds_with(
+    curve: &Banked3,
+    a: Scalar,
+    b: Scalar,
+    profile: impl Fn(Scalar, Scalar) -> Option<[Scalar; 3]>,
+) -> Option<CurveDerivativeBounds> {
     let (lo, hi) = (a.min(b), a.max(b));
     if !(lo.is_finite() && hi.is_finite()) || lo < 0.0 || inside(&banked_breaks(curve, 2), lo, hi) {
         return None;
     }
     let plan = plan_bounds(&curve.base.plan, lo, hi)?;
-    let profile = crate::elevation::profile_bounds(&curve.base.elevation, lo, hi)?;
+    let profile = profile(lo, hi)?;
     let pivot = crate::banked::pivot_bounds(curve, lo, hi)?;
     combined(
         plan,
@@ -339,15 +363,20 @@ fn combined(plan: [Scalar; 3], vertical: [Scalar; 3]) -> Option<CurveDerivativeB
 /// its plan is a line, a circle, an intrinsic curve whose curvature law is
 /// bounded or a chain [`crate::chain::chain_certifies`] (#438: its evaluated
 /// ends are charged against a certified position table), and every piece of
-/// its profile is a polynomial or a circular arc. A circular arc's bound exists wherever
-/// the arc has heights, so no span the curve evaluates on is left to the
-/// midpoint sagitta.
+/// its profile is a polynomial, a circular arc or an intrinsic profile whose
+/// curvature law is bounded (#481). A circular arc's bound exists wherever the
+/// arc has heights, and an intrinsic profile's wherever it does: both read the
+/// same below-vertical certificate. So no span the curve evaluates on is left
+/// to the midpoint sagitta.
 pub(crate) fn certifies_elevated(curve: &Elevated3) -> bool {
-    fn closed_form(law: &axiolid_curve::ElevationLaw) -> bool {
+    fn certified(law: &axiolid_curve::ElevationLaw) -> bool {
         use axiolid_curve::ElevationLaw as L;
         match law {
             L::Polynomial { .. } | L::CircularArc { .. } => true,
-            L::Piecewise { laws, .. } => laws.iter().all(closed_form),
+            L::Intrinsic { curvature, .. } => {
+                crate::chain::curvature_bound(curvature, 0.0, 1.0).is_some()
+            }
+            L::Piecewise { laws, .. } => laws.iter().all(certified),
             _ => false,
         }
     }
@@ -359,7 +388,15 @@ pub(crate) fn certifies_elevated(curve: &Elevated3) -> bool {
         Curve2::Chain(chain) => crate::chain::chain_certifies(chain),
         _ => false,
     };
-    plan && curve.elevation.is_well_formed() && closed_form(&curve.elevation)
+    plan && curve.elevation.is_well_formed() && certified(&curve.elevation)
+}
+
+/// [`certifies_elevated`] for a reader that charges its heights nothing but
+/// rounding: the profile has no intrinsic piece, whose evaluated height carries
+/// an error of its own (`crate::bound::ElevatedPositionTable` charges it). A
+/// station's frame is such a reader.
+pub(crate) fn certifies_closed_heights(curve: &Elevated3) -> bool {
+    certifies_elevated(curve) && !crate::bound::has_intrinsic_piece(&curve.elevation)
 }
 
 /// Where an elevated or banked curve turns a corner: the seams (of its

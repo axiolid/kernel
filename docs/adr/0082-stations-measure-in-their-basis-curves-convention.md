@@ -1877,13 +1877,23 @@ with no error at all (`Certified(9.999e-4)`).
   (`e` the table's `max_error`), so the certificate runs at `target - e` and
   adds `e`. A table that cannot be built, or `e` at or above the budget,
   leaves the tube unbounded.
-- **Chain plans and intrinsic profiles are unbounded by name.** A tube
+- **Chain plans and intrinsic profiles were unbounded by name.** A tube
   along an elevated or banked curve over a chain plan, or under an
-  intrinsic profile, reports `Unbounded(UNCERTIFIED_DIRECTRIX_POINTS)`.
-  Chain plans need a position table over pieces (`TODO(#438)`, which
-  also owns `chord_bound3` over them); intrinsic profiles need certified
-  heights (`TODO(#481)`). Both were certified before, which #361 (item 4)
-  had meant to keep refused or unbounded by name.
+  intrinsic profile, reported `Unbounded(UNCERTIFIED_DIRECTRIX_POINTS)` until
+  their points had certified errors: a chain's from its position table (#438),
+  a profile's heights from theirs (#481). Both were certified before, which
+  #361 (item 4) had meant to keep refused or unbounded by name.
+- **Heights of a vertical clothoid** (#481). A profile given by its own curvature
+  is a plane curve `(D(s), Z(s))`, read where `D(s) = d`. A `HeightTable` reads an
+  `IntrinsicPositionTable` of that curve, within `e`, at an arc length stepped
+  until the table's `x` is within `r` of `d`, and corrects the height by the
+  closed-form grade. With `|z'| <= z1` and `|z''| <= z2` certified below vertical,
+  the height is off by at most `e + z1 e + z2 (r + e)^2 / 2`, the grade by `z2 (r +
+  e)` and the second derivative by the third's bound times `r + e`, each plus the
+  heading's rounding. The error joins the plan's as the other leg of a right
+  triangle, and `certifies_flattening3` claims such curves. A station's frame
+  charges closed-form heights only their rounding, so it still leaves these
+  curves uncertified.
 - **Resolution of the estimate itself** (#480). The evaluator counted its
   panels from the heading's variation alone, so a ripple of small amplitude and
   high frequency got a few panels of many periods each. It now counts the phase
@@ -2109,8 +2119,8 @@ the bound of the point span at 116.5 was 0 for a point 1.4e-2 off.
   plans is bitwise unchanged. A tangent known to worse than a thousandth, a
   speed floor that vanishes or a piece that turns the tangent by more than
   1.5 rad leaves the tube unbounded. A corner at a join is read as the
-  piece that ends (or starts) there. Intrinsic profiles stay unbounded by
-  name (`TODO(#481)`).
+  piece that ends (or starts) there. Intrinsic profiles have been read
+  from their own table since #481.
 - **Not given here.** A frame law for chain plans (stations, placements and
   folds along a chain, banked curves over one) is #394's; the station
   paths still report them unbounded by name.

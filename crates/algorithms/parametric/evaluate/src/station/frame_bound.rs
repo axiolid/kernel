@@ -437,7 +437,7 @@ fn closed_form_elevated(curve: &axiolid_curve::Elevated3) -> bool {
         Curve2::Circle(c) => orthonormal(lift(c.frame.x), lift(c.frame.y)),
         _ => false,
     };
-    plan && crate::elevated::certifies_elevated(curve)
+    plan && crate::elevated::certifies_closed_heights(curve)
 }
 
 fn tangent_law3(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<TangentLaw> {

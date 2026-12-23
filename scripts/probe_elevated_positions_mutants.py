@@ -27,6 +27,10 @@ import pathlib
 
 import probe_lib
 
+HEIGHTS = "crates/algorithms/parametric/evaluate/src/bound/heights.rs"
+ELEVATION = "crates/algorithms/parametric/evaluate/src/elevation.rs"
+HEIGHT = ["-p", "axiolid-evaluate", "--lib", "heights"]
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TIMEOUT = 1800
 EVAL = "crates/algorithms/parametric/evaluate"
@@ -82,9 +86,25 @@ MUTANTS = [
      "                table.jet3_on(s, side).map(|(_, c1, c2)| {\n"
      "                    (axiolid_reference::curve::evaluate3(self.curve, s).unwrap(), c1, c2)\n"
      "                })\n", [WALL]),
-    ("an intrinsic profile is not refused by name", PATHS,
-     "    has_intrinsic_profile(&base.elevation).then_some(UNCERTIFIED_DIRECTRIX_POINTS)",
-     "    false.then_some(UNCERTIFIED_DIRECTRIX_POINTS)", [NAMED]),
+    # Heights of a vertical clothoid (#481).
+    # Not listed: the height's correction by the residual. Newton leaves next to
+    # none, far below the table's own error.
+    ("a read settles a millimetre off", HEIGHTS,
+     "        let residual = 4.0 * INVERSION_TOLERANCE * end.max(1.0);\n", "        let residual = 1e-3;\n", [HEIGHT]),
+    ("the table's error is not charged to the height", HEIGHTS,
+     "            e + z1 * e + 0.5 * z2 * off * off + ROUNDING * height,\n", "            0.0 * e + 0.5 * z2 * off * off + ROUNDING * height,\n", [HEIGHT]),
+    ("the grade is read of the start", HEIGHTS,
+     "            let (sin, cos) = turn.sin_cos();\n", "            let (sin, cos) = (0.5 * turn).sin_cos();\n", [HEIGHT]),
+    ("a piece is read in the whole profile's distance", HEIGHTS,
+     "        let local = d - piece.start;\n", "        let local = d;\n", [HEIGHT]),
+    ("a jump of the curvature has a bounded bend", ELEVATION,
+     "        Scalar::INFINITY\n    } else {\n        let rate", "        0.0\n    } else {\n        let rate", [HEIGHT]),
+    ("the bounds of a span are those of its first sample", HEIGHTS,
+     "        let after = (index(hi) + 1e-9).ceil().clamp(0.0, steps) as usize;\n",
+     "        let after = (index(lo) + 1e-9).ceil().clamp(0.0, steps) as usize;\n", [HEIGHT]),
+    ("a station's frame charges an intrinsic profile nothing", ELEVATED_SRC,
+     "    certifies_elevated(curve) && !crate::bound::has_intrinsic_piece(&curve.elevation)\n",
+     "    certifies_elevated(curve)\n", [["-p", "axiolid-evaluate", "--test", "station_frame_error"]]),
 ]
 
 probe_lib.main(MUTANTS, timeout=TIMEOUT, reject_uncompiled=True)

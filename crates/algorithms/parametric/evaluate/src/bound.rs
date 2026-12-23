@@ -93,6 +93,7 @@ mod continuation;
 mod elevated_positions;
 mod enclosure;
 mod graph;
+mod heights;
 mod implicit;
 mod interval;
 mod intrinsic;
@@ -108,6 +109,7 @@ mod separation;
 pub(crate) use chain_positions::evaluated_chain_chord_bound;
 pub use chain_positions::{ChainPositionTable, SeamSide};
 pub use elevated_positions::ElevatedPositionTable;
+pub(crate) use heights::has_intrinsic_piece;
 pub use intrinsic::{intrinsic_chord_bound2, intrinsic_chord_bound3, intrinsic_derivative_bounds2};
 pub use offset::{offset_chord_bound2, offset_chord_bound3, offset_point2, offset_point3};
 pub use position_table::{IntrinsicPositionTable, MAX_TABLE_PANELS};
@@ -792,15 +794,17 @@ pub fn chord_bound3(curve: &Curve3, a: Scalar, b: Scalar) -> Option<Scalar> {
     }
 }
 
-/// An elevated or banked curve whose plan is an intrinsic curve or a chain:
-/// a plan whose evaluated point is off the exact one.
+/// An elevated or banked curve whose plan is an intrinsic curve or a chain, or
+/// whose profile has an intrinsic piece: one whose evaluated point is off the
+/// exact one.
 fn over_measured_plan(curve: &Curve3) -> bool {
-    let plan = match curve {
-        Curve3::Elevated(e) => &e.plan,
-        Curve3::Banked(b) => &b.base.plan,
+    let base = match curve {
+        Curve3::Elevated(e) => e,
+        Curve3::Banked(b) => &b.base,
         _ => return false,
     };
-    matches!(plan.as_ref(), Curve2::Intrinsic(_) | Curve2::Chain(_))
+    matches!(base.plan.as_ref(), Curve2::Intrinsic(_) | Curve2::Chain(_))
+        || has_intrinsic_piece(&base.elevation)
 }
 
 /// `h^2 / 8 * sup |c''|`.

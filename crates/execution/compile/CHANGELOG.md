@@ -17,6 +17,8 @@ caret rule for `0.x` versions.
 - The exact compiler revolves a profile whose axis, or whose contact with it, is
   off by rounding only, and reports the move as a `RevolutionAxis` reading. It
   refused such input (#465).
+- A swept disk along an elevated or banked curve under a vertical clothoid is
+  certified. It was unbounded by name, its heights carrying no error (#481).
 
 ### Changed
 
