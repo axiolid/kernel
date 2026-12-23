@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-23
+
 ### Added
 
 - `alpha_shape`: the outline of a planar point set for a radius, as regions of

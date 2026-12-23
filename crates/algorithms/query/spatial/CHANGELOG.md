@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-23
+
 ### Added
 
 - `thin_points`: one point for each occupied cell of a plan or space grid, the one

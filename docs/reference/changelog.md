@@ -10598,6 +10598,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-spatial
 
+### 0.3.8 - 2026-12-23
+
+### Added
+
+- `thin_points`: one point for each occupied cell of a plan or space grid, the one
+  nearest its centre, within a count the grid widens for (#495, ADR 0114).
+
 ### 0.3.7 - 2026-12-22
 
 ### Added
@@ -10826,6 +10833,22 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-triangulate
+
+### 0.3.8 - 2026-12-23
+
+### Added
+
+- `alpha_shape`: the outline of a planar point set for a radius, as regions of
+  simple rings of input indices. Whether a triangle's circle fits is decided
+  exactly, and points left out are named (#495, ADR 0114).
+- `simplify_rings` and `AlphaShape::simplified`: rings with fewer points, within a
+  tolerance both ways and without a crossing (#495).
+
+### Changed
+
+- Point location starts from a coarser cell while the grid is still empty, which
+  takes 1,000,000 points in random order from 26 s to 9 s. The output is the same
+  (#495).
 
 ### 0.3.7 - 2026-11-03
 

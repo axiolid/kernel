@@ -8,7 +8,7 @@ Constrained Delaunay triangulation with bounded quality refinement.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.7 (2026-11-03) |
+| Latest release | 0.3.8 (2026-12-23) |
 | crates.io | [`axiolid-triangulate`](https://crates.io/crates/axiolid-triangulate) |
 | Layer | algorithms (`algorithm.planar`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_triangulate/index.html) · [docs.rs](https://docs.rs/axiolid-triangulate) |
@@ -28,31 +28,20 @@ Constrained Delaunay triangulation with bounded quality refinement. The output o
 
 ## Changes
 
-Latest release, 0.3.7 (2026-11-03):
+Latest release, 0.3.8 (2026-12-23):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
-- `TriangulationError::NonFinitePoint { index }`: a point with a NaN or
-  infinite coordinate is refused up front (#355).
-
-### Fixed
-
-- A point with a non-finite coordinate is refused with `NonFinitePoint`.
-  Recovery by walking the segment would read its orientation as exactly
-  collinear and could return a made-up split (#355).
+- `alpha_shape`: the outline of a planar point set for a radius, as regions of
+  simple rings of input indices. Whether a triangle's circle fits is decided
+  exactly, and points left out are named (#495, ADR 0114).
+- `simplify_rings` and `AlphaShape::simplified`: rings with fewer points, within a
+  tolerance both ways and without a crossing (#495).
 
 ### Changed
 
-- Constraint recovery no longer scans every triangle per missing
-  constraint. Edges are found through a vertex-to-triangle index that every
-  flip keeps current, and the edges a constraint crosses and the vertices on
-  it are found by walking the segment with the exact orientation predicate.
-  The triangulation is identical, triangle for triangle. On a jittered grid
-  with zigzag breaklines (`triangulate_constraints` benchmark, release
-  build), 10,000 points with 4,950 segments took 12.1 s and now take 0.065 s;
-  49,729 points with 12,432 segments took 168 s and now take 0.175 s
-  (best of three, same machine) (#355).
+- Point location starts from a coarser cell while the grid is still empty, which
+  takes 1,000,000 points in random order from 26 s to 9 s. The output is the same
+  (#495).
 
 Full history: [`crates/algorithms/planar/triangulate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/triangulate/CHANGELOG.md)

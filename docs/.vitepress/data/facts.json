@@ -526,10 +526,10 @@
       "description": "Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/spatial",
-      "released": "0.3.7",
-      "released_date": "2026-12-22",
+      "released": "0.3.8",
+      "released_date": "2026-12-23",
       "role": "algorithm.query",
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "axiolid-surface": {
       "description": "Exact, format-neutral surface values: planes, quadrics, tori, and B-spline patches.",
@@ -571,10 +571,10 @@
       "description": "Constrained Delaunay triangulation with bounded quality refinement",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/triangulate",
-      "released": "0.3.7",
-      "released_date": "2026-11-03",
+      "released": "0.3.8",
+      "released_date": "2026-12-23",
       "role": "algorithm.planar",
-      "version": "0.3.7"
+      "version": "0.3.8"
     }
   },
   "crates": {
