@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-23
+
 ### Added
 
 - `FrameLaw` certifies the frames of elevated and banked curves under an intrinsic

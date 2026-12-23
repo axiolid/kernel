@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-23
+
 ### Changed
 
 - Where the cut meets itself at a vertex the chains part there, and a provider refuses with

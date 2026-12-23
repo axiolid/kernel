@@ -8,7 +8,7 @@ Portable scalar reference implementation and certified predicates.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.21 (2026-12-23) |
+| Latest release | 0.3.22 (2026-12-23) |
 | crates.io | [`axiolid-reference`](https://crates.io/crates/axiolid-reference) |
 | Facade | [`axiolid`](./axiolid) feature `portable-provider` |
 | Layer | algorithms (`algorithm.reference`) |
@@ -49,11 +49,14 @@ evaluation should depend on those directly.
 
 ## Changes
 
-Latest release, 0.3.21 (2026-12-23):
+Latest release, 0.3.22 (2026-12-23):
 
 ### Changed
 
-- Requires `axiolid-evaluate` 0.3.26, whose `ElevatedPositionTable` covers
-  vertical clothoids and has `derivative_bounds` (#481).
+- `ScalarSection` cuts a mesh through a vertex where more than two cut segments meet, which it
+  refused as a saddle, and gives the cut regions of a chain that a pinch parts. A chain that
+  passed a pinch beside an in-plane region ends there now where the cut's ring does, with or
+  without cut regions asked for (#479, ADR 0091).
+- Requires `axiolid-evaluate` 0.3.27.
 
 Full history: [`crates/algorithms/reference/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/reference/CHANGELOG.md)

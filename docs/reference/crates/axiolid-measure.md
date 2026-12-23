@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.17 (2026-12-23) |
+| Latest release | 0.3.18 (2026-12-23) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,13 +42,12 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.17 (2026-12-23):
+Latest release, 0.3.18 (2026-12-23):
 
-### Fixed
+### Changed
 
-- The exact boundary distance closes where it ran to its step budget (#446):
-  cylinders and spheres that touch each other or a plane, at a site's coordinates
-  too, end on the point their axes name, and boxes a hair apart along an edge or
-  at a corner bound at their diagonal gap.
+- The rounding of evaluated boundary points is read from `axiolid-evaluate` (#460).
+  No result changes.
+- Requires `axiolid-evaluate` 0.3.27, which states that rounding.
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

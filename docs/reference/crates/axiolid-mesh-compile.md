@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.58 (2026-12-23) |
+| Latest release | 0.3.59 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,15 +128,28 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.58 (2026-12-23):
+Latest release, 0.3.59 (2026-12-23):
+
+### Added
+
+- Runs of sections, placements at stations and folds are certified along elevated and
+  banked curves under a vertical clothoid and over a chain plan, which were unbounded by
+  name (#522).
 
 ### Fixed
 
-- A faceted operand whose corners are no binary fractions, or lie a rounding off the
-  planes its faces name, has an exact boolean to be measured against again (#519).
-- An opening flush with a round wall along arcs given by three points leaves no skins
-  across it (#520).
-- The distance from a mesh to its exact result no longer misses faces whose loop
-  keeps a slit, and says so where a face cannot be triangulated (#523).
+- A trim of a closed composite curve whose selectors run against its sense goes round
+  through the closing joint, as a trim of a circle goes through its seam. A sweep and a
+  station took the part the trim leaves out, and the polyline compiler refused it (#433,
+  ADR 0101).
+
+### Changed
+
+- The deviation report of a boolean whose result has only plane faces takes a small part of
+  the time it took, at the same or a tighter bound: a face or triangle that ends where the
+  other side does is bounded at once. One with curved faces is compared with its operands
+  in about half the work (#468; `benches/boolean_deviation.rs`).
+- Requires `axiolid-reference` 0.3.22 and with it `axiolid-evaluate` 0.3.27, whose frame laws,
+  chord bounds and tables these results rest on.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

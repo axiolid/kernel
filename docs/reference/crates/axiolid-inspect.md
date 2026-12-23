@@ -8,7 +8,7 @@ Mesh queries: clearance, containment, ray casting, and genus.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.12 (2026-12-23) |
+| Latest release | 0.3.13 (2026-12-23) |
 | crates.io | [`axiolid-inspect`](https://crates.io/crates/axiolid-inspect) |
 | Layer | algorithms (`algorithm.query`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_inspect/index.html) · [docs.rs](https://docs.rs/axiolid-inspect) |
@@ -30,12 +30,10 @@ Queries over triangle meshes: clearance between meshes, faces that nearly share 
 
 ## Changes
 
-Latest release, 0.3.12 (2026-12-23):
+Latest release, 0.3.13 (2026-12-23):
 
-### Added
+### Changed
 
-- `boolean_agreement`: shows that a mesh is the boolean of others, half-spaces
-  included, except within a stated distance of their surfaces, or names a point
-  where it is not (#513).
+- `boolean_agreement` takes about half the work it took, with the same results (#468).
 
 Full history: [`crates/algorithms/query/inspect/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/inspect/CHANGELOG.md)

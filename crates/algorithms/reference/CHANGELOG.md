@@ -9,12 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.22] - 2026-12-23
+
 ### Changed
 
 - `ScalarSection` cuts a mesh through a vertex where more than two cut segments meet, which it
   refused as a saddle, and gives the cut regions of a chain that a pinch parts. A chain that
   passed a pinch beside an in-plane region ends there now where the cut's ring does, with or
   without cut regions asked for (#479, ADR 0091).
+- Requires `axiolid-evaluate` 0.3.27.
 
 ## [0.3.21] - 2026-12-23
 

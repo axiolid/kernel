@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.59] - 2026-12-23
+
 ### Added
 
 - Runs of sections, placements at stations and folds are certified along elevated and
@@ -28,6 +30,8 @@ caret rule for `0.x` versions.
   the time it took, at the same or a tighter bound: a face or triangle that ends where the
   other side does is bounded at once. One with curved faces is compared with its operands
   in about half the work (#468; `benches/boolean_deviation.rs`).
+- Requires `axiolid-reference` 0.3.22 and with it `axiolid-evaluate` 0.3.27, whose frame laws,
+  chord bounds and tables these results rest on.
 
 ## [0.3.58] - 2026-12-23
 

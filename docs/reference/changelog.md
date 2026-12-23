@@ -2899,6 +2899,26 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-evaluate
 
+### 0.3.27 - 2026-12-23
+
+### Added
+
+- `FrameLaw` certifies the frames of elevated and banked curves under an intrinsic
+  (vertical clothoid) profile and over an arc-length chain: `bounds`, `bend`, `rates`
+  and `error_at`, over line, circle, intrinsic and chain plans (#522).
+- `rounding`: how far an evaluated point of a surface or a curve may be from the
+  exact one (`surface_point_error`, `curve3_point_error`), and the scales and the
+  constant it is made of, stated beside the evaluators and held to a double-double
+  reference for every family (#460).
+
+### Changed
+
+- `chord_bound2` and `chord_bound3` of lifted pcurves, pair sections, section curves and
+  graphs are within a few percent of the curve's largest distance from the chord, where a
+  curve that hugs a curved surface was bounded at 4 to 200 times it (#442).
+- `ElevatedPositionTable::jet3_on` reads the profile and the pivot, too, on the side
+  named: on the incoming side of a seam those of the piece that ends there (#522).
+
 ### 0.3.26 - 2026-12-23
 
 ### Added
@@ -4362,6 +4382,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.13 - 2026-12-23
+
+### Changed
+
+- `boolean_agreement` takes about half the work it took, with the same results (#468).
+
 ### 0.3.12 - 2026-12-23
 
 ### Added
@@ -4623,6 +4649,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-measure
+
+### 0.3.18 - 2026-12-23
+
+### Changed
+
+- The rounding of evaluated boundary points is read from `axiolid-evaluate` (#460).
+  No result changes.
+- Requires `axiolid-evaluate` 0.3.27, which states that rounding.
 
 ### 0.3.17 - 2026-12-23
 
@@ -5382,6 +5416,30 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.59 - 2026-12-23
+
+### Added
+
+- Runs of sections, placements at stations and folds are certified along elevated and
+  banked curves under a vertical clothoid and over a chain plan, which were unbounded by
+  name (#522).
+
+### Fixed
+
+- A trim of a closed composite curve whose selectors run against its sense goes round
+  through the closing joint, as a trim of a circle goes through its seam. A sweep and a
+  station took the part the trim leaves out, and the polyline compiler refused it (#433,
+  ADR 0101).
+
+### Changed
+
+- The deviation report of a boolean whose result has only plane faces takes a small part of
+  the time it took, at the same or a tighter bound: a face or triangle that ends where the
+  other side does is bounded at once. One with curved faces is compared with its operands
+  in about half the work (#468; `benches/boolean_deviation.rs`).
+- Requires `axiolid-reference` 0.3.22 and with it `axiolid-evaluate` 0.3.27, whose frame laws,
+  chord bounds and tables these results rest on.
 
 ### 0.3.58 - 2026-12-23
 
@@ -8062,6 +8120,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-section-contract
 
+### 0.3.10 - 2026-12-23
+
+### Changed
+
+- Where the cut meets itself at a vertex the chains part there, and a provider refuses with
+  `REFUSED_SADDLE_VERTEX` only what it cannot tell apart. The conformance suite takes the
+  saddle decided or refused, as a sheet and as a solid (#479).
+
 ### 0.3.9 - 2026-11-13
 
 ### Added
@@ -10125,6 +10191,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-reference
+
+### 0.3.22 - 2026-12-23
+
+### Changed
+
+- `ScalarSection` cuts a mesh through a vertex where more than two cut segments meet, which it
+  refused as a saddle, and gives the cut regions of a chain that a pinch parts. A chain that
+  passed a pinch beside an in-plane region ends there now where the cut's ring does, with or
+  without cut regions asked for (#479, ADR 0091).
+- Requires `axiolid-evaluate` 0.3.27.
 
 ### 0.3.21 - 2026-12-23
 

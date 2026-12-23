@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-evaluate"
-version = "0.3.26"
+version = "0.3.27"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-inspect"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "axiolid-core",
  "axiolid-exact",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-measure"
-version = "0.3.17"
+version = "0.3.18"
 dependencies = [
  "axiolid-brep",
  "axiolid-core",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.58"
+version = "0.3.59"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-section-contract"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-reference"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
