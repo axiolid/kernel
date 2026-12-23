@@ -326,10 +326,36 @@ fn a_sphere_with_one_seam_closes_at_both_poles() {
     }
 }
 
-/// Two halves of a sphere, each between the two meridians: with pcurves,
-/// the second half's far meridian sits at `u = 2 pi`, which names its side;
-/// without, the side is not determined and the face is refused (P2).
-fn lunes(support: Support<'_>, v: (Scalar, Scalar), pcurves: bool) -> GeomResult<Compiled> {
+/// How the loops of a sphere's two parts run, and what says so.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Walk {
+    /// The faces' flag; reversed ones face into the ball.
+    flag: Orientation,
+    /// Whether a loop runs anticlockwise about the surface's normal.
+    about_surface: bool,
+    /// The bounds' flag, which turns the loop's edges round.
+    bound: Orientation,
+    /// Reversed planar triangles in the B-rep, on no shell, whose loops run about their
+    /// plane's normal or against it. Their bounds are flagged as the faces' are.
+    witnesses: &'static [bool],
+}
+
+const PLAIN: Walk = Walk {
+    flag: Orientation::Forward,
+    about_surface: true,
+    bound: Orientation::Forward,
+    witnesses: &[],
+};
+
+/// A sphere in two parts between the meridians at `0` and `split`, the first from the one to
+/// the other.
+fn lunes(
+    support: Support<'_>,
+    v: (Scalar, Scalar),
+    split: Scalar,
+    pcurves: bool,
+    walk: Walk,
+) -> GeomResult<Compiled> {
     let mut builder = GeometryGraphBuilder::new();
     let mut brep: BRep<NodeId> = BRep::default();
     let support = support(&mut builder);
@@ -347,53 +373,109 @@ fn lunes(support: Support<'_>, v: (Scalar, Scalar), pcurves: bool) -> GeomResult
             curve: Some(curve),
         })
     };
-    let (m0, m1) = (meridian(Vec3::X), meridian(-Vec3::X));
+    let (m0, m1) = (
+        meridian(Vec3::X),
+        meridian(Vec3::new(split.cos(), split.sin(), 0.0)),
+    );
     let (v0, v1) = v;
-    let mut half = |(u0, u1): (Scalar, Scalar), right, left| {
-        let mut pc = |points: &[(Scalar, Scalar)]| {
+    let mut part = |(u0, u1): (Scalar, Scalar), right, left| {
+        let mut pc = |points: [(Scalar, Scalar); 2]| {
             pcurves.then(|| {
                 builder
-                    .push(GeometryNode::Curve2(polyline(points)))
+                    .push(GeometryNode::Curve2(polyline(&points)))
                     .unwrap()
             })
         };
-        let edges = vec![
+        let mut edges = vec![
             EdgeUse {
                 edge: right,
                 orientation: Orientation::Forward,
-                pcurve: pc(&[(u1, v0), (u1, v1)]),
+                pcurve: pc([(u1, v0), (u1, v1)]),
             },
             EdgeUse {
                 edge: left,
                 orientation: Orientation::Reversed,
-                pcurve: pc(&[(u0, v1), (u0, v0)]),
+                pcurve: pc([(u0, v1), (u0, v0)]),
             },
         ];
+        // The other way round, up on the left and down on the right.
+        if walk.about_surface != (walk.bound == Orientation::Forward) {
+            edges.reverse();
+            for use_ in &mut edges {
+                use_.orientation = match use_.orientation {
+                    Orientation::Forward => Orientation::Reversed,
+                    Orientation::Reversed => Orientation::Forward,
+                };
+            }
+        }
         let loop_id = brep.add_loop(Loop { edges });
         brep.add_face(Face {
             surface: Some(support),
             bounds: vec![FaceBound {
                 loop_id,
-                orientation: Orientation::Forward,
+                orientation: walk.bound,
                 outer: true,
             }],
-            orientation: Orientation::Forward,
+            orientation: walk.flag,
         })
     };
-    let faces = [half((0.0, PI), m1, m0), half((PI, TAU), m0, m1)];
+    let faces = [part((0.0, split), m1, m0), part((split, TAU), m0, m1)];
     let shell = brep.add_shell(Shell {
         faces: faces.map(|face| (face, Orientation::Forward)).to_vec(),
         closed: true,
     });
-    brep.add_solid(Solid {
-        outer: shell,
-        voids: Vec::new(),
-    });
+    for &about_plane in walk.witnesses {
+        let plane = atomic(
+            &mut builder,
+            Surface::Plane(Plane {
+                frame: frame_at(5.0),
+            }),
+        );
+        let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)];
+        let mut corners = corners.map(|(x, y)| {
+            brep.add_vertex(Vertex {
+                position: Point3::new(x, y, 5.0),
+            })
+        });
+        if about_plane != (walk.bound == Orientation::Forward) {
+            corners.reverse();
+        }
+        let edges = (0..3)
+            .map(|k| EdgeUse {
+                edge: brep.add_edge(Edge {
+                    start: corners[k],
+                    end: corners[(k + 1) % 3],
+                    curve: None,
+                }),
+                orientation: Orientation::Forward,
+                pcurve: None,
+            })
+            .collect();
+        let loop_id = brep.add_loop(Loop { edges });
+        brep.add_face(Face {
+            surface: Some(plane),
+            bounds: vec![FaceBound {
+                loop_id,
+                orientation: walk.bound,
+                outer: true,
+            }],
+            orientation: Orientation::Reversed,
+        });
+    }
+    // A shell that faces into the ball is a cavity, not a solid: as a surface it keeps its side.
+    if walk.flag == Orientation::Forward {
+        brep.add_solid(Solid {
+            outer: shell,
+            voids: Vec::new(),
+        });
+    }
     compile(builder, brep)
 }
 
+/// Two meridians part a sphere in two faces: the pcurves place the meridians, and without them the
+/// loop does, which has its face on its left (#500).
 #[test]
-fn two_halves_of_a_sphere_take_their_side_from_their_pcurves() {
+fn two_parts_of_a_sphere_take_their_side_from_their_pcurves_or_their_loops() {
     let samples = dense(&|t, s| sphere_point(R, TAU * t, PI * (s - 0.5)));
     let exact = (4.0 / 3.0 * PI * R * R * R, 4.0 * PI * R * R);
     for (name, support, v) in [
@@ -409,13 +491,70 @@ fn two_halves_of_a_sphere_take_their_side_from_their_pcurves() {
         } else {
             REVOLUTION
         };
-        solid(name, lunes(support, v, true), family, exact, &samples, true);
-        match lunes(support, v, false) {
-            Err(GeomError::UnsupportedInput { input, .. }) => assert!(
-                input.contains("between two poles whose edge uses carry no pcurves"),
-                "{name}: {input}"
-            ),
-            other => panic!("{name}: expected P2, got {:?}", other.map(|c| c.2)),
+        for split in [PI, 1.0, 5.5] {
+            for (pcurves, bound) in [
+                (true, Orientation::Forward),
+                (false, Orientation::Forward),
+                (false, Orientation::Reversed),
+            ] {
+                let name = format!("{name} at {split}, pcurves {pcurves}, bound {bound:?}");
+                let walk = Walk { bound, ..PLAIN };
+                let result = lunes(support, v, split, pcurves, walk);
+                solid(&name, result, family, exact, &samples, true);
+            }
+        }
+    }
+}
+
+/// The part of the ball's surface each face covers, by the longitudes of its triangles.
+fn first_face_is_from_zero_to(split: Scalar, mesh: &TriMesh) -> bool {
+    // The first face's triangles come first.
+    let t = mesh.indices.as_chunks::<3>().0[0];
+    let middle: Vec3 = t.iter().map(|&i| mesh.positions[i as usize]).sum();
+    middle.y.atan2(middle.x).rem_euclid(TAU) < split
+}
+
+/// A reversed face's loop runs about its own normal or about its surface's, as its producer has
+/// it. A reversed planar face of the same B-rep says which; without one, or where two of them
+/// disagree, the face is refused and never meshed as the rest of the sphere.
+#[test]
+fn a_reversed_face_between_two_poles_needs_a_reversed_plane_to_say_its_side() {
+    let v = (-FRAC_PI_2, FRAC_PI_2);
+    let split = 1.0;
+    let reversed = Walk {
+        flag: Orientation::Reversed,
+        ..PLAIN
+    };
+    for about_surface in [true, false] {
+        for bound in [Orientation::Forward, Orientation::Reversed] {
+            let walk = Walk {
+                about_surface,
+                bound,
+                witnesses: if about_surface {
+                    &[true, true]
+                } else {
+                    &[false]
+                },
+                ..reversed
+            };
+            let (mesh, _, report) = lunes(&sphere, v, split, false, walk).unwrap();
+            assert!(first_face_is_from_zero_to(split, &mesh), "{walk:?}");
+            assert!(report.meets_requested(), "{walk:?}: {report:?}");
+            let volume = signed_volume(&mesh);
+            let ball = 4.0 / 3.0 * PI * R * R * R;
+            assert!((volume + ball).abs() < 4e-3, "{walk:?}: {volume}");
+        }
+        for witnesses in [&[][..], &[true, false]] {
+            let walk = Walk {
+                about_surface,
+                witnesses,
+                ..reversed
+            };
+            let text = refusal(lunes(&sphere, v, split, false, walk));
+            assert!(
+                text.contains("between two poles whose edge uses carry no pcurves"),
+                "{text}"
+            );
         }
     }
 }
@@ -1267,8 +1406,8 @@ fn sphere_shell(
 }
 
 /// Two distinct edges between the poles are no seam, even where they leave
-/// both poles along each other (here they coincide): without pcurves the
-/// side of the meridians each face covers is not determined (P2). Read as
+/// both poles along each other (here they coincide): without pcurves a loop
+/// does not say whether its face is the sliver or the rest (P2). Read as
 /// a full turn, each face would be the whole sphere plus a sliver.
 #[test]
 fn two_edges_between_the_poles_are_no_full_turn() {
@@ -1329,15 +1468,11 @@ fn a_full_turn_takes_one_seam_use_with_a_pcurve_and_one_without() {
     }
 }
 
-/// A face whose true region is the complement of a geodesic triangle with
-/// a vertex at the north pole, with no seam, is invalid input (ADR 0059: a
-/// face round a pole needs a seam), and its ring is the triangle's: the
-/// complement is meshed as the triangle, wound as the face says, so the
-/// shell of the two is the triangle twice the same way round, which the
-/// closure check reports open. It used to be refused at the pole; now its
-/// side is not read (#500 owns reading it from the loop's winding).
+/// A face whose region is the rest of the sphere round a geodesic triangle with a vertex at the
+/// north pole has no seam, which a face round a pole needs (ADR 0059). Its ring is the triangle's,
+/// run the other way round: it is refused by name, where it was meshed as the triangle (#500).
 #[test]
-fn a_geodesic_triangle_s_complement_without_a_seam_meshes_as_the_triangle() {
+fn the_rest_of_a_sphere_round_a_triangle_at_its_pole_is_refused() {
     let latitude = PI / 6.0;
     let (a, b) = (
         sphere_point(R, 0.0, latitude),
@@ -1347,28 +1482,20 @@ fn a_geodesic_triangle_s_complement_without_a_seam_meshes_as_the_triangle() {
     let x = a.normalize();
     let y = (b - x * b.dot(x)).normalize();
     let (f, r) = (Orientation::Forward, Orientation::Reversed);
-    let (mesh, closure, _) = sphere_shell(
-        &[a, b, north],
-        &[
-            (0, 1, circle_in(Point3::ZERO, x, y, R)),
-            (1, 2, circle_in(Point3::ZERO, Vec3::Y, Vec3::Z, R)),
-            (0, 2, circle_in(Point3::ZERO, Vec3::X, Vec3::Z, R)),
-        ],
-        &[
-            &[(0, f, None), (1, f, None), (2, r, None)],
-            &[(2, f, None), (1, r, None), (0, r, None)],
-        ],
-    )
-    .expect("the complement is not detected");
+    let edges = [
+        (0, 1, circle_in(Point3::ZERO, x, y, R)),
+        (1, 2, circle_in(Point3::ZERO, Vec3::Y, Vec3::Z, R)),
+        (0, 2, circle_in(Point3::ZERO, Vec3::X, Vec3::Z, R)),
+    ];
+    let triangle: &[Use] = &[(0, f, None), (1, f, None), (2, r, None)];
+    let rest: &[Use] = &[(2, f, None), (1, r, None), (0, r, None)];
+    let text = refusal(sphere_shell(&[a, b, north], &edges, &[triangle, rest]));
+    assert!(
+        text.contains("but for the region its loop encloses at a pole"),
+        "{text}"
+    );
+    let (_, closure, _) = sphere_shell(&[a, b, north], &edges, &[triangle]).unwrap();
     assert_eq!(closure, MeshClosure::OpenSolid);
-    // Both faces lie on the triangle, whose great-circle side bends toward
-    // the pole: no vertex lies below its corners.
-    let floor = mesh
-        .positions
-        .iter()
-        .map(|p| p.z)
-        .fold(Scalar::INFINITY, Scalar::min);
-    assert!(floor >= R * latitude.sin() - 1e-12, "{floor}");
 }
 
 /// The trims the tessellator refuses at a pole, each by name.

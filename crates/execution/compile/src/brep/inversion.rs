@@ -123,7 +123,7 @@
 //! curved one is reported unbounded by name.
 
 use super::support::{PoleKind, Support};
-use super::view::Pcurve;
+use super::view::{Pcurve, ResolvedBRep};
 use crate::surface_relation::RelationInverter;
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Tolerance, Vec2, Vec3};
@@ -1452,9 +1452,17 @@ pub(super) fn edge_trace<'g>(
     ctx: &FaceContext<'g>,
     edge: &axiolid_topology::Edge<&'g axiolid_curve::Curve3>,
 ) -> GeomResult<EdgeTrace<'g>> {
+    trace_of(ctx.brep, edge, ctx.tolerance)
+}
+
+/// [`edge_trace`] before there is a context.
+pub(super) fn trace_of<'g>(
+    brep: &ResolvedBRep<'g>,
+    edge: &axiolid_topology::Edge<&'g axiolid_curve::Curve3>,
+    tolerance: Tolerance,
+) -> GeomResult<EdgeTrace<'g>> {
     let position = |vertex: axiolid_topology::VertexId| -> GeomResult<Vec3> {
-        Ok(ctx
-            .brep
+        Ok(brep
             .vertices()
             .get(vertex.index())
             .ok_or_else(|| GeomError::InvalidInput("vertex missing".to_string()))?
@@ -1464,8 +1472,7 @@ pub(super) fn edge_trace<'g>(
     let Some(curve) = edge.curve else {
         return Ok(EdgeTrace::Straight(start, end));
     };
-    let span =
-        super::trim::vertex_span(curve, (edge.start, start), (edge.end, end), ctx.tolerance)?;
+    let span = super::trim::vertex_span(curve, (edge.start, start), (edge.end, end), tolerance)?;
     Ok(EdgeTrace::Curve(curve, span))
 }
 

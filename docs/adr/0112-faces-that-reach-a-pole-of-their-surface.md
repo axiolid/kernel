@@ -291,7 +291,8 @@ the argument needs it on any other support.
 **Follow-ups / risks to watch**
 
 - #499: a B-spline surface's collapsed edge. Done, see the amendment of 2026-12-23.
-- #500: the side between two poles from the loop's winding.
+- #500: the side between two poles from the loop's winding. Done, see
+  [ADR 0115](./0115-the-side-of-a-graph-face.md).
 - #502: a collapsed ruling.
 - #497: edge sampling graded by local speed. Done, see ADR 0110's amendment.
 

@@ -21,7 +21,9 @@
 //! name the side of the meridians the face covers (the far meridian of a
 //! second half at `u + pi`, not back at `0`); two poles without that, on a
 //! periodic `u`, joined by one seam whose samples the two chains use once
-//! each way, are one full turn; anything else is refused (P2). A row narrower than the
+//! each way, are one full turn; two distinct meridians bound the side the loop has on
+//! its left, where the face's flags say which way it runs (#500); anything else is
+//! refused (P2). A row narrower than the
 //! angular tolerance is no row, one wider than a period is invalid (P3). A
 //! hole reaching a pole is a notch in the outer ring's row there and is cut
 //! out of it ([`notch`], #501); one that is none is refused (P4) (I3). A row
@@ -51,13 +53,17 @@
 //! refused by name (P1).
 
 use super::support::Support;
+use super::view::ResolvedBRep;
 use super::{
-    localized_parameter, refinement_midpoint, surface_triangle, CurvedMeshState, FaceBound,
-    FaceContext, GridPatch, LocalEdgeKey, SurfaceTriangle, SurfaceVertex, MAX_CURVED_EDGE_SEGMENTS,
+    inversion, localized_parameter, refinement_midpoint, surface_triangle, CurvedMeshState,
+    FaceBound, FaceContext, Facing, GridPatch, LocalEdgeKey, LoopSense, SurfaceTriangle,
+    SurfaceVertex, MAX_CURVED_EDGE_SEGMENTS,
 };
 use axiolid_contracts::{GeomError, GeomResult};
-use axiolid_core::{Point2, Scalar};
+use axiolid_core::{Point2, Scalar, Tolerance, Vec3};
 use axiolid_mesh::TriMesh;
+use axiolid_surface::Surface;
+use axiolid_topology::Orientation;
 use std::collections::{HashMap, HashSet};
 
 /// Whether a trim jumps from `end` to `start` across a collapsed edge of
@@ -195,7 +201,9 @@ fn one_seam(first: &Chain, second: &Chain) -> bool {
 }
 
 /// P2: two or more poles without the pcurves that place the meridians
-/// between them. `TODO(#500)`.
+/// between them, and a loop that does not say it either: a reversed face's
+/// whose B-rep walks its reversed loops one does not know which way, more than
+/// two meridians, or two along each other.
 fn sides_refusal() -> GeomError {
     GeomError::UnsupportedInput {
         backend: crate::BACKEND_ID,
@@ -215,8 +223,9 @@ fn sides_refusal() -> GeomError {
 /// continuity and anchored by its first pcurve use. With one pole the row
 /// runs from the chain's end back to its start; with several, every chain
 /// anchored, the rows run as the pcurves place them; two poles without
-/// that, on a periodic `u`, close only as one full turn; anything else is
-/// refused (P2). A row wider than one period is invalid (P3). A hole
+/// that, on a periodic `u`, close as one full turn where one seam joins them,
+/// and else on the side of the two meridians the loop has on its left
+/// ([`between_poles`], #500); anything else is refused (P2). A row wider than one period is invalid (P3). A hole
 /// reaching a pole is left open there, for [`notch`].
 pub(super) fn pole_ring(
     state: &mut CurvedMeshState<'_>,
@@ -224,7 +233,10 @@ pub(super) fn pole_ring(
     surface: Support<'_>,
     bound: &mut FaceBound<'_>,
     uses: Vec<UseSamples>,
-    outer: bool,
+    RingRole {
+        outer,
+        anticlockwise,
+    }: RingRole,
 ) -> GeomResult<Ring> {
     let count = uses.len();
     let junctions: Vec<bool> = (0..count)
@@ -314,17 +326,22 @@ pub(super) fn pole_ring(
             open_at_pole: true,
         });
     }
-    if k >= 2 && !chains.iter().all(|chain| chain.anchored) {
-        // Two poles joined by one seam, its samples used once each way: one
-        // full turn. Two distinct edges between the poles leave the side
-        // undetermined, however near each other they run.
-        let period = periods.0.ok_or_else(sides_refusal)?;
-        if k != 2 || !one_seam(&chains[0], &chains[1]) {
-            return Err(sides_refusal());
+    if let (false, Some(period)) = (chains.iter().all(|chain| chain.anchored), periods.0) {
+        if k == 2 && one_seam(&chains[0], &chains[1]) {
+            // Two poles joined by one seam, its samples used once each way: one
+            // full turn. Two distinct edges between the poles are none, however
+            // near each other they run.
+            let turn = chains[0].last().x + period - chains[1].first().x;
+            chains[1].shift_by((turn / period).round() * period);
+        } else if k >= 2 {
+            let [first, second] = chains.as_mut_slice() else {
+                return Err(sides_refusal());
+            };
+            let anticlockwise = anticlockwise.ok_or_else(sides_refusal)?;
+            between_poles(first, second, anticlockwise, period, angular)?;
         }
-        let turn = chains[0].last().x + period - chains[1].first().x;
-        chains[1].shift_by((turn / period).round() * period);
     }
+    // Along an open `u` two meridians have one side, the one between them.
     let (mut uv, mut shared) = (Vec::new(), Vec::new());
     let runs = level_runs(&chains);
     let samples: Vec<Point2> = chains
@@ -362,6 +379,18 @@ pub(super) fn pole_ring(
         shared.extend(core::iter::repeat_n(pole, row.len()));
         uv.extend(row);
     }
+    // A ring that runs the other way about the surface than its face covers it
+    // is the border of the rest, which on a surface closed at both poles is a
+    // face with no seam (ADR 0059) and not the one the ring encloses (#500).
+    if let (1, Some(anticlockwise), false) = (k, anticlockwise, chains[0].anchored) {
+        let shoelace: Scalar = (0..uv.len())
+            .map(|i| uv[i].perp_dot(uv[(i + 1) % uv.len()]))
+            .sum();
+        let closed = periods.0.is_some() && closed_at_both_poles(ctx, surface);
+        if (shoelace > 0.0) != anticlockwise && closed {
+            return Err(rest_refusal());
+        }
+    }
     Ok(Ring {
         uv,
         shared,
@@ -369,10 +398,157 @@ pub(super) fn pole_ring(
     })
 }
 
+/// Place two meridians between the poles so that the face lies to the left of
+/// the ring, or to its right where it runs clockwise (#500): left of the one
+/// that rises and right of the one that falls, less than a turn away.
+fn between_poles(
+    first: &mut Chain,
+    second: &mut Chain,
+    anticlockwise: bool,
+    period: Scalar,
+    angular: Scalar,
+) -> GeomResult<()> {
+    let rises = first.last().y > first.first().y;
+    let side = if rises == anticlockwise { -1.0 } else { 1.0 };
+    let gap = second.first().x - first.last().x;
+    let width = (side * gap).rem_euclid(period);
+    // Two meridians along each other bound a sliver or the whole turn but it:
+    // which, is below the reading of their angle.
+    if width <= angular || width >= period - angular {
+        return Err(sides_refusal());
+    }
+    second.shift_by(((side * width - gap) / period).round() * period);
+    // The row at the other pole closes the same width the other way.
+    let back = first.first().x - second.last().x;
+    if side * back >= -angular || back.abs() >= period - angular {
+        return Err(sides_refusal());
+    }
+    Ok(())
+}
+
+/// Whether the surface has a pole at both ends of `v`, so that a loop on it
+/// parts it in two bounded faces.
+fn closed_at_both_poles(ctx: &FaceContext<'_>, surface: Support<'_>) -> bool {
+    let (v0, v1) = surface.v_range();
+    let tau = ctx.tolerance.linear();
+    [v0, v1]
+        .into_iter()
+        .all(|v| v.is_finite() && surface.is_pole(Point2::new(0.0, v), tau))
+}
+
+/// What a ring is to its face.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RingRole {
+    /// The face's outer bound.
+    pub(super) outer: bool,
+    /// Whether it runs anticlockwise about the surface's normal by the face's
+    /// flags ([`runs_anticlockwise`]); `None` where they do not say.
+    pub(super) anticlockwise: Option<bool>,
+}
+
+/// Whether the loops of a face of the given flag, as its bounds turn them, run
+/// anticlockwise about its surface's normal (#500).
+///
+/// About its own normal a face's loop runs so. A face with its surface's normal
+/// leaves no doubt then. A producer may walk a reversed face's loop about either
+/// ([`Facing`]), so its B-rep has to say which: [`FaceContext::reversed_loops`].
+/// An exact B-rep's flags say neither ([`Facing::Loop`]).
+pub(super) fn runs_anticlockwise(ctx: &FaceContext<'_>, flag: Orientation) -> Option<bool> {
+    if ctx.facing == Facing::Loop {
+        return None;
+    }
+    match flag {
+        Orientation::Forward => Some(true),
+        Orientation::Reversed => ctx.reversed_loops.map(|sense| sense == LoopSense::Surface),
+    }
+}
+
+/// The normal the loops of the reversed faces of `brep` run about, as its
+/// reversed planar faces have it; `None` where there is none to read or they
+/// disagree.
+pub(super) fn reversed_loops(brep: &ResolvedBRep<'_>, tolerance: Tolerance) -> Option<LoopSense> {
+    let mut found = None;
+    for face in brep.faces() {
+        let (Some(Support::Surface(Surface::Plane(plane))), Orientation::Reversed) =
+            (face.surface, face.orientation)
+        else {
+            continue;
+        };
+        let Some(bound) = face.bounds.iter().find(|bound| bound.outer) else {
+            continue;
+        };
+        let Some(area) = loop_area(brep, bound.loop_id, tolerance) else {
+            continue;
+        };
+        let normal = plane.frame.x.cross(plane.frame.y);
+        let along = area.dot(normal)
+            * if bound.orientation == Orientation::Forward {
+                1.0
+            } else {
+                -1.0
+            };
+        // A loop that encloses next to nothing seen along the normal says nothing.
+        if along.is_nan() || along.abs() <= 0.5 * area.length() * normal.length() {
+            continue;
+        }
+        let sense = if along > 0.0 {
+            LoopSense::Surface
+        } else {
+            LoopSense::Face
+        };
+        if found.is_some_and(|other| other != sense) {
+            return None;
+        }
+        found = Some(sense);
+    }
+    found
+}
+
+/// Twice the vector area of a loop as it is walked, its curved edges by a few
+/// points of each; `None` where one cannot be read.
+fn loop_area(
+    brep: &ResolvedBRep<'_>,
+    loop_id: axiolid_topology::LoopId,
+    tolerance: Tolerance,
+) -> Option<Vec3> {
+    let mut points = Vec::new();
+    for use_ in &brep.loops().get(loop_id.index())?.edges {
+        let edge = brep.edges().get(use_.edge.index())?;
+        let trace = inversion::trace_of(brep, edge, tolerance).ok()?;
+        for k in 0..4 {
+            let s = Scalar::from(k) / 4.0;
+            let s = match use_.orientation {
+                Orientation::Forward => s,
+                Orientation::Reversed => 1.0 - s,
+            };
+            points.push(trace.at(s).ok()?);
+        }
+    }
+    let origin = *points.first()?;
+    let next = points.iter().skip(1);
+    Some(
+        points
+            .iter()
+            .zip(next)
+            .map(|(a, b)| (*a - origin).cross(*b - origin))
+            .sum(),
+    )
+}
+
 fn two_vertices() -> GeomError {
     GeomError::Degenerate(
         "a curved ring's uses meet at a pole on two different vertices".to_owned(),
     )
+}
+
+/// P10: a face round the rest of a closed surface (#500).
+fn rest_refusal() -> GeomError {
+    GeomError::UnsupportedInput {
+        backend: crate::BACKEND_ID,
+        operation: axiolid_contracts::Operation::Tessellation,
+        input: "a curved B-rep face that covers a closed surface but for the region its loop \
+                encloses at a pole, with no seam edge",
+    }
 }
 
 /// P4: a hole that reaches a pole and is no notch of the outer ring's pole row.
