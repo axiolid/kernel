@@ -78,6 +78,11 @@ fn unsupported(input: &'static str) -> GeomError {
     }
 }
 
+/// A lemon or an apple: no two-manifold solid.
+fn arc_between_axis_points() -> GeomError {
+    unsupported("exact revolution of a section with an arc with both ends on the axis")
+}
+
 /// The topology one revolved ring contributes, kept for its two cap loops.
 struct RingEdges {
     /// Start-cap edges `P_i` with their cap pcurves.
@@ -152,10 +157,17 @@ pub(crate) fn revolve_section_partial_scaled(
     // Which side of the axis the section lies on. A full turn makes the two
     // sides the same solid; a partial turn does not, so the side becomes the
     // base angle the sweep starts from rather than a mirror.
+    // Half a circle standing on the axis has no vertex off it to say so until it
+    // is split.
+    let outer = &split_axis_semicircles(outer, axis_origin);
+    let holes: Vec<ArcRing> = holes
+        .iter()
+        .map(|hole| split_axis_semicircles(hole, axis_origin))
+        .collect();
     let axis_point = Point2::new(axis_origin.x, axis_origin.y);
     let (mut right, mut left) = (false, false);
     for vertex in core::iter::once(outer)
-        .chain(holes)
+        .chain(&holes)
         .flat_map(|ring| ring.vertices.iter())
     {
         if !vertex.point.is_finite() {
@@ -181,6 +193,9 @@ pub(crate) fn revolve_section_partial_scaled(
         ));
     }
     if !(left || right) {
+        if outer.vertices.iter().any(|vertex| vertex.bulge != 0.0) {
+            return Err(arc_between_axis_points());
+        }
         return Err(GeomError::Degenerate(
             "revolved section lies on the axis".to_owned(),
         ));
@@ -277,7 +292,6 @@ fn stations(
 ) -> GeomResult<Vec<Station>> {
     // Measured from the axis on the section's own side; mirroring the far
     // side flips every arc's turning direction with it.
-    let ring = &split_axis_semicircles(ring, axis_origin);
     let axis_point = Point2::new(axis_origin.x, axis_origin.y);
     let mut mapped: Vec<ArcVertex> = Vec::with_capacity(ring.vertices.len());
     let mut magnitude = magnitude.max(axis_origin.x.abs());
@@ -757,9 +771,7 @@ impl Segment {
             return Ok(Self::Line { from, to });
         }
         if here.on_axis && there.on_axis {
-            return Err(unsupported(
-                "exact revolution of a section with an arc with both ends on the axis",
-            ));
+            return Err(arc_between_axis_points());
         }
         if here.on_axis || there.on_axis {
             let arc = meridian(here, there)?;

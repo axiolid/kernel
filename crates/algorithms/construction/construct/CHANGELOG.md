@@ -14,8 +14,8 @@ caret rule for `0.x` versions.
 ### Added
 
 - A partial turn revolves an arc ending on the axis, centred on it, into a
-  sphere's sector: a half disc about its diameter, a domed column. It was refused
-  as "centred on the far side" (#464).
+  sphere's sector: a half disc about its diameter, as one arc or several, a domed
+  column. It was refused as "centred on the far side" (#464).
 - `revolve_profile_within_rounding`: the exact revolution of an input whose axis,
   corners on the axis or edges perpendicular to it are off by rounding only, with
   how far that moved any point of the solid (#465).

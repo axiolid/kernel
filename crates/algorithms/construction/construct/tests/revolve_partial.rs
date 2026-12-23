@@ -10,10 +10,12 @@
 use axiolid_brep::ExactBRep;
 use axiolid_brep_audit::geometric_audit;
 use axiolid_construct::revolve_exact::{revolve_profile_exact, revolve_profile_within_rounding};
+use axiolid_construct::revolve_partial::revolve_section_partial;
 use axiolid_contracts::GeomError;
 use axiolid_core::{Frame2, Interval, Point2, Point3, Tolerance, Vec2, Vec3};
 use axiolid_curve::{Circle2, Curve2, Line2};
 use axiolid_measure::MassProperties;
+use axiolid_overlay::{ArcRing, ArcVertex};
 use axiolid_profile::{
     CircleProfile, Contour, ContourProfile, EllipseProfile, Profile, ProfileSegment,
     RectangleProfile,
@@ -497,6 +499,48 @@ fn a_half_disc_turned_about_its_diameter_is_a_sphere_sector() {
     );
 }
 
+/// The section between the axis `x = 0` and one arc over `[-r, r]` on it.
+fn two_vertex_ring(r: f64, bulge: f64) -> ArcRing {
+    ArcRing::new(vec![
+        ArcVertex {
+            point: Point2::new(0.0, -r),
+            bulge,
+        },
+        ArcVertex {
+            point: Point2::new(0.0, r),
+            bulge: 0.0,
+        },
+    ])
+}
+
+/// One arc of half a turn between two points of the axis is the same ball as two
+/// quarters, on either side.
+#[test]
+fn a_half_disc_of_one_arc_is_a_sphere_sector() {
+    let r = 1.5;
+    let ring = two_vertex_ring(r, 1.0);
+    for angle in [0.7, -2.5] {
+        let solid = revolve_section_partial(&ring, &[], Point3::ZERO, angle, Tolerance::METRE)
+            .expect("revolves");
+        assert!(geometric_audit(&solid, Tolerance::METRE).is_consistent());
+        assert_eq!(solid.topology().faces().len(), 4);
+        let want = f64::abs(angle) / TAU * 4.0 / 3.0 * PI * r.powi(3);
+        close("ball volume", measure(&solid).signed_volume, want);
+        let mirrored = ArcRing::new(
+            ring.vertices
+                .iter()
+                .map(|v| ArcVertex {
+                    point: v.point,
+                    bulge: -v.bulge,
+                })
+                .collect(),
+        );
+        let solid = revolve_section_partial(&mirrored, &[], Point3::ZERO, angle, Tolerance::METRE)
+            .expect("revolves");
+        close("ball volume", measure(&solid).signed_volume, want);
+    }
+}
+
 /// A capped cylinder, a bullet, on either side of a tilted axis away from the
 /// origin: the pole is on the axis to the bit, and the sector's volume that of
 /// the closed form.
@@ -559,11 +603,33 @@ fn an_arc_ending_on_the_axis_off_centre_is_refused() {
         arc(Point2::new(-0.5, 0.0), radius, 0.0, PI / 3.0),
         line(top, Point2::ZERO),
     ]);
-    let why = refusal(try_revolve(&lemon, 0.0, Vec3::Y, 1.0));
-    assert!(
-        why.contains("both ends on the axis") || why.contains("but not on it"),
-        "{why}"
+    assert!(try_revolve(&lemon, 0.0, Vec3::Y, 1.0).is_err());
+    // Those ends are on the axis to rounding only; these are on it.
+    let why = refusal(revolve_section_partial(
+        &two_vertex_ring(1.0, 0.5),
+        &[],
+        Point3::ZERO,
+        1.0,
+        Tolerance::METRE,
+    ));
+    assert!(why.contains("both ends on the axis"), "{why}");
+    // And as one side of a larger section: a cylinder hollowed by a lemon.
+    let mut capped = two_vertex_ring(1.0, 0.5);
+    capped.vertices.truncate(1);
+    capped.vertices.extend(
+        [(0.0, 1.0), (0.0, 2.0), (3.0, 2.0), (3.0, -1.0)].map(|(x, y)| ArcVertex {
+            point: Point2::new(x, y),
+            bulge: 0.0,
+        }),
     );
+    let why = refusal(revolve_section_partial(
+        &capped,
+        &[],
+        Point3::ZERO,
+        1.0,
+        Tolerance::METRE,
+    ));
+    assert!(why.contains("both ends on the axis"), "{why}");
     assert!(try_revolve(&lemon, 0.0, Vec3::Y, TAU).is_err());
     for angle in [1.0, TAU] {
         let why = refusal(try_revolve(&nose, 0.0, Vec3::Y, angle));
@@ -1001,4 +1067,37 @@ fn a_section_turned_with_its_axis_revolves_at_every_angle() {
     }
     assert!(read > 90, "{read} of 180 with a residue to read");
     assert!(most < 1e-10, "{most:e}");
+}
+
+/// The same with a dome on it, at a site's coordinates: the dome's centre is off
+/// the axis by the rounding of those coordinates, not of its own radius.
+#[test]
+fn a_dome_turned_with_its_axis_at_a_site_revolves() {
+    let site = Point2::new(600_300.5, 5_600_700.25);
+    for k in 0..30 {
+        let turn = 0.21 * f64::from(k) + 0.03;
+        let (sin, cos) = turn.sin_cos();
+        let at = |u: f64, v: f64| site + Vec2::new(u * cos - v * sin, u * sin + v * cos);
+        let dome = arc(at(0.0, 3.0), 2.0, turn, turn + PI / 2.0);
+        let section = contour(vec![
+            line(at(0.0, 0.0), at(2.0, 0.0)),
+            line(at(2.0, 0.0), at(2.0, 3.0)),
+            dome,
+            line(at(0.0, 5.0), at(0.0, 0.0)),
+        ]);
+        for angle in [1.0, TAU] {
+            let (solid, moved) = revolve_profile_within_rounding(
+                &section,
+                Point3::new(site.x, site.y, 0.0),
+                Vec3::new(-sin, cos, 0.0),
+                angle,
+                Tolerance::METRE,
+            )
+            .unwrap_or_else(|error| panic!("{k} {angle}: {error:?}"));
+            let volume = measure(&solid).signed_volume;
+            let want = angle / TAU * PI * (12.0 + 16.0 / 3.0);
+            assert!((volume - want).abs() <= 1e-6, "{k}: {volume} vs {want}");
+            assert!(moved < 1e-7, "{moved:e}");
+        }
+    }
 }
