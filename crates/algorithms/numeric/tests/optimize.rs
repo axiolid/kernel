@@ -436,3 +436,116 @@ fn accepted_steps_never_raise_the_cost() {
         );
     }
 }
+
+/// A function given by two closures.
+struct Two<V, G>(V, G);
+
+impl<V: FnMut(&[f64]) -> f64, G: FnMut(&[f64], &mut [f64])> axiolid_numeric::Objective
+    for Two<V, G>
+{
+    fn value(&mut self, x: &[f64]) -> f64 {
+        (self.0)(x)
+    }
+
+    fn gradient(&mut self, x: &[f64], out: &mut [f64]) {
+        (self.1)(x, out);
+    }
+}
+
+/// A chain of Rosenbrock valleys, a badly scaled bowl, and one that is not finite past a wall.
+#[test]
+fn a_minimum_of_several_variables_is_found_from_far_away() {
+    use axiolid_numeric::minimize;
+    for n in [2, 5, 20] {
+        let start: Vec<f64> = (0..n)
+            .map(|k| if k % 2 == 0 { -1.2 } else { 1.0 })
+            .collect();
+        let mut chain = Two(
+            |x: &[f64]| {
+                let link = |w: &[f64]| (1.0 - w[0]).powi(2) + 100.0 * (w[1] - w[0] * w[0]).powi(2);
+                x.windows(2).map(link).sum()
+            },
+            |x: &[f64], out: &mut [f64]| {
+                out.fill(0.0);
+                for k in 0..x.len() - 1 {
+                    let across = x[k + 1] - x[k] * x[k];
+                    out[k] += -2.0 * (1.0 - x[k]) - 400.0 * x[k] * across;
+                    out[k + 1] += 200.0 * across;
+                }
+            },
+        );
+        let found = minimize(&mut chain, &start, 1e-9, 2000)
+            .unwrap()
+            .converged()
+            .unwrap();
+        // The chain has a second, higher minimum near (-1, 1, ..., 1).
+        assert!(
+            found.value < 5.0 && found.gradient_norm <= 1e-9,
+            "{n}: {found:?}"
+        );
+        assert!(
+            found.x[1..].iter().all(|x| (x - 1.0).abs() < 1e-6),
+            "{n}: {found:?}"
+        );
+        assert!(found.iterations < 60 * n, "{n}: {}", found.iterations);
+    }
+    // Scales a million apart, and the logarithm's wall at zero.
+    let mut wall = Two(
+        |x: &[f64]| x[0] - x[0].ln() + 1e6 * (x[1] - 2.0).powi(2),
+        |x: &[f64], out: &mut [f64]| {
+            out[0] = 1.0 - 1.0 / x[0];
+            out[1] = 2e6 * (x[1] - 2.0);
+        },
+    );
+    let found = minimize(&mut wall, &[30.0, -5.0], 1e-6, 500)
+        .unwrap()
+        .converged()
+        .unwrap();
+    assert!(
+        (found.x[0] - 1.0).abs() < 1e-5 && (found.x[1] - 2.0).abs() < 1e-9,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_search_for_a_minimum_says_how_it_ended() {
+    use axiolid_numeric::{minimize, Status};
+    let bowl = || {
+        Two(
+            |x: &[f64]| x[0] * x[0] + 10.0 * x[1] * x[1],
+            |x: &[f64], out: &mut [f64]| (out[0], out[1]) = (2.0 * x[0], 20.0 * x[1]),
+        )
+    };
+    let stopped = minimize(&mut bowl(), &[5.0, 3.0], 1e-12, 1).unwrap();
+    assert_eq!(
+        (stopped.status, stopped.iterations),
+        (Status::BudgetExhausted, 1)
+    );
+    assert!(stopped.value < 115.0 && stopped.converged().is_err());
+    let there = minimize(&mut bowl(), &[0.0, 0.0], 0.0, 9).unwrap();
+    assert_eq!(
+        (there.status, there.iterations, there.evaluations),
+        (Status::Converged, 0, 1)
+    );
+    // One that only falls ends with its budget, and never above where it was.
+    let mut slope = Two(
+        |x: &[f64]| -x[0],
+        |_: &[f64], out: &mut [f64]| out[0] = -1.0,
+    );
+    let fallen = minimize(&mut slope, &[0.0], 1e-9, 20).unwrap();
+    assert!(fallen.status != Status::Converged && fallen.value < -1.0);
+    assert!(minimize(&mut bowl(), &[], 1e-9, 9).is_err());
+    assert!(minimize(&mut bowl(), &[f64::NAN, 0.0], 1e-9, 9).is_err());
+    assert!(minimize(&mut bowl(), &[1.0, 0.0], -1.0, 9).is_err());
+    let mut nowhere = Two(
+        |_: &[f64]| f64::NAN,
+        |_: &[f64], out: &mut [f64]| out[0] = 0.0,
+    );
+    assert!(matches!(
+        minimize(&mut nowhere, &[1.0], 1e-9, 9),
+        Err(NumericError::NonFiniteEvaluation {
+            name: "objective",
+            ..
+        })
+    ));
+}

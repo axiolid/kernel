@@ -84,6 +84,13 @@ pub enum NumericError {
         /// The error estimate it reached.
         error_estimate: f64,
     },
+    /// No point satisfies the constraints.
+    Infeasible {
+        /// One of those that contradict each other.
+        constraint: usize,
+    },
+    /// The function falls without end where the constraints hold.
+    Unbounded,
 }
 
 impl fmt::Display for NumericError {
@@ -126,6 +133,13 @@ impl fmt::Display for NumericError {
                 f,
                 "{name} did not converge (error estimate {error_estimate})"
             ),
+            Self::Infeasible { constraint } => {
+                write!(
+                    f,
+                    "no point satisfies constraint {constraint} and the others"
+                )
+            }
+            Self::Unbounded => f.write_str("the function has no minimum under the constraints"),
         }
     }
 }
