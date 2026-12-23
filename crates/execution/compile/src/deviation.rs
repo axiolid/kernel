@@ -829,12 +829,13 @@ impl Deviation {
         }
     }
 
-    /// The largest slab width of a B-rep's warped faces when its mesh is
-    /// the polyhedron it describes up to them (#266): every contribution
-    /// an exact plane with straight edges, a warped face without a
-    /// surface, or a keyhole face's Steiner points off an axis plane,
-    /// whose bound is a slab width too (#283). `None` when any face is
-    /// curved, chorded or off its plane.
+    /// The largest slab width of a B-rep's faces when its mesh is the polyhedron
+    /// it describes up to them (#266): every contribution a plane with straight
+    /// edges, a warped face without a surface, or a keyhole face's Steiner points
+    /// off an axis plane, whose bound is a slab width too (#283). So is what a
+    /// plane face's corners lie off the plane it names, or its edges' samples off
+    /// the edges (#519): the mesh lies within it of the face, both ways. `None`
+    /// when a face is curved or its bound unknown.
     pub(crate) fn polyhedral_warp(&self) -> Option<Scalar> {
         self.0
             .iter()
@@ -842,7 +843,7 @@ impl Deviation {
                 (DeviationPath::BRepFace, "plane", DeviationBound::Proven(0.0)) => Some(widest),
                 (
                     DeviationPath::BRepFace,
-                    WARPED_BREP_FACE | KEYHOLE_STEINER_POINT,
+                    "plane" | WARPED_BREP_FACE | KEYHOLE_STEINER_POINT,
                     DeviationBound::Certified(width),
                 ) => Some(widest.max(width)),
                 _ => None,

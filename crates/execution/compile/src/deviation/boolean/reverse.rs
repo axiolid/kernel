@@ -42,7 +42,12 @@
 //!    the module's "Measured, not derived" puts `x` in `D`; otherwise
 //!    some `b` in `bd P` lies within `slack` of `x`, and `b` lies within
 //!    `slack` of `bd D`.
-//! 2. The ear clipper's triangles lie in `P` (ADR 0083).
+//! 2. The ear clipper's triangles lie in `P` (ADR 0083), but for the slits left
+//!    out of it first: where a boolean took a feature away, a loop may still run
+//!    out along its vanished edge and back (#523), which bounds nothing and which
+//!    the clipper refuses. A corner between two stretches that run back over each
+//!    other within [`slit_reach`] goes; that takes from `P` or adds to it a sliver
+//!    no wider, so the triangles lie within it of `P`, and it is part of `error`.
 //! 3. A plane's parameterisation is affine, so
 //!    `|T(x) - T(y)| <= (|du| + |dv|) * |x - y|`: the first term of the
 //!    face's error is `2 * slack * (|du| + |dv|)`.
@@ -57,8 +62,10 @@
 //! 5. Welding moves every point by at most `moved`; a triangle the weld
 //!    drops only loses coverage.
 //! 6. A face whose domain cannot be triangulated (no outer ring of three
-//!    points, or an ear-clipper refusal) is skipped, not refused: the
-//!    witness need not cover `S`, so a skipped face only loosens the bound.
+//!    points, or an ear-clipper refusal) is skipped: the witness need not
+//!    cover `S`, so a skipped face only loosens the bound. One still within what
+//!    the budget leaves stands; one that is not says nothing about the mesh, and
+//!    is refused by that name ([`UNTRIANGULATED`]) instead of being reported.
 //!    The mesh is subtracted from `origin` the same way, each vertex
 //!    moving by less than `shift = EPSILON * |m - origin|`; the bound is
 //!    widened by it, and by `error`.
@@ -85,6 +92,61 @@ pub(super) struct Witness {
     pub(super) error: Scalar,
     /// The point the mesh's coordinates are relative to.
     pub(super) origin: Point3,
+    /// Whether an exact face is missing from it.
+    skipped: bool,
+}
+
+/// The refusal of a bound measured without some of the exact faces (#523).
+const UNTRIANGULATED: &str =
+    "boolean: mesh to exact: a face of the exact result could not be triangulated";
+
+/// How far apart the two ways along a slit may run, in parameters: the rounding
+/// of the domain's coordinates.
+fn slit_reach(ring: &[Point2]) -> Scalar {
+    let size = ring
+        .iter()
+        .map(|p| p.abs().max_element())
+        .fold(0.0, Scalar::max);
+    1e-12 * size
+}
+
+/// `ring` without its slits: corners at which it turns back over itself, taken
+/// out until none is left.
+fn without_slits(ring: &[Point2], reach: Scalar) -> Vec<Point2> {
+    let mut out: Vec<Point2> = Vec::with_capacity(ring.len());
+    let back = |a: Point2, b: Point2, c: Point2| {
+        let (to_a, to_c) = (a - b, c - b);
+        let (near, far) = if to_a.length_squared() < to_c.length_squared() {
+            (to_a, to_c)
+        } else {
+            (to_c, to_a)
+        };
+        let along = near.dot(far) / far.length_squared();
+        near.length() <= reach || (along > 0.0 && (near - far * along).length() <= reach)
+    };
+    for &p in ring {
+        out.push(p);
+        while out.len() >= 3 && back(out[out.len() - 3], out[out.len() - 2], out[out.len() - 1]) {
+            out.remove(out.len() - 2);
+            // The two ways meet: one point is left of both.
+            let n = out.len();
+            if out[n - 1].distance(out[n - 2]) <= reach {
+                out.pop();
+            }
+        }
+    }
+    // Across the ring's own start.
+    loop {
+        let n = out.len();
+        if n < 3 {
+            return out;
+        }
+        let drop = [0, n - 1]
+            .into_iter()
+            .find(|&k| back(out[(k + n - 1) % n], out[k], out[(k + 1) % n]));
+        let Some(k) = drop else { return out };
+        out.remove(k);
+    }
 }
 
 /// The signed area of `ring`, positive when it runs counter-clockwise.
@@ -105,6 +167,10 @@ fn triangulate_domain(
     rings: &[Vec<Point2>],
     outer: Option<usize>,
 ) -> Option<(Vec<Point2>, Vec<[u32; 3]>)> {
+    let rings: Vec<Vec<Point2>> = rings
+        .iter()
+        .map(|ring| without_slits(ring, slit_reach(ring)))
+        .collect();
     let outer = outer.filter(|&k| rings.get(k).is_some_and(|r| r.len() >= 3))?;
     let oriented = |ring: &Vec<Point2>, ccw: bool| {
         let mut ring = ring.clone();
@@ -154,6 +220,7 @@ pub(super) fn witness(faces: &[ExactFace<'_>]) -> Result<Witness, &'static str> 
     let mut positions: Vec<Point3> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let mut error: Scalar = 0.0;
+    let mut skipped = false;
     // The world scale of the coordinates the faces' planes were rounded at.
     let mut scale: Scalar = 0.0;
     for (face, jet) in faces.iter().zip(&centres) {
@@ -162,6 +229,7 @@ pub(super) fn witness(faces: &[ExactFace<'_>]) -> Result<Witness, &'static str> 
             return Err("boolean: mesh to exact: an exact face cannot be evaluated");
         };
         let Some((points, triangles)) = triangulate_domain(&domain.rings, domain.outer) else {
+            skipped = true;
             continue;
         };
         let rel = q - origin;
@@ -173,7 +241,14 @@ pub(super) fn witness(faces: &[ExactFace<'_>]) -> Result<Witness, &'static str> 
         // The jet's origin moved by `origin` and each vertex rounded.
         let rounding = 9.0 * Scalar::EPSILON * (rel.abs().max_element() + reach);
         scale = scale.max(q.abs().max_element() + reach);
-        let off = 2.0 * domain.slack * (du.length() + dv.length());
+        // Only a ring that lost a slit moved by it.
+        let slit = domain
+            .rings
+            .iter()
+            .filter(|ring| without_slits(ring, slit_reach(ring)).len() < ring.len())
+            .map(|ring| slit_reach(ring))
+            .fold(0.0, Scalar::max);
+        let off = (2.0 * domain.slack + slit) * (du.length() + dv.length());
         if !(rounding.is_finite() && off.is_finite()) {
             return Err("boolean: mesh to exact: an exact face cannot be evaluated");
         }
@@ -200,6 +275,7 @@ pub(super) fn witness(faces: &[ExactFace<'_>]) -> Result<Witness, &'static str> 
         mesh,
         error: widened(error, moved),
         origin,
+        skipped,
     })
 }
 
@@ -391,6 +467,9 @@ fn mesh_to_exact_capped(
     };
     let distance = certify_affine_capped(&patches, cells, &wit.mesh, settle, flattened, max_cells)
         .ok_or("boolean: mesh to exact: the mesh could not be bounded against the exact result")?;
+    if wit.skipped && distance > settle {
+        return Err(UNTRIANGULATED);
+    }
     Ok(widened(distance, error))
 }
 
@@ -600,6 +679,90 @@ mod tests {
     /// The boolean's own contribution: the exact result's distance to the mesh.
     fn forward(deviation: &Deviation) -> Scalar {
         deviation.0[0].bound.value().expect("bounded")
+    }
+
+    /// A slit goes whichever way it runs, wherever the ring starts and however its
+    /// edges are cut, and nothing else does.
+    #[test]
+    fn slits_are_taken_out_of_a_ring() {
+        let p = |x: Scalar, y: Scalar| Point2::new(x, y);
+        let square = [p(0.0, 0.0), p(4.0, 0.0), p(4.0, 4.0), p(0.0, 4.0)];
+        let slit = |points: &[Point2]| {
+            let mut ring = square.to_vec();
+            ring.splice(2..2, points.iter().copied());
+            ring
+        };
+        let rings = [
+            // Straight in and back, in two pieces out and one back, with a bend, and
+            // back past where it left the edge.
+            slit(&[p(4.0, 2.0), p(2.0, 2.0), p(4.0, 2.0)]),
+            slit(&[p(4.0, 2.0), p(3.0, 2.0), p(2.0, 2.0), p(4.0, 2.0)]),
+            slit(&[
+                p(4.0, 2.0),
+                p(3.0, 2.0),
+                p(3.0, 3.0),
+                p(3.0, 2.0),
+                p(4.0, 2.0),
+            ]),
+            slit(&[p(4.0, 3.0), p(4.0, 2.0)]),
+        ];
+        for (k, ring) in rings.iter().enumerate() {
+            for start in 0..ring.len() {
+                let mut turned = ring.clone();
+                turned.rotate_left(start);
+                let left = without_slits(&turned, 1e-12);
+                assert_eq!(signed_area(&left), 16.0, "{k} {start}: {left:?}");
+                assert!(
+                    triangulate_domain(&[turned], Some(0)).is_some(),
+                    "{k} {start}"
+                );
+                for corner in square {
+                    assert!(left.contains(&corner), "{k} {start}: {left:?}");
+                }
+                assert!(!left.contains(&p(2.0, 2.0)) && !left.contains(&p(3.0, 3.0)));
+            }
+        }
+        // A real notch, however narrow, stays; so does a square.
+        let notch = slit(&[p(4.0, 2.0), p(2.0, 2.0), p(4.0, 2.001)]);
+        assert_eq!(without_slits(&notch, 1e-12), notch);
+        assert_eq!(without_slits(&square, 1e-12), square);
+        // And so does a point along an edge, which the face beside is welded at.
+        let along = slit(&[p(4.0, 2.0)]);
+        assert_eq!(without_slits(&along, 1e-12), along);
+        // Nothing but a slit bounds nothing.
+        assert!(without_slits(&[p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0)], 1e-12).len() < 3);
+    }
+
+    /// A face that cannot be triangulated is named, unless the rest is near enough
+    /// without it.
+    #[test]
+    fn a_missing_face_is_named_and_not_measured_round() {
+        let mut g = GeometryGraphBuilder::new();
+        let profile = rectangle(&mut g, 2.0, 1.0);
+        let block = extrusion(&mut g, profile, 0.5);
+        let graph = g.finish(vec![block]).unwrap();
+        let exact = ReferenceExactCompiler::new()
+            .compile_exact(&graph, block, &options())
+            .unwrap();
+        let mut faces = exact_faces(&exact, 1e-3, 0.0).unwrap();
+        let whole = witness(&faces).unwrap();
+        assert!(!whole.skipped);
+        let mesh = TriMesh::new(
+            whole
+                .mesh
+                .positions
+                .iter()
+                .map(|q| *q + whole.origin)
+                .collect(),
+            whole.mesh.indices.clone(),
+        );
+        assert!(mesh_to_exact(&faces, &mesh, 1e-3, 0.0, 0.0).unwrap() < 1e-9);
+        faces[0].domain.outer = None;
+        assert_eq!(
+            mesh_to_exact(&faces, &mesh, 1e-3, 0.0, 0.0),
+            Err(UNTRIANGULATED)
+        );
+        assert!(mesh_to_exact(&faces, &mesh, 100.0, 0.0, 0.0).is_ok());
     }
 
     #[test]
@@ -872,7 +1035,7 @@ mod tests {
     }
 
     #[test]
-    fn a_face_that_cannot_be_triangulated_is_skipped_not_refused() {
+    fn a_face_that_cannot_be_triangulated_is_left_out() {
         let (graph, clip, wall, options) = clipped_wall();
         let exact = ReferenceExactCompiler::new()
             .compile_exact(&graph, clip, &options)
@@ -886,10 +1049,15 @@ mod tests {
         faces[2].domain.outer = Some(0);
         let sparse = witness(&faces).unwrap().mesh.indices.len();
         assert!(sparse < whole, "{sparse} {whole}");
-        // The sparse witness still bounds the uncut mesh from above.
+        // The sparse witness still bounds the uncut mesh from above, where that is
+        // enough; else the faces left out are why it says nothing (#523).
         let mesh = mesh_of(&graph, wall, &options);
-        let skipped = mesh_to_exact(&faces, &mesh, 1e-3, 0.0, 0.0).unwrap();
-        assert!(skipped >= 4.76, "{skipped}");
+        let enough = mesh_to_exact(&faces, &mesh, 100.0, 0.0, 0.0).unwrap();
+        assert!(enough >= 4.76, "{enough}");
+        assert_eq!(
+            mesh_to_exact(&faces, &mesh, 1e-3, 0.0, 0.0),
+            Err(UNTRIANGULATED)
+        );
         // Nothing left to triangulate is refused by name.
         for face in &mut faces {
             face.domain.rings.clear();

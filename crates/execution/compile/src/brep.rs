@@ -3025,7 +3025,14 @@ fn planar_face_bound(
                     .unwrap_or(position)
             };
             let used = [placed(edge.start, start), placed(edge.end, end)];
-            for &sample in used.iter().chain(&interior) {
+            // An end made where the topology says is on its edge, whatever the
+            // distance from its own segment rounds to (#519).
+            for (&made, authored) in used.iter().zip([start, end]) {
+                if made != authored {
+                    off_edge = off_edge.max(segment_distance(made, start, end));
+                }
+            }
+            for &sample in &interior {
                 off_edge = off_edge.max(segment_distance(sample, start, end));
             }
             if let Some((origin, normal)) = plane {
