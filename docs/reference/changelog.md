@@ -346,6 +346,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-boolean
 
+### 0.1.16 - 2026-12-23
+
+### Added
+
+- `ToleranceDecisionKind::RevolutionAxis` and `BooleanReport::of_reading`, for a
+  reading taken by what built an operand (#465).
+
+### Fixed
+
+- A block grazing a cone's axis within a micrometre of its apex is decided, or
+  refused by the name of what is undecided. Its faces also meet the cone's other
+  nappe there, which was looked up on the wall and refused as a surface that
+  could not be evaluated. A plane's branch on that nappe is no longer cut at all,
+  which halves the time of such a cut (#472).
+
 ### 0.1.15 - 2026-11-13
 
 ### Added
@@ -961,6 +976,24 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-construct
+
+### 0.4.2 - 2026-12-23
+
+### Added
+
+- A partial turn revolves an arc ending on the axis, centred on it, into a
+  sphere's sector: a half disc about its diameter, a domed column. It was refused
+  as "centred on the far side" (#464).
+- `revolve_profile_within_rounding`: the exact revolution of an input whose axis,
+  corners on the axis or edges perpendicular to it are off by rounding only, with
+  how far that moved any point of the solid (#465).
+
+### Changed
+
+- A partial turn decides which vertices lie on the axis by the exact sign, as a
+  full turn does. One off it by no more than the tolerance was moved onto it
+  without a word and is refused by name, as is an axis origin out of the profile
+  plane, which was ignored (#464).
 
 ### 0.4.1 - 2026-12-22
 
@@ -2865,6 +2898,27 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-evaluate
+
+### 0.3.26 - 2026-12-23
+
+### Added
+
+- `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
+  `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
+- The heights of a profile given by its own curvature (`ElevationLaw::Intrinsic`,
+  a vertical clothoid) are certified: `ElevatedPositionTable` reads them within a
+  bound, over a line or circle plan too, `chord_bound3` charges the evaluated
+  ends their distance from them, and `certifies_flattening3` claims such curves
+  (#481).
+- `ElevatedPositionTable::derivative_bounds`.
+
+### Fixed
+
+- `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law
+  that oscillates fast with a small amplitude. The panels were counted from the
+  turning alone, so `k(s) = 0.01 sin(50 s)` was integrated on panels of two
+  hundred periods each, 1.4e-2 off and discontinuous in `s`. The phase every
+  harmonic runs through is counted as well, and the panel limit is 65,536 (#480).
 
 ### 0.3.25 - 2026-12-22
 
@@ -5311,6 +5365,30 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.55 - 2026-12-23
+
+### Added
+
+- A rectangular trim of a surface of revolution, of linear extrusion or of a
+  ruled surface compiles as an open sheet with a certified bound, where only an
+  atomic surface was trimmed (#455).
+- The exact compiler revolves a profile whose axis, or whose contact with it, is
+  off by rounding only, and reports the move as a `RevolutionAxis` reading. It
+  refused such input (#465).
+- A swept disk along an elevated or banked curve under a vertical clothoid is
+  certified. It was unbounded by name, its heights carrying no error (#481).
+
+### Changed
+
+- A union whose result holds a crack thinner than its coordinates' rounding,
+  between faces that should have fused, is decided by the exact compiler or
+  refused as `SKIN_WITHIN_ROUNDING`, as a difference is. It was returned as a
+  Solid where the exact compiler refused (#434).
+- A rectangular trim's grid runs along the surface's creases (a B-spline's knot
+  of full multiplicity, a corner of a swept curve), so a creased patch is
+  certified instead of unbounded by name. A trim past a surface's parameter
+  range is refused as such (#455).
 
 ### 0.3.54 - 2026-12-22
 
@@ -8487,6 +8565,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-nurbs
 
+### 0.3.11 - 2026-12-23
+
+### Fixed
+
+- The roots of a surface along a traced section are certified on its bridge
+  cells, the last stretch into a crossing, as on the others. They were scanned
+  by 64 samples, so a touch or a pair of close roots there could be missed. A
+  root on the joint between a bridge and its neighbour is refused as
+  `ExactCurveRefusal::Undecided` (#441).
+
 ### 0.3.10 - 2026-11-13
 
 ### Added
@@ -8791,6 +8879,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.4 - 2026-12-23
+
+### Changed
+
+- `Region::new` and `Region::translate` write a polygon whose own rings cut its
+  inside apart, such as a hole touching its outer ring twice, as its pieces, and
+  leave out one its holes cover. `component_count` counted it as one component,
+  and it compared unequal to the same set given piece by piece (#467).
 
 ### 0.4.3 - 2026-12-22
 
@@ -9968,6 +10065,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-reference
+
+### 0.3.21 - 2026-12-23
+
+### Changed
+
+- Requires `axiolid-evaluate` 0.3.26, whose `ElevatedPositionTable` covers
+  vertical clothoids and has `derivative_bounds` (#481).
 
 ### 0.3.20 - 2026-12-22
 

@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.54 (2026-12-22) |
+| Latest release | 0.3.55 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,38 +128,28 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.54 (2026-12-22):
+Latest release, 0.3.55 (2026-12-23):
+
+### Added
+
+- A rectangular trim of a surface of revolution, of linear extrusion or of a
+  ruled surface compiles as an open sheet with a certified bound, where only an
+  atomic surface was trimmed (#455).
+- The exact compiler revolves a profile whose axis, or whose contact with it, is
+  off by rounding only, and reports the move as a `RevolutionAxis` reading. It
+  refused such input (#465).
+- A swept disk along an elevated or banked curve under a vertical clothoid is
+  certified. It was unbounded by name, its heights carrying no error (#481).
 
 ### Changed
 
-- A boolean of placed operands is cut in its subject's frame whatever turn the
-  tool is placed by, and one turn composed two ways is read as one (#458, #504,
-  ADR 0096). A hole tangent to a beam's flange, a door flush with its wall or a
-  corbel on a turned column no longer depends on the turn or on the distance
-  from the origin, where some turns were refused as tangent contacts, and is
-  not handed to the exact compiler, so attribute channels are kept. Meshes of
-  booleans whose operands are turned against each other differ in their last
-  bits.
-
-### Fixed
-
-- A run of sections with a longitudinal offset is cut at a mitre by the plane
-  its mitred section stands in, the seam's plane moved by that offset. Rows were
-  tested against the seam's own plane, so a run with a row between the two was
-  meshed and reported unbounded, and one with a row clear of the moved plane
-  could be refused (#484).
-- A curved B-rep face with a hole or a curved trim is refined until its bound is
-  within the chord budget. The bound adds the worst lens between a trim and its
-  chords to the worst triangle, and each had the whole budget: a hole in a
-  cylinder's wall was reported at 1.24e-3 to 1.73e-3 of a budget of 1e-3. A
-  lens now takes at most half, and the triangles get what the trims leave
-  (#462).
-- A curved B-rep face over a surface with a corner inside it (a revolution,
-  extrusion or ruled surface of a curve with a kink, a B-spline surface with a
-  knot of full multiplicity) is sampled and meshed along the corner. Triangles
-  across it were bounded to first order only: a kinked revolution stopped at
-  262,144 triangles with a bound of 4.5e-2, and now meets 1e-3 with 2,080 (#466).
-- A trim is sampled at its pcurve's own breaks too, and one with no chord bound is
-  reported by its family and the reason (#436).
+- A union whose result holds a crack thinner than its coordinates' rounding,
+  between faces that should have fused, is decided by the exact compiler or
+  refused as `SKIN_WITHIN_ROUNDING`, as a difference is. It was returned as a
+  Solid where the exact compiler refused (#434).
+- A rectangular trim's grid runs along the surface's creases (a B-spline's knot
+  of full multiplicity, a corner of a swept curve), so a creased patch is
+  certified instead of unbounded by name. A trim past a surface's parameter
+  range is refused as such (#455).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

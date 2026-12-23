@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-23
+
 ### Changed
 
 - `Region::new` and `Region::translate` write a polygon whose own rings cut its

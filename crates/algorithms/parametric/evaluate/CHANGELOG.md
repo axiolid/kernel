@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-23
+
 ### Added
 
 - `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,

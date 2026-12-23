@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.10 (2026-11-13) |
+| Latest release | 0.3.11 (2026-12-23) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,24 +42,14 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.10 (2026-11-13):
-
-### Added
-
-- `ExactCurveRefusal::Undecided`: the roots along a traced section could not
-  all be isolated with their multiplicity (a contact of order above eight,
-  one rounding hides, or the work budget ran out). It says nothing of
-  whether the curve meets the surface (#427).
+Latest release, 0.3.11 (2026-12-23):
 
 ### Fixed
 
-- A traced section against a surface that touches it at a higher order (a
-  cylinder osculating the section, a plane tangent at its extreme) no longer
-  hangs. Roots are certified with their multiplicity up to order 8, where the
-  enclosures resolve it, by a Rolle chain on `det(grad F, grad H_j)`, the
-  derivatives of the second field along the curve. Higher orders, contacts
-  the enclosures cannot resolve (a flat stretch of a field next to crossings,
-  often at orders 7 and 8 on trigonometric fields) and over-budget cases
-  return `Undecided` instead of a guessed touch at the depth floor (#427).
+- The roots of a surface along a traced section are certified on its bridge
+  cells, the last stretch into a crossing, as on the others. They were scanned
+  by 64 samples, so a touch or a pair of close roots there could be missed. A
+  root on the joint between a bridge and its neighbour is refused as
+  `ExactCurveRefusal::Undecided` (#441).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

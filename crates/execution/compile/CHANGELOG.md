@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.55] - 2026-12-23
+
 ### Added
 
 - A rectangular trim of a surface of revolution, of linear extrusion or of a

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
 ### Added
 
 - A partial turn revolves an arc ending on the axis, centred on it, into a

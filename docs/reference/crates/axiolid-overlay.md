@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.3 (2026-12-22) |
+| Latest release | 0.4.4 (2026-12-23) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -109,15 +109,13 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.3 (2026-12-22):
+Latest release, 0.4.4 (2026-12-23):
 
-### Fixed
+### Changed
 
-- A ring's winding number around a point is read from boxes of its runs of
-  consecutive edges, not from every edge at the point's height (#512). A run
-  wholly to one side of the point is settled by its two ends. Subtracting a
-  comb whose tooth tips stand on one straight edge took time quadratic in the
-  teeth: 28.7 s for two combs of 4,000 teeth, now 0.48 s, and 11 s for two of
-  50,000 (`ring_validation`, `combs`). Results are unchanged bit for bit.
+- `Region::new` and `Region::translate` write a polygon whose own rings cut its
+  inside apart, such as a hole touching its outer ring twice, as its pieces, and
+  leave out one its holes cover. `component_count` counted it as one component,
+  and it compared unequal to the same set given piece by piece (#467).
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

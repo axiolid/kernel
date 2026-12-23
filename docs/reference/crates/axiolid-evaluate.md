@@ -8,7 +8,7 @@ Analytic and spline curve/surface evaluation, jets, and inversion.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.25 (2026-12-22) |
+| Latest release | 0.3.26 (2026-12-23) |
 | crates.io | [`axiolid-evaluate`](https://crates.io/crates/axiolid-evaluate) |
 | Facade | [`axiolid`](./axiolid) feature `evaluate` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -45,13 +45,25 @@ intrinsics, threading or feature gates.
 
 ## Changes
 
-Latest release, 0.3.25 (2026-12-22):
+Latest release, 0.3.26 (2026-12-23):
+
+### Added
+
+- `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
+  `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
+- The heights of a profile given by its own curvature (`ElevationLaw::Intrinsic`,
+  a vertical clothoid) are certified: `ElevatedPositionTable` reads them within a
+  bound, over a line or circle plan too, `chord_bound3` charges the evaluated
+  ends their distance from them, and `certifies_flattening3` claims such curves
+  (#481).
+- `ElevatedPositionTable::derivative_bounds`.
 
 ### Fixed
 
-- Derivative and chord bounds of a B-spline curve or surface over a box that ends
-  exactly on a knot no longer take in the piece beyond it, and a derivative's
-  bound takes only the control points that act on it. Where the knot is a corner
-  the next piece's bend could be many times the box's own (#466).
+- `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law
+  that oscillates fast with a small amplitude. The panels were counted from the
+  turning alone, so `k(s) = 0.01 sin(50 s)` was integrated on panels of two
+  hundred periods each, 1.4e-2 off and discontinuous in `s`. The phase every
+  harmonic runs through is counted as well, and the panel limit is 65,536 (#480).
 
 Full history: [`crates/algorithms/parametric/evaluate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/evaluate/CHANGELOG.md)

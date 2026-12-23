@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-23
+
 ### Added
 
 - `ToleranceDecisionKind::RevolutionAxis` and `BooleanReport::of_reading`, for a

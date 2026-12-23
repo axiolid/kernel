@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-23
+
 ### Fixed
 
 - The roots of a surface along a traced section are certified on its bridge
