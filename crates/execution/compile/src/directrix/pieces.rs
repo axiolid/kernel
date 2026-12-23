@@ -18,7 +18,7 @@ use axiolid_model::{CurveRelation, GeometryGraph, GeometryNode, MasterRepresenta
 
 use super::{
     conic_slack, parameter, parameter_only, period_of, periodic_trim_interval,
-    unsupported_curve_evaluation, MAX_DEPTH,
+    runs_along_composite, span_round_joint, unsupported_curve_evaluation, MAX_DEPTH,
 };
 
 /// A directrix read as exact pieces.
@@ -189,6 +189,21 @@ fn resolve(
                 )?;
                 let out = arc(circle, lo, hi).and_then(|p| open(vec![p]));
                 return Ok(if *sense_agreement { out } else { reversed(out) });
+            }
+            // Round the joint of a closed composite, as the sampled reading (#433).
+            if (b > a) != *sense_agreement && runs_along_composite(graph, *basis, 0) {
+                let Some(whole) = resolve(graph, *basis, None, options, depth + 1)? else {
+                    return Ok(None);
+                };
+                let slack = options.tolerance().linear();
+                let ends = whole.pieces.first().zip(whole.pieces.last());
+                if ends.is_some_and(|(f, l)| f.start_point().distance(l.end_point()) <= slack) {
+                    let total = whole.pieces.iter().map(PathPiece::length).sum();
+                    let (lo, hi) = span_round_joint(total, (a, b), range, slack)?;
+                    let twice = [whole.pieces.as_slice(), &whole.pieces].concat();
+                    let out = open(trim_by_length(&twice, lo, hi, slack)?);
+                    return Ok(if *sense_agreement { out } else { reversed(out) });
+                }
             }
             let selected = range.unwrap_or((a, b));
             let slack = options.tolerance().linear();

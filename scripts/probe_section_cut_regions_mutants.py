@@ -18,7 +18,8 @@ another needs a crossing, which the sweep refuses first), the
 coincident-rings refusal after the midpoints (a coincident hole has no
 container and an equal outer ring overlaps, which refuse first), the
 same-ring clause of the contact rule (the local test also sees both passages
-of a repeated vertex), and the order of the two local tests (a crossing is seen
+of a repeated vertex), a wrong hint for a point's coordinate (since #490 it only says
+which value is tried first), and the order of the two local tests (a crossing is seen
 from both rings).
 """
 import probe_lib
@@ -217,12 +218,6 @@ MUTANTS = [
         'rounded crossing stored as a binary64 point', P,
         '    Some(if is_exact(nearest) {',
         '    Some(if true || is_exact(nearest) {', TESTS,
-    ),
-    (
-        'edge fixed in a coordinate taken from its other end', PR,
-        '        let hints = [fixed(a.x, b.x), fixed(a.y, b.y)];',
-        '        let hints = [fixed(a.x, b.x).map(|x| x.next_up()), fixed(a.y, b.y)];',
-        TESTS,
     ),
     (
         'vertex node not checked against its certified side', PR,

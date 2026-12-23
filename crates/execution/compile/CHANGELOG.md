@@ -15,6 +15,13 @@ caret rule for `0.x` versions.
   banked curves under a vertical clothoid and over a chain plan, which were unbounded by
   name (#522).
 
+### Fixed
+
+- A trim of a closed composite curve whose selectors run against its sense goes round
+  through the closing joint, as a trim of a circle goes through its seam. A sweep and a
+  station took the part the trim leaves out, and the polyline compiler refused it (#433,
+  ADR 0101).
+
 ### Changed
 
 - The deviation report of a boolean whose result has only plane faces takes a small part of

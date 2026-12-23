@@ -752,21 +752,6 @@ fn the_remaining_trims_of_composites_are_refused_by_name() {
     });
     refused(polyline(&graph, root), "measured in plan distance");
 
-    // A closed composite trimmed against its sense.
-    let closed = |start: Scalar, end: Scalar| {
-        graph_of(|b| {
-            let basis = b.push_value(circle2(Point2::ZERO, 1.0)).unwrap();
-            let upper = trim(b, basis, p(0.0), p(PI), true);
-            let lower = trim(b, basis, p(PI), p(2.0 * PI), true);
-            let whole = composite(b, &[(upper, true), (lower, true)]);
-            trim(b, whole, p(start), p(end), true)
-        })
-    };
-    let (graph, root) = closed(3.0, 1.0);
-    refused(polyline(&graph, root), "closing joint");
-    let (graph, root) = closed(1.0, 3.0);
-    polyline(&graph, root).unwrap();
-
     // An offset segment ends inside.
     let offset_segment = |start: Scalar, end: Scalar| {
         graph_of(|b| {

@@ -170,6 +170,18 @@ fn resolve(
                     sample_periodic_trim(curve, period, a, b, *sense_agreement, range, options)?;
                 return Ok(if *sense_agreement { out } else { reversed(out) });
             }
+            // A closed composite is trimmed round its joint the same way (#433).
+            if (b > a) != *sense_agreement && runs_along_composite(graph, *basis, 0) {
+                let (whole, _) = resolve(graph, *basis, None, options, depth + 1)?;
+                let tolerance = options.tolerance().linear();
+                let total = whole.windows(2).map(|w| w[0].distance(w[1])).sum();
+                if whole[0].distance(whole[whole.len() - 1]) <= tolerance {
+                    let (lo, hi) = span_round_joint(total, (a, b), range, tolerance)?;
+                    let twice = whole.iter().chain(&whole[1..]).copied().collect::<Vec<_>>();
+                    let out = (trim_by_length(&twice, lo, hi, tolerance)?, None);
+                    return Ok(if *sense_agreement { out } else { reversed(out) });
+                }
+            }
             let selected = range.unwrap_or((a, b));
             let lo = a.min(b);
             let hi = a.max(b);
@@ -556,6 +568,46 @@ pub(crate) fn periodic_arc(period: Scalar, a: Scalar, b: Scalar, sense: bool) ->
         (a, a + span)
     } else {
         (a - span, a)
+    }
+}
+
+/// Whether `id` is a composite, or one carried by a surface curve or a placement.
+pub(super) fn runs_along_composite(graph: &GeometryGraph, id: NodeId, depth: usize) -> bool {
+    depth <= MAX_DEPTH
+        && match graph.get(id) {
+            Some(GeometryNode::CurveRelation(CurveRelation::Composite { .. })) => true,
+            Some(GeometryNode::CurveRelation(CurveRelation::SurfaceCurve {
+                curve_3d,
+                master: MasterRepresentation::Curve3d,
+                ..
+            })) => runs_along_composite(graph, *curve_3d, depth + 1),
+            Some(GeometryNode::InstanceAtStation(placed)) => {
+                runs_along_composite(graph, placed.source, depth + 1)
+            }
+            _ => false,
+        }
+}
+
+/// The span of arc length, past `total` where it goes round the closing joint, that a
+/// trim between `a` and `b` of a closed composite keeps when they run against its
+/// sense (#433), narrowed to a sweep `range` read modulo the length.
+pub(super) fn span_round_joint(
+    total: Scalar,
+    (a, b): (Scalar, Scalar),
+    range: Option<(Scalar, Scalar)>,
+    tolerance: Scalar,
+) -> GeomResult<(Scalar, Scalar)> {
+    let (x, y) = (a.min(b), a.max(b));
+    if !(x >= -tolerance && y <= total + tolerance) {
+        return Err(GeomError::InvalidInput(format!(
+            "composite range ({a}, {b}) exceeds length {total}"
+        )));
+    }
+    let kept = (x.max(0.0), y.min(total));
+    let (lo, hi) = crate::station::round_the_joint(total, kept, tolerance);
+    match range {
+        None => Ok((lo, hi)),
+        Some(range) => range_on_periodic_arc((lo, hi), total, range, tolerance),
     }
 }
 
