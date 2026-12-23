@@ -13,13 +13,18 @@
 //! - **oblique**: a box `0.4 x 0.5 x 6` intersected with a quarter-turn
 //!   bent tube of radius `0.1` that meets the box's face at 27 degrees at
 //!   the least (#378, #380), so the tube is meshed at 0.457 of the chord.
+//! - **warped**: a wall `4.1 x 0.3 x 2.7` with one top corner lifted by 0.02 mm less an
+//!   opening that ends in its sides (#526) or stands out of them by 0.03 mm (#525), as
+//!   meshes. Mesh and exact faces are all but coplanar, which once took a search to its cap.
 //!
 //! Each case is validated before it is timed: the report must be one
 //! certified boolean bound within the request, beside its mesh-to-exact one
-//! (#329, #348), and the planar one within `1e-10`.
+//! (#329, #348), the planar one and the opening that stands out within `1e-10`, and the
+//! flush one within its readings, 0.016 mm.
 
 use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{BooleanOperator, Point3, Tolerance, Transform2, Transform3, Vec2, Vec3};
+use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
 use axiolid_mesh_compile::deviation::{
     BOOLEAN_ROUNDING_FLOOR, COINCIDENT_OPERANDS, MESH_TO_EXACT, TOLERANCE_READINGS,
@@ -151,6 +156,36 @@ fn oblique() -> (GeometryGraph, NodeId) {
     g.finish(cut)
 }
 
+/// The wall with a lifted corner less an opening `out` past its sides, both meshes.
+fn warped(out: f64) -> (GeometryGraph, NodeId) {
+    let mut g = Graph(GeometryGraphBuilder::new());
+    let mut block = |low: [f64; 3], high: [f64; 3], lift: f64| {
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let corner = |k: usize| {
+            let at = |axis: usize| [low, high][k >> axis & 1][axis];
+            Point3::new(at(0), at(1), at(2) + if k == 7 { lift } else { 0.0 })
+        };
+        let indices = quads
+            .iter()
+            .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]]);
+        g.push(GeometryNode::TriMesh(TriMesh::new(
+            (0..8).map(corner).collect(),
+            indices.collect(),
+        )))
+    };
+    let wall = block([0.0; 3], [4.1, 0.3, 2.7], 2e-5);
+    let opening = block([1.1, -out, 0.9], [2.3, 0.3 + out, 2.1], 0.0);
+    let cut = g.difference(wall, opening);
+    g.finish(cut)
+}
+
 fn deviation_report(c: &mut Criterion) {
     let mut group = c.benchmark_group("deviation/boolean");
     group.sample_size(10);
@@ -162,6 +197,8 @@ fn deviation_report(c: &mut Criterion) {
         ("planar", planar(), 1e-10),
         ("curved", curved(), REQUEST),
         ("oblique", oblique(), REQUEST),
+        ("warped_flush", warped(0.0), 1.6e-5),
+        ("warped_out", warped(3e-5), 1e-10),
     ] {
         let (_, report) = compiler
             .compile_mesh_with_deviation(&graph, root, &options)
