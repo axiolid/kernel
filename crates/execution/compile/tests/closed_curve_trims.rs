@@ -483,7 +483,7 @@ fn a_carried_curve_goes_round_too() {
             let mut b = GeometryGraphBuilder::new();
             let basis = b.push_value(curve.clone()).unwrap();
             let line = Curve3::Polyline(Polyline3 {
-                points: vec![p(0.0, 0.0), p(1.0, 0.0)],
+                points: vec![p(9.0, -5.0), p(9.0, 4.0)],
                 closed: false,
             });
             let carried = if on_surface {
