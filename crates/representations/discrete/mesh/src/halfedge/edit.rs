@@ -74,6 +74,12 @@ pub enum HalfedgeEditError {
     },
     /// The edit needs more elements than 32-bit ids can address.
     TooLarge,
+    /// Without these faces the ones left would meet at the vertex in more than one fan, which
+    /// the structure does not represent.
+    WouldPinch {
+        /// The vertex.
+        vertex: VertexId,
+    },
 }
 
 impl fmt::Display for HalfedgeEditError {
@@ -103,6 +109,12 @@ impl fmt::Display for HalfedgeEditError {
                 f,
                 "the targets of halfedges {a} and {b} are already joined by a side"
             ),
+            Self::WouldPinch { vertex } => {
+                write!(
+                    f,
+                    "the faces left would meet at vertex {vertex} in more than one fan"
+                )
+            }
             Self::TooLarge => write!(f, "mesh exceeds 32-bit element ids"),
         }
     }
@@ -110,7 +122,7 @@ impl fmt::Display for HalfedgeEditError {
 
 impl std::error::Error for HalfedgeEditError {}
 
-type EditResult<T> = Result<T, HalfedgeEditError>;
+pub(super) type EditResult<T> = Result<T, HalfedgeEditError>;
 
 impl HalfedgeMesh {
     /// Replace an edge between two triangles by the other diagonal of the
@@ -306,8 +318,8 @@ impl HalfedgeMesh {
         if fo != NONE {
             self.remove_loop(on);
         }
-        self.remove_edge(edge.0);
-        self.remove_vertex(a.0);
+        self.drop_edge(edge.0);
+        self.drop_vertex(a.0);
         for v in [Some(b), c, d].into_iter().flatten() {
             self.adjust_outgoing(v.0);
         }
@@ -419,7 +431,7 @@ impl HalfedgeMesh {
         }
     }
 
-    fn require_face(&self, f: FaceId) -> EditResult<()> {
+    pub(super) fn require_face(&self, f: FaceId) -> EditResult<()> {
         if self.contains_face(f) {
             Ok(())
         } else {
@@ -484,20 +496,20 @@ impl HalfedgeMesh {
         (self.face_halfedge.len() - 1) as u32
     }
 
-    fn remove_vertex(&mut self, v: u32) {
+    pub(super) fn drop_vertex(&mut self, v: u32) {
         self.vertex_live[v as usize] = false;
         self.vertex_out[v as usize] = NONE;
         self.live_vertices -= 1;
     }
 
-    fn remove_edge(&mut self, e: u32) {
+    pub(super) fn drop_edge(&mut self, e: u32) {
         self.edge_live[e as usize] = false;
         self.links[(e * 2) as usize] = DEAD_LINK;
         self.links[(e * 2 + 1) as usize] = DEAD_LINK;
         self.live_edges -= 1;
     }
 
-    fn remove_face(&mut self, f: u32) {
+    pub(super) fn drop_face(&mut self, f: u32) {
         self.face_live[f as usize] = false;
         self.face_halfedge[f as usize] = NONE;
         self.live_faces -= 1;
@@ -555,8 +567,8 @@ impl HalfedgeMesh {
         if self.vertex_out[v1 as usize] == o1 {
             self.vertex_out[v1 as usize] = h0;
         }
-        self.remove_face(face);
-        self.remove_edge(h1 / 2);
+        self.drop_face(face);
+        self.drop_edge(h1 / 2);
     }
 
     /// Restore the rule that a boundary vertex stores its boundary halfedge.

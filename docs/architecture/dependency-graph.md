@@ -128,6 +128,8 @@ graph TD
     axiolid_backend_gpu --> axiolid_model
     axiolid_benchmark --> axiolid
     axiolid_benchmark --> axiolid_brep
+    axiolid_benchmark --> axiolid_brep_boolean
+    axiolid_benchmark --> axiolid_construct
     axiolid_benchmark --> axiolid_contracts
     axiolid_benchmark --> axiolid_core
     axiolid_benchmark --> axiolid_curve
@@ -135,6 +137,7 @@ graph TD
     axiolid_benchmark --> axiolid_guarantees
     axiolid_benchmark --> axiolid_height_field
     axiolid_benchmark --> axiolid_hidden_lines
+    axiolid_benchmark --> axiolid_inspect
     axiolid_benchmark --> axiolid_measure
     axiolid_benchmark --> axiolid_mesh
     axiolid_benchmark --> axiolid_mesh_boolean_boolmesh

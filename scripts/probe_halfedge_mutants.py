@@ -2,9 +2,9 @@
 
 Each mutant weakens one decision in
 `crates/representations/discrete/mesh/src/halfedge.rs` or its `build`,
-`edit` submodules -- a non-manifold refusal, the link condition, a
+`edit`, `remove`, `map` submodules -- a non-manifold refusal, the link condition, a
 degenerate-collapse guard, a stored-halfedge repair after an edit, the
-rotation direction -- and `crates/representations/discrete/mesh/tests/halfedge.rs`
+rotation direction, a pinch left by a removal, a value that loses its element -- and `crates/representations/discrete/mesh/tests/halfedge.rs`
 must turn a test red.
 
 Deliberately not listed: mutants of `validate` (`halfedge/check.rs`). It is
@@ -21,6 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 M = "crates/representations/discrete/mesh/src/halfedge.rs"
 B = "crates/representations/discrete/mesh/src/halfedge/build.rs"
 E = "crates/representations/discrete/mesh/src/halfedge/edit.rs"
+R = "crates/representations/discrete/mesh/src/halfedge/remove.rs"
+A = "crates/representations/discrete/mesh/src/halfedge/map.rs"
 T = ["-p", "axiolid-mesh", "--test", "halfedge"]
 
 MUTANTS = [
@@ -57,8 +59,8 @@ MUTANTS = [
     (
         "triangle export starts at the wrong corner",
         M,
-        "            for corner in [self.source(h), self.target(h), self.target(self.next(h))] {",
-        "            for corner in [self.target(h), self.target(self.next(h)), self.source(h)] {",
+        "                indices.push(remap[self.source(h).index()]);",
+        "                indices.push(remap[self.target(h).index()]);",
     ),
     (
         "flip with coinciding opposite corners not refused",
@@ -186,6 +188,33 @@ MUTANTS = [
         "        if !self.is_boundary_halfedge(h) {",
         "        if false {",
     ),
+    ("a removal that pinches a vertex accepted", R,
+     "            if self.fans_without(v, &gone) > 1 {", "            if false {"),
+    ("the last fan round not joined to the first", R,
+     "kept[k] && !kept[(k + n - 1) % n]", "kept[k] && (k == 0 || !kept[k - 1])"),
+    ("a hole counted as a face left", R,
+     "                    .is_some_and(|f| gone.binary_search(&f).is_err())",
+     "                    .is_none_or(|f| gone.binary_search(&f).is_err())"),
+    ("a face named twice removed twice", R, "        gone.dedup();\n", ""),
+    ("an edge with no face left", R,
+     "            if self.edge_live[(h / 2) as usize] && bare(h) && bare(h ^ 1) {", "            if false && bare(h) {"),
+    ("a hole not linked past a corner", R,
+     "                self.link(into, out);\n", "                let _ = (into, out);\n"),
+    ("a corner that does not store its hole", R,
+     "            self.vertex_out[v.index()] = out.unwrap_or(NONE);\n", ""),
+    ("a vertex left behind", R, "        self.drop_vertex(v.0);\n", ""),
+    ("a removed vertex removed again", R,
+     "        if !self.contains_vertex(v) {", "        if false {"),
+    ("values not moved over a removed element", A,
+     "            let Some(id) = Id::moved(remap, old) else {\n                continue;\n            };\n            // Live elements keep their order, so a new id is never behind.\n            moved.resize(id.position(), self.default.clone());\n",
+     "            let _ = Id::moved(remap, old);\n"),
+    ("a halfedge's value on its opposite", M,
+     "Some(HalfedgeId(edge.0 * 2 + (old.0 & 1)))", "Some(HalfedgeId(edge.0 * 2 + (old.0 & 1 ^ 1)))"),
+    ("a corner named by its target", M,
+     "                corners.push(h);\n", "                corners.push(self.next(h));\n"),
+    ("a value past the map's end lost", A,
+     "            self.values.resize(at + 1, self.default.clone());\n",
+     "            self.values.resize(at + 1, self.default.clone());\n            return &mut self.default;\n"),
 ]
 
 probe_lib.main(MUTANTS, tests=T, timeout=1200)

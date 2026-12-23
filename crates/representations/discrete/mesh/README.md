@@ -8,8 +8,10 @@ reports defects instead of rejecting dirty input, with an oriented-cycle
 audit for meshes closed up to shells that touch along an edge. `HalfedgeMesh` is the
 editable surface mesh for algorithms that rewrite connectivity in place:
 O(1) adjacency, vertex circulators, boundary loops, and edge flip, split and
-collapse (with the link condition) and face split that keep it a valid
-oriented 2-manifold; non-manifold input is refused by name. `MeshView` and
+collapse (with the link condition), face split, hole filling and the removal of
+faces and vertices, each keeping it a valid oriented 2-manifold; non-manifold
+input is refused by name. `ElementMap` holds a caller's data by vertex, edge,
+halfedge or face beside it. `MeshView` and
 `TriangleMeshView` let a foreign mesh be read without copying it.
 `split_triangle_at_side_corners` re-triangulates a triangle whose sides
 carry extra corners, on indices alone. Mesh

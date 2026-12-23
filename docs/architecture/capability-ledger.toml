@@ -114,7 +114,6 @@ title = "Mesh segmentation, skeletonisation and shape detection (planes, cylinde
 priority = "Low"
 effort = "High"
 number = 131
-blocked_by = ["halfedge-mesh"]
 
 [[issue]]
 key = "mesh-deformation"
@@ -178,13 +177,6 @@ title = "Exact partial-turn revolution"
 priority = "Medium"
 effort = "Medium"
 number = 172
-
-[[issue]]
-key = "halfedge-mesh"
-title = "Halfedge mesh representation with O(1) adjacency for 3D surface meshes"
-priority = "High"
-effort = "Medium"
-number = 140
 
 [[issue]]
 key = "barycentric-coords"
@@ -713,10 +705,9 @@ issue = "medial-axis-hatching"
 id = "D1"
 area = "mesh"
 name = "mesh data structure (halfedge/surface mesh)"
-issue = "halfedge-mesh"
-level = "narrow"
-summary = "axiolid-mesh HalfedgeMesh: index-based halfedge structure in CGAL Surface_mesh layout (edge e owns halfedges 2e and 2e+1) over oriented 2-manifolds with boundary and polygonal faces. O(1) next/prev/opposite/source/target/face/edge, counter-clockwise vertex circulators, face loops, boundary loops; local edits that keep every invariant and the Euler characteristic: flip_edge, split_edge, collapse_edge (Dey et al. link condition, tetrahedron and lone-triangle guards), split_face, split_face_diagonal, plus fill_hole and compact; exact round-trip with TriMesh. Refused by name: edges shared by three or more faces, pinched vertices (CGAL represents these as multiple umbrellas), inconsistent winding and so non-orientable surfaces, degenerate faces. Not provided: per-element property maps (normals and attribute channels are not carried into the halfedge mesh) and face or vertex removal."
-evidence = ["crates/representations/discrete/mesh/src/halfedge.rs::HalfedgeMesh", "crates/representations/discrete/mesh/src/halfedge/edit.rs::collapse_edge", "crates/representations/discrete/mesh/src/halfedge/build.rs::HalfedgeBuildError", "crates/representations/discrete/mesh/tests/halfedge.rs::random_edits_on_a_torus_keep_every_invariant", "crates/representations/discrete/mesh/tests/halfedge.rs::a_collapse_violating_the_link_condition_is_refused", "crates/representations/discrete/mesh/tests/halfedge.rs::two_closed_fans_at_one_vertex_are_refused_by_name"]
+level = "implemented"
+summary = "axiolid-mesh HalfedgeMesh: index-based halfedge structure in CGAL Surface_mesh layout (edge e owns halfedges 2e and 2e+1) over oriented 2-manifolds with boundary and polygonal faces. O(1) next/prev/opposite/source/target/face/edge, counter-clockwise vertex circulators, face loops, boundary loops; local edits that keep every invariant and the Euler characteristic: flip_edge, split_edge, collapse_edge (Dey et al. link condition, tetrahedron and lone-triangle guards), split_face, split_face_diagonal, fill_hole, remove_face, remove_faces and remove_vertex, and compact; exact round-trip with TriMesh. Data per vertex, edge, halfedge (so per face corner) or face stands beside the mesh in ElementMap, which gives elements an edit makes a default and follows compact, and the triangle export names the vertex and halfedge of every corner, by which normals and attribute channels are carried over. Refused by name, on input and by every edit: edges shared by three or more faces, vertices pinched between two fans (as CGAL's Polyhedron_3; Surface_mesh represents them), inconsistent winding and so non-orientable surfaces, degenerate faces."
+evidence = ["crates/representations/discrete/mesh/src/halfedge.rs::HalfedgeMesh", "crates/representations/discrete/mesh/src/halfedge/edit.rs::collapse_edge", "crates/representations/discrete/mesh/src/halfedge/build.rs::HalfedgeBuildError", "crates/representations/discrete/mesh/src/halfedge/remove.rs::remove_faces", "crates/representations/discrete/mesh/src/halfedge/map.rs::ElementMap", "crates/representations/discrete/mesh/tests/halfedge.rs::random_edits_on_a_torus_keep_every_invariant", "crates/representations/discrete/mesh/tests/halfedge.rs::random_removals_leave_what_a_fresh_build_does", "crates/representations/discrete/mesh/tests/halfedge.rs::a_collapse_violating_the_link_condition_is_refused", "crates/representations/discrete/mesh/tests/halfedge.rs::two_closed_fans_at_one_vertex_are_refused_by_name"]
 occt = ["src/FoundationClasses/TKMath/Poly"]
 cgal = ["Surface_mesh", "Polyhedron", "HalfedgeDS"]
 

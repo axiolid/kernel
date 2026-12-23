@@ -27,8 +27,8 @@ pub use audit::{
 pub use component::{component_count, compose, decompose};
 pub use error::MeshValidationError;
 pub use halfedge::{
-    EdgeId, FaceId, HalfedgeBuildError, HalfedgeEditError, HalfedgeId, HalfedgeInvariantError,
-    HalfedgeMesh, HalfedgeRemap, VertexId,
+    EdgeId, ElementId, ElementMap, FaceId, HalfedgeBuildError, HalfedgeEditError, HalfedgeId,
+    HalfedgeInvariantError, HalfedgeMesh, HalfedgeRemap, TriMeshExport, VertexId,
 };
 pub use polygon::{PolygonFace, PolygonMesh};
 pub use split::split_triangle_at_side_corners;

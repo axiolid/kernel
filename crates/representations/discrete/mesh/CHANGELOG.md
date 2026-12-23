@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `HalfedgeMesh::remove_face`, `remove_faces` and `remove_vertex`: faces go and leave a hole,
+  and a set of them that would leave a vertex pinched between two fans is refused whole, as
+  `HalfedgeEditError::WouldPinch` (#140).
+- `ElementMap`: one value per vertex, edge, halfedge or face, held beside the mesh. An element an
+  edit makes has the default, and the map follows `HalfedgeMesh::compact` (#140).
+- `HalfedgeMesh::export_tri_mesh`: `to_tri_mesh` with the vertex of each position and the halfedge
+  of each corner, by which normals and attribute channels are carried over; and
+  `HalfedgeRemap::halfedge` (#140).
+
 ## [0.3.6] - 2026-11-04
 
 ### Added
