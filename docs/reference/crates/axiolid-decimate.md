@@ -8,7 +8,7 @@ Edge-collapse mesh decimation with a bounded, reported deviation.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-23) |
 | crates.io | [`axiolid-decimate`](https://crates.io/crates/axiolid-decimate) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_decimate/index.html) · [docs.rs](https://docs.rs/axiolid-decimate) |
@@ -41,11 +41,13 @@ Both are deterministic, and neither remeshes isotropically: for that and for add
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-23):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `simplify`: edge collapse ordered and placed by quadric error, to a deviation between the two
+  surfaces that is certified on the result, and optionally a triangle budget
+  (#207). `SimplifyOptions` pins an open boundary where it is and keeps edges sharper than an angle
+  on their lines and their corners in place (#208).
 
 Full history: [`crates/algorithms/discrete/decimate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/decimate/CHANGELOG.md)

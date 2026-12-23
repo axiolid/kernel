@@ -8,7 +8,7 @@ Mesh queries: clearance, containment, ray casting, and genus.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.13 (2026-12-23) |
+| Latest release | 0.3.14 (2026-12-23) |
 | crates.io | [`axiolid-inspect`](https://crates.io/crates/axiolid-inspect) |
 | Layer | algorithms (`algorithm.query`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_inspect/index.html) · [docs.rs](https://docs.rs/axiolid-inspect) |
@@ -30,10 +30,16 @@ Queries over triangle meshes: clearance between meshes, faces that nearly share 
 
 ## Changes
 
-Latest release, 0.3.13 (2026-12-23):
+Latest release, 0.3.14 (2026-12-23):
 
-### Changed
+### Added
 
-- `boolean_agreement` takes about half the work it took, with the same results (#468).
+- `PathHomotopy`: whether a closed path of mesh edges shrinks to a point, and whether two paths
+  with the same ends deform into each other, exactly, on every two-manifold triangle mesh, with
+  or without boundary and orientable or not (#144).
+- `PreparedSolid`: a closed mesh checked once, with `intersection_volume` and
+  `difference_volume` against others. One body against many no longer repeats the check for
+  self-intersections, nearly all of a call's time: 200 small columns against one of 4,028
+  triangles take 0.53 s instead of 7.9 s (#527).
 
 Full history: [`crates/algorithms/query/inspect/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/inspect/CHANGELOG.md)

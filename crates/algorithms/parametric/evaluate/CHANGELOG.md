@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-23
+
 ### Fixed
 
 - `surface::invert` finds a point on a cone steeper than it is long to the point's own rounding.

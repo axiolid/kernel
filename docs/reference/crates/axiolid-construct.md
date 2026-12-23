@@ -8,7 +8,7 @@ Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.2 (2026-12-23) |
+| Latest release | 0.4.3 (2026-12-23) |
 | crates.io | [`axiolid-construct`](https://crates.io/crates/axiolid-construct) |
 | Facade | [`axiolid`](./axiolid) feature `generate` |
 | Layer | algorithms (`algorithm.construction`) |
@@ -73,22 +73,20 @@ dependencies, so the allowlist in `Cargo.toml` is what keeps it out.
 
 ## Changes
 
-Latest release, 0.4.2 (2026-12-23):
-
-### Added
-
-- A partial turn revolves an arc ending on the axis, centred on it, into a
-  sphere's sector: a half disc about its diameter, as one arc or several, a domed
-  column. It was refused as "centred on the far side" (#464).
-- `revolve_profile_within_rounding`: the exact revolution of an input whose axis,
-  corners on the axis or edges perpendicular to it are off by rounding only, with
-  how far that moved any point of the solid (#465).
+Latest release, 0.4.3 (2026-12-23):
 
 ### Changed
 
-- A partial turn decides which vertices lie on the axis by the exact sign, as a
-  full turn does. One off it by no more than the tolerance was moved onto it
-  without a word and is refused by name, as is an axis origin out of the profile
-  plane, which was ignored (#464).
+- `revolve_profile_within_rounding` reads an edge off the axis within a microradian of
+  perpendicular or parallel to it as such, within the tolerance, and counts it in how far it
+  moved the solid (#470).
+
+### Fixed
+
+- An exact revolution, whole or partial, sweeps a cone from an edge that is not level, however
+  slightly. An edge whose ends differed by less than the tolerance in height or radius became a
+  plane or a cylinder that its own corners were off by as much, without a word: each wall of
+  a rectangle turned about an axis tilted by a milliradian. An edge rising by less than a
+  millionth of its run is refused by name (#470).
 
 Full history: [`crates/algorithms/construction/construct/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/construct/CHANGELOG.md)

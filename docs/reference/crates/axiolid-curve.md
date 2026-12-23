@@ -8,7 +8,7 @@ Exact, format-neutral curve values: lines, conics, B-splines, natural-equation a
 
 | | |
 | --- | --- |
-| Latest release | 0.3.12 (2026-11-07) |
+| Latest release | 0.3.13 (2026-12-23) |
 | crates.io | [`axiolid-curve`](https://crates.io/crates/axiolid-curve) |
 | Facade | [`axiolid`](./axiolid) feature `curves` |
 | Layer | representations (`representation.atomic`) |
@@ -52,22 +52,13 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.12 (2026-11-07):
+Latest release, 0.3.13 (2026-12-23):
 
 ### Fixed
 
-- `QuadraticGraph2::height` is exact to rounding for either sign of `b`
-  (#414). It took the root as `2c / (-b - sign sqrt(D))`, which cancels
-  for one sign of `b`, losing about `1e-11` relative height near a
-  vanishing `a`; it now takes `c / q` or `q / a` with `q = -(b + sign(b)
-  sqrt(D)) / 2`, which adds terms of one sign. `AngleGraph2::angle` is
-  unchanged: near `a^2 + b^2 = c^2` its loss is the problem's own
-  sensitivity (the root moves with the square root of the discriminant), not
-  a cancellation a different formula avoids.
-
-### Added
-
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `Carrier::parameters` reads the height of a point on a steep round cone from its foot on the
+  slant, not from a coordinate whose rounding the slope multiplies (#470).
+- The rounding margin of a field's bound over a box is at most that of the size of its
+  terms there. Its coefficients alone are the slope squared on a cone (#470).
 
 Full history: [`crates/representations/analytic/curve/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/analytic/curve/CHANGELOG.md)

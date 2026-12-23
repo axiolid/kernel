@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.16 (2026-12-23) |
+| Latest release | 0.1.17 (2026-12-23) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -51,19 +51,11 @@ results against them.
 
 ## Changes
 
-Latest release, 0.1.16 (2026-12-23):
+Latest release, 0.1.17 (2026-12-23):
 
-### Added
+### Changed
 
-- `ToleranceDecisionKind::RevolutionAxis` and `BooleanReport::of_reading`, for a
-  reading taken by what built an operand (#465).
-
-### Fixed
-
-- A block grazing a cone's axis within a micrometre of its apex is decided, or
-  refused by the name of what is undecided. Its faces also meet the cone's other
-  nappe there, which was looked up on the wall and refused as a surface that
-  could not be evaluated. A plane's branch on that nappe is no longer cut at all,
-  which halves the time of such a cut (#472).
+- The section of a plane and a cone near flat keeps its space curve as its pcurve on the plane,
+  where the cone's two nappes lie micrometres apart: a cut that took 80 s takes 3 (#470).
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

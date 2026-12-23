@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-23
+
 ### Changed
 
 - The section of a plane and a cone near flat keeps its space curve as its pcurve on the plane,

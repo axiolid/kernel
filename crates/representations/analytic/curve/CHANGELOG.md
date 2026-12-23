@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-23
+
 ### Fixed
 
 - `Carrier::parameters` reads the height of a point on a steep round cone from its foot on the

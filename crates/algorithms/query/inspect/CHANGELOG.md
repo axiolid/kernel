@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-23
+
 ### Added
 
 - `PathHomotopy`: whether a closed path of mesh edges shrinks to a point, and whether two paths

@@ -8,7 +8,7 @@ Constrained Delaunay triangulation with bounded quality refinement.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.8 (2026-12-23) |
+| Latest release | 0.3.9 (2026-12-23) |
 | crates.io | [`axiolid-triangulate`](https://crates.io/crates/axiolid-triangulate) |
 | Layer | algorithms (`algorithm.planar`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_triangulate/index.html) · [docs.rs](https://docs.rs/axiolid-triangulate) |
@@ -30,20 +30,12 @@ Constrained Delaunay triangulation with bounded quality refinement. The output o
 
 ## Changes
 
-Latest release, 0.3.8 (2026-12-23):
+Latest release, 0.3.9 (2026-12-23):
 
 ### Added
 
-- `alpha_shape`: the outline of a planar point set for a radius, as regions of
-  simple rings of input indices. Whether a triangle's circle fits is decided
-  exactly, and points left out are named (#495, ADR 0114).
-- `simplify_rings` and `AlphaShape::simplified`: rings with fewer points, within a
-  tolerance both ways and without a crossing (#495).
-
-### Changed
-
-- Point location starts from a coarser cell while the grid is still empty, so the
-  first quarter of many points no longer walks across the triangulation. The
-  output is the same (#495).
+- `NaturalNeighbours`: Sibson's natural-neighbour coordinates of a point among scattered sites,
+  the interpolant they give, his smooth second one, which takes a gradient at each site, and
+  gradients fitted to the values (#143).
 
 Full history: [`crates/algorithms/planar/triangulate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/triangulate/CHANGELOG.md)

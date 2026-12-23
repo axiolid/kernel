@@ -8,7 +8,7 @@ Triangle meshes: the discrete representation every backend consumes.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.6 (2026-11-04) |
+| Latest release | 0.3.7 (2026-12-23) |
 | crates.io | [`axiolid-mesh`](https://crates.io/crates/axiolid-mesh) |
 | Facade | [`axiolid`](./axiolid) feature `mesh` |
 | Layer | representations (`representation.discrete`) |
@@ -59,21 +59,17 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.6 (2026-11-04):
+Latest release, 0.3.7 (2026-12-23):
 
 ### Added
 
-- `audit_mesh_cycle` and `try_audit_mesh_cycle` return `MeshCycleHealth`: the
-  `MeshHealth` plus the number of unbalanced edges and the first one, so a
-  mesh closed up to edge-touching shells can be told from an open one. A
-  closed oriented cycle is weaker than a closed two-manifold (#416).
-
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
-
-- `split_triangle_at_side_corners` re-triangulates a triangle whose sides
-  carry extra corners into proper triangles of the same winding, by side
-  bitmask ear clipping on indices alone. `axiolid-mesh-compile` and
-  `axiolid-heal` shared it as two private copies before (#422).
+- `HalfedgeMesh::remove_face`, `remove_faces` and `remove_vertex`: faces go and leave a hole,
+  and a set of them that would leave a vertex pinched between two fans is refused whole, as
+  `HalfedgeEditError::WouldPinch` (#140).
+- `ElementMap`: one value per vertex, edge, halfedge or face, held beside the mesh. An element an
+  edit makes has the default, and the map follows `HalfedgeMesh::compact` (#140).
+- `HalfedgeMesh::export_tri_mesh`: `to_tri_mesh` with the vertex of each position and the halfedge
+  of each corner, by which normals and attribute channels are carried over; and
+  `HalfedgeRemap::halfedge` (#140).
 
 Full history: [`crates/representations/discrete/mesh/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/discrete/mesh/CHANGELOG.md)

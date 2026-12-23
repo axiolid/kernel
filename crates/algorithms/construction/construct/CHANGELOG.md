@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-23
+
 ### Changed
 
 - `revolve_profile_within_rounding` reads an edge off the axis within a microradian of

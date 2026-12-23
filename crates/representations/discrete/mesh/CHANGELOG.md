@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-23
+
 ### Added
 
 - `HalfedgeMesh::remove_face`, `remove_faces` and `remove_vertex`: faces go and leave a hole,

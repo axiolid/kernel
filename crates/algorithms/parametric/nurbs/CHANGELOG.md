@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-23
+
 ### Changed
 
 - A plane along a plane's section of a cone or a cylinder is solved in closed form, as the

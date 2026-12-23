@@ -58,10 +58,10 @@
       "description": "General exact B-rep booleans over analytic faces (ADR 0075)",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/brep-boolean",
-      "released": "0.1.16",
+      "released": "0.1.17",
       "released_date": "2026-12-23",
       "role": "algorithm.construction",
-      "version": "0.1.16"
+      "version": "0.1.17"
     },
     "axiolid-capi": {
       "description": "Versioned, memory-safe C ABI for the Axiolid application facade.",
@@ -94,10 +94,10 @@
       "description": "Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/construct",
-      "released": "0.4.2",
+      "released": "0.4.3",
       "released_date": "2026-12-23",
       "role": "algorithm.construction",
-      "version": "0.4.2"
+      "version": "0.4.3"
     },
     "axiolid-contracts": {
       "description": "Common backend-neutral execution and diagnostic contracts",
@@ -121,10 +121,10 @@
       "description": "Exact, format-neutral curve values: lines, conics, B-splines, natural-equation and elevated curves.",
       "layer": "representations",
       "path": "crates/representations/analytic/curve",
-      "released": "0.3.12",
-      "released_date": "2026-11-07",
+      "released": "0.3.13",
+      "released_date": "2026-12-23",
       "role": "representation.atomic",
-      "version": "0.3.12"
+      "version": "0.3.13"
     },
     "axiolid-curve-evaluate-contract": {
       "description": "Portable curve evaluation capability contract: point, tangent and oriented frame at a distance",
@@ -139,10 +139,10 @@
       "description": "Edge-collapse mesh decimation with a bounded, reported deviation",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/decimate",
-      "released": "0.3.4",
-      "released_date": "2026-11-07",
+      "released": "0.3.5",
+      "released_date": "2026-12-23",
       "role": "algorithm.discrete",
-      "version": "0.3.4"
+      "version": "0.3.5"
     },
     "axiolid-decompose": {
       "description": "Convex decomposition of a solid, exact or approximate and always labelled",
@@ -166,10 +166,10 @@
       "description": "Analytic and spline curve/surface evaluation, jets, and inversion",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/evaluate",
-      "released": "0.3.27",
+      "released": "0.3.28",
       "released_date": "2026-12-23",
       "role": "algorithm.parametric",
-      "version": "0.3.27"
+      "version": "0.3.28"
     },
     "axiolid-exact": {
       "description": "Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c)",
@@ -265,10 +265,10 @@
       "description": "Mesh queries: clearance, containment, ray casting, and genus",
       "layer": "algorithms",
       "path": "crates/algorithms/query/inspect",
-      "released": "0.3.13",
+      "released": "0.3.14",
       "released_date": "2026-12-23",
       "role": "algorithm.query",
-      "version": "0.3.13"
+      "version": "0.3.14"
     },
     "axiolid-levelset": {
       "description": "Level-set extraction: a closed manifold mesh from a sampled scalar field",
@@ -310,10 +310,10 @@
       "description": "Triangle meshes: the discrete representation every backend consumes.",
       "layer": "representations",
       "path": "crates/representations/discrete/mesh",
-      "released": "0.3.6",
-      "released_date": "2026-11-04",
+      "released": "0.3.7",
+      "released_date": "2026-12-23",
       "role": "representation.discrete",
-      "version": "0.3.6"
+      "version": "0.3.7"
     },
     "axiolid-mesh-boolean-boolmesh": {
       "description": "boolmesh-backed MeshBoolean provider",
@@ -337,10 +337,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.59",
+      "released": "0.3.60",
       "released_date": "2026-12-23",
       "role": "execution.orchestration",
-      "version": "0.3.59"
+      "version": "0.3.60"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -409,19 +409,19 @@
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.11",
+      "released": "0.3.12",
       "released_date": "2026-12-23",
       "role": "algorithm.parametric",
-      "version": "0.3.11"
+      "version": "0.3.12"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.4",
+      "released": "0.4.5",
       "released_date": "2026-12-23",
       "role": "algorithm.planar",
-      "version": "0.4.4"
+      "version": "0.4.5"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",
@@ -571,10 +571,10 @@
       "description": "Constrained Delaunay triangulation with bounded quality refinement",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/triangulate",
-      "released": "0.3.8",
+      "released": "0.3.9",
       "released_date": "2026-12-23",
       "role": "algorithm.planar",
-      "version": "0.3.8"
+      "version": "0.3.9"
     }
   },
   "crates": {

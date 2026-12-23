@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-construct"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-curve"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "axiolid-core",
  "axiolid-linear",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-evaluate"
-version = "0.3.27"
+version = "0.3.28"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "axiolid-core",
 ]
@@ -308,7 +308,7 @@ version = "0.1.4"
 
 [[package]]
 name = "axiolid-nurbs"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-overlay"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",

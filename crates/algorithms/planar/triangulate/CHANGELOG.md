@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-23
+
 ### Added
 
 - `NaturalNeighbours`: Sibson's natural-neighbour coordinates of a point among scattered sites,

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-23
+
 ### Added
 
 - `hatch` and `hatch_region`: the strokes of a family of parallel lines inside a region, its arcs
