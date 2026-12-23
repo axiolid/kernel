@@ -64,15 +64,15 @@
 //!   may exceed `bound` there;
 //! - the moves and roundings named as contributions of their own (placement,
 //!   station frame, snap, readings, rounding floor);
-//! - a boolean measured against an exact result of planes, cylinders, cones,
-//!   spheres and tori, by [`MESH_TO_EXACT`] (#329, #348), and one the exact
-//!   compiler refereed, by its tessellation.
+//! - a boolean measured against an exact result of planes, cylinders round or
+//!   elliptical, cones, spheres and tori, by [`MESH_TO_EXACT`] (#329, #348, #514),
+//!   and one the exact compiler refereed, by its tessellation.
 //!
 //! One direction only, so `two_sided` is `None`: the branch and bound against
 //! an exact parameterisation covers the exact surface, never the mesh. That
 //! is a tube along an ellipse, a B-spline or an elevated or banked curve,
 //! a corner mitred beside an arc ([`MITRE_BESIDE_AN_ARC`]), and a boolean
-//! whose exact result has an elliptical or B-spline face (#514).
+//! whose exact result has a B-spline face.
 //!
 //! # Which points can be wrong (#513)
 //!
@@ -634,7 +634,7 @@ pub struct DeviationReport {
     /// every contribution, never below [`Self::bound`]. `None` when any
     /// contribution is unbounded or certified in one direction only
     /// ([`DeviationContribution::mesh_to_exact`]), as a boolean whose exact
-    /// result has an elliptical or B-spline face is (#514). A consumer that
+    /// result has a B-spline face is. A consumer that
     /// widens a measurement
     /// of the mesh to enclose the exact shape's needs this one.
     pub two_sided: Option<Scalar>,

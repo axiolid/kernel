@@ -13,8 +13,10 @@ caret rule for `0.x` versions.
 
 - `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
   and the exact solid can disagree about a point. It needs no exact result, so
-  booleans the exact compiler refuses and ones with elliptical or B-spline faces
-  have it too (#513).
+  booleans the exact compiler refuses and ones with B-spline faces have it too
+  (#513).
+- `DeviationReport::two_sided` for booleans whose exact result has elliptical
+  cylinders, as a round opening extruded obliquely leaves (#514).
 
 ## [0.3.55] - 2026-12-23
 

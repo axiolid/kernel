@@ -1236,8 +1236,7 @@ disagree about no point far from the operands' surfaces.
   from box to box by exact orientation signs. It is tried at a thirty-second of
   the budget and, for a result tessellated anew, at twice the budget.
 - **It does not look at the exact result**, so it stands for booleans the exact
-  compiler refuses (a block less a ball) and for results with elliptical or
-  B-spline faces (#514), and it is to the boolean of the operands as given, with
+  compiler refuses (a block less a ball) and for results with B-spline faces (#514), and it is to the boolean of the operands as given, with
   no reading within tolerance.
 - **Not given.** An operand certified one way only (a tube along a B-spline), a
   clip by a *bounded* half-space, whose stand-in is cut to the subject, a boolean
@@ -1256,3 +1255,23 @@ disagree about no point far from the operands' surfaces.
   (defects down to the reach), `crates/execution/compile/tests/disagreement.rs`
   (points and volumes against closed forms);
   `scripts/probe_boolean_agreement_mutants.py`.
+
+## Amendment 2026-12-23: elliptical cylinders both ways (#514)
+
+A round opening extruded obliquely has elliptical walls, which had no foot in the
+search from the mesh to the exact result.
+
+- **Decision.** They have one now. Across the axis the search is a triangle
+  against an ellipse, the rim of a convex set, and the signed distance to a convex
+  set is convex: its largest value over the triangle is at a corner. How deep the
+  triangle lies is read against a tangent, affine and so largest at a corner too,
+  and a chord's sagitta comes out without a search, as for a round cylinder. The
+  feet's range is found from the corners' and shown by three signs.
+- **Not B-spline patches.** Their foot has no closed form and no convexity to
+  lean on: an enclosure would come from interval Newton steps on each piece, for
+  a family that meets few booleans here. Such a result keeps the one-sided bound,
+  and `disagreement` (#513), which looks at no exact result, bounds its volumes
+  and clearances.
+- **Tests and probe.** `foot.rs` holds the ellipse to a brute-force distance over
+  round, long and flat ones; the oblique slab of `tests/boolean_deviation.rs`
+  reports both directions; `scripts/probe_foot_mutants.py` has its mutants.
