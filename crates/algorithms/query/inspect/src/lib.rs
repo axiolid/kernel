@@ -27,7 +27,8 @@ pub use containment::{contains, winding_number};
 pub use coplanar::{near_coplanar, NearCoplanar};
 pub use genus::{genus, GenusError};
 pub use overlap::{
-    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, VolumeInterval,
+    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, PreparedSolid,
+    VolumeInterval,
 };
 pub use planes::{detect_planes, DetectedPlane, PlaneError, PlaneTolerance};
 pub use sheet::{thin_sheet, ThinSheet};

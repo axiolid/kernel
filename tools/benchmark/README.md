@@ -30,8 +30,9 @@ so it stays out of the release.
 | `benches/triangulate_constraints.rs` | Planar triangulation of a jittered grid of 10k and 50k points with 4,950 and 12,432 zigzag breaklines, whose constraint recovery follows the edges a constraint crosses (#355) |
 | `benches/certified_length.rs` | Certified joint distances along an offset by distances beside an ellipse at window tolerances, `1e-6` to `1e-9` (#307) |
 | `benches/overlay_soup.rs` | The exact union of soups whose rings share no edges (2,000 random triangles, two 1000-gons) and of two meshes given as soups, against the grid backend `i_overlay` (#218) |
-| `benches/boolean_deviation.rs` | A boolean's mesh with and without its measured deviation report, for an all-planar wall less two doors, measured in both directions (#329), a wall with a round window (#314), and a box intersected with a bent tube that meets its face obliquely (#380) |
+| `benches/boolean_deviation.rs` | A boolean's mesh with and without its measured deviation report, for an all-planar wall less two doors, measured in both directions (#329), a wall with a round window (#314), a box intersected with a bent tube that meets its face obliquely (#380), and a wall whose top is warped by 0.02 mm less an opening flush with its sides or 0.03 mm out of them (#525, #526) |
 | `benches/overlay_slender.rs` | The plan footprint of `k` = 100, 200, 400 overlapping slender boxes: the soup's union with itself and its intersection with a 5 cm square, against `k` (#315) |
+| `benches/shared_volumes.rs` | The certified volume a column of 44 to 4,028 triangles shares with each of 200 small ones, both checked on every call and each prepared once (#527) |
 | `tests/scaling.rs` | Growth rate asserted from operation counts, run by `cargo test` |
 | `examples/filter_probe.rs` | Which `orient3d` inputs actually escalate past the floating-point filter |
 | `examples/grouping_probe.rs` | How much independent work the grouped wall subtraction exposes |
@@ -53,6 +54,7 @@ cargo bench -p axiolid-benchmark --bench overlay_soup  # exact soup unions again
 cargo bench -p axiolid-benchmark --bench overlay_slender  # overlapping slender parts against their count
 cargo bench -p axiolid-benchmark --bench certified_length  # certified lengths at window tolerances
 cargo bench -p axiolid-benchmark --bench boolean_deviation  # a boolean's measured deviation report
+cargo bench -p axiolid-benchmark --bench shared_volumes  # one body's volumes shared with many
 scripts/bench-regression.sh                         # instruction counts
 cargo test -p axiolid-benchmark                     # scaling assertions
 ```

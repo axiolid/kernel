@@ -176,6 +176,7 @@ dependencies = [
  "axiolid-guarantees",
  "axiolid-height-field",
  "axiolid-hidden-lines",
+ "axiolid-inspect",
  "axiolid-measure",
  "axiolid-mesh",
  "axiolid-mesh-boolean-boolmesh",

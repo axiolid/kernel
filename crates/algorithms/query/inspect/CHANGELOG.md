@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `PreparedSolid`: a closed mesh checked once, with `intersection_volume` and
+  `difference_volume` against others. One body against many no longer repeats the check for
+  self-intersections, nearly all of a call's time: 200 small columns against one of 4,028
+  triangles take 0.53 s instead of 7.9 s (#527).
+
 ## [0.3.13] - 2026-12-23
 
 ### Changed

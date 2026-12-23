@@ -39,6 +39,8 @@ axiolid-exact-compile-contract.workspace = true
 axiolid-hidden-lines.workspace = true
 # The excavation benchmark (#493) cuts a pit from a terrain.
 axiolid-height-field.workspace = true
+# The shared volumes of one body and many others (#527).
+axiolid-inspect.workspace = true
 axiolid-mesh-hidden-lines-contract.workspace = true
 axiolid-measure = { workspace = true, features = ["exact"] }
 axiolid-mesh-compile.workspace = true
@@ -169,4 +171,8 @@ harness = false
 
 [[bench]]
 name = "cone_apex"
+harness = false
+
+[[bench]]
+name = "shared_volumes"
 harness = false
