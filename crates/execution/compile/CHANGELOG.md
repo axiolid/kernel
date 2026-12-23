@@ -19,7 +19,8 @@ caret rule for `0.x` versions.
 
 - The deviation report of a boolean whose result has only plane faces takes a small part of
   the time it took, at the same or a tighter bound: a face or triangle that ends where the
-  other side does is bounded at once (#468; `benches/boolean_deviation.rs`).
+  other side does is bounded at once. One with curved faces is compared with its operands
+  in about half the work (#468; `benches/boolean_deviation.rs`).
 
 ## [0.3.58] - 2026-12-23
 

@@ -591,7 +591,8 @@ mod tests {
         for case in 0..2000 {
             // Corners in order on an ellipse, wound either way.
             let n = 3 + case % 5;
-            let mut angles: Vec<Scalar> = (0..n).map(|_| random() * 6.28).collect();
+            let mut angles: Vec<Scalar> =
+                (0..n).map(|_| random() * core::f64::consts::TAU).collect();
             angles.sort_by(Scalar::total_cmp);
             if case % 2 == 0 {
                 angles.reverse();

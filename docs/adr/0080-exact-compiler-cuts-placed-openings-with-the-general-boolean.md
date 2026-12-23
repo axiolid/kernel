@@ -1344,8 +1344,13 @@ exact result was split down to the rounding at each vertex on a trim, in both di
   evaluation where that holds, and splits the rest as before.
 - **Effect.** The two-door wall takes 448 evaluations in one direction and 52 in the
   other, one a triangle, where it took 72,478 and 46,255, at a tighter bound. In
-  `benches/boolean_deviation.rs` its mesh and report together take 28 ms where they took
-  958 ms on the same machine; the curved cases, whose time goes elsewhere, are unchanged.
+  `benches/boolean_deviation.rs` its mesh and report together take 21 ms where they took
+  958 ms on the same machine.
+- **The comparison of bodies (#513)** had become the larger part of a curved result's
+  report. Its convex pieces were copied before every cut and their new faces sorted by
+  two arc tangents a comparison. A cut builds its part at once now, and the direction is
+  measured once a point and without a tangent: the same pieces and verdicts, and 3.7 s for
+  the oblique case where it took 6.7.
 - **Sharp corners.** The reach is the rim over the sine of half the corner, so a sliver is
   tried with a narrow rim first and may still be split.
 - **Probe.** `scripts/probe_rim_coverage_mutants.py`.

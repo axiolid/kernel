@@ -9,6 +9,10 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `boolean_agreement` takes about half the work it took, with the same results (#468).
+
 ## [0.3.12] - 2026-12-23
 
 ### Added
