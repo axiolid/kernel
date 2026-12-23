@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- The exact boundary distance closes where it ran to its step budget (#446):
+  cylinders and spheres that touch each other or a plane, at a site's coordinates
+  too, end on the point their axes name, and boxes a hair apart along an edge or
+  at a corner bound at their diagonal gap.
+
 ## [0.3.16] - 2026-12-22
 
 ### Fixed
