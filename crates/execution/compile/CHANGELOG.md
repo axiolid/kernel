@@ -15,6 +15,12 @@ caret rule for `0.x` versions.
   banked curves under a vertical clothoid and over a chain plan, which were unbounded by
   name (#522).
 
+### Changed
+
+- The deviation report of a boolean whose result has only plane faces takes a small part of
+  the time it took, at the same or a tighter bound: a face or triangle that ends where the
+  other side does is bounded at once (#468; `benches/boolean_deviation.rs`).
+
 ## [0.3.58] - 2026-12-23
 
 ### Fixed

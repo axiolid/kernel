@@ -1330,3 +1330,22 @@ radii 0.5 and 0.2 reported up to 1.5 budgets at a right angle and 2.9 at 35 degr
   Beyond it, it says nothing about the mesh: the direction is unbounded by that name.
 - **Tests and probe.** `tests/reported_booleans.rs`, from the reports;
   `scripts/probe_reported_booleans_mutants.py`.
+
+## Amendment 2026-12-23: a piece is covered up to where its region ends (#468)
+
+The searches bound a convex piece by a flat region of the target only when it stays
+clear of the region's boundary. Every piece along a trim meets it, so a mesh that was the
+exact result was split down to the rounding at each vertex on a trim, in both directions.
+
+- **Decision.** The piece is shrunk by a rim of some ulps. Where what is left misses the
+  boundary and lies in the region, the whole piece is within the largest distance of its
+  corners from it, which is added to the bound. No containment test beside the search was
+  needed, as the issue proposed: the search settles a triangle or a cell at its first
+  evaluation where that holds, and splits the rest as before.
+- **Effect.** The two-door wall takes 448 evaluations in one direction and 52 in the
+  other, one a triangle, where it took 72,478 and 46,255, at a tighter bound. In
+  `benches/boolean_deviation.rs` its mesh and report together take 28 ms where they took
+  958 ms on the same machine; the curved cases, whose time goes elsewhere, are unchanged.
+- **Sharp corners.** The reach is the rim over the sine of half the corner, so a sliver is
+  tried with a narrow rim first and may still be split.
+- **Probe.** `scripts/probe_rim_coverage_mutants.py`.

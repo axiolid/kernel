@@ -59,7 +59,9 @@
 //! Besides single triangles, a piece may be covered by a flat region of
 //! the mesh (edge-connected coplanar triangles, [`flat`]): without that,
 //! every edge inside a planar face or a cylinder facet would have to be
-//! resolved down to the bound's own size.
+//! resolved down to the bound's own size. A piece that ends where the region
+//! does, as every piece along a trim does, is covered up to there (#468), so a
+//! mesh that is the exact result settles at once.
 //!
 //! The patches need not be a surface: they may be a mesh's triangles and the
 //! target a witness mesh built on an exact result, which bounds the mesh's

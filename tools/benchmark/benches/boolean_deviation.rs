@@ -15,9 +15,8 @@
 //!   the least (#378, #380), so the tube is meshed at 0.457 of the chord.
 //!
 //! Each case is validated before it is timed: the report must be one
-//! certified boolean bound within the request, the all-planar one also
-//! with its mesh-to-exact bound (#329), and the planar one within
-//! `1e-10`.
+//! certified boolean bound within the request, beside its mesh-to-exact one
+//! (#329, #348), and the planar one within `1e-10`.
 
 use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{BooleanOperator, Point3, Tolerance, Transform2, Transform3, Vec2, Vec3};
@@ -194,18 +193,17 @@ fn deviation_report(c: &mut Criterion) {
             bound <= ceiling,
             "{name}: bound {bound:e} above {ceiling:e}"
         );
-        // An all-planar result is also measured from the mesh to it (#329).
+        // Each result is also measured from the mesh to it (#329, #348).
         let reverse: Vec<_> = report
             .contributions
             .iter()
             .filter(|c| c.detail == MESH_TO_EXACT)
             .collect();
-        match (name, reverse.as_slice()) {
-            ("planar", [c]) => assert!(
+        match reverse.as_slice() {
+            [c] => assert!(
                 matches!(c.bound, DeviationBound::Certified(r) if r <= ceiling),
                 "{name}: {report:?}"
             ),
-            ("curved" | "oblique", []) => {}
             _ => panic!("{name}: mesh to exact contributions {reverse:?}"),
         }
         eprintln!("{name}: bound {bound:e}");
