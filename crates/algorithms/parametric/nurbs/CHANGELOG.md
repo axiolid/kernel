@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-23
+
 ### Changed
 
 - The roots of a second field along a traced section are decided where it is flat: next to a

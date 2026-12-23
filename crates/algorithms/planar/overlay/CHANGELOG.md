@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-23
+
 ### Changed
 
 - `MorphologyMode::Fast` joins needles deeper than the disc across valleys that lie off a common

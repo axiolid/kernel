@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-23
+
 ### Added
 
 - `PathHomotopy::freely_homotopic`: whether two closed paths deform into each other with nothing

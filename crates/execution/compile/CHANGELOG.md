@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.63] - 2026-12-23
+
 ### Added
 
 - A B-rep face on a ruled surface whose sides meet at an end closes there, with or without
@@ -24,6 +26,7 @@ caret rule for `0.x` versions.
   family (`axiolid_model::NodeFamily`). The mesh compiler refused one that is no body as
   `Unsupported`, with the operation alone, and the exact compiler named every curve or surface
   relation alike (#212).
+- Requires `axiolid-model` 0.3.20, whose `NodeFamily` names a node.
 
 ## [0.3.62] - 2026-12-23
 
