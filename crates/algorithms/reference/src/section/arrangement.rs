@@ -28,7 +28,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axiolid_contracts::{ExecutionOptions, GeomResult, Sign};
-use axiolid_core::{Frame3, Point2};
 use axiolid_exact_arrangement::{arrange, union_box, Arrangement, PairBudget, PointId, Segment};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_section_contract::InPlaneSide;
@@ -36,8 +35,7 @@ use axiolid_mesh_section_contract::InPlaneSide;
 use super::plane_points::PlanePoints;
 use super::regions::InPlaneTriangle;
 use super::{
-    internal_topology_error, mesh_index, project_local, Classification, EdgeKey, NodeKey,
-    REQUEST_SCRATCH_PER_ELEMENT,
+    internal_topology_error, Classification, EdgeKey, NodeKey, REQUEST_SCRATCH_PER_ELEMENT,
 };
 
 /// What covers one side of a piece.
@@ -75,11 +73,9 @@ impl Class {
 pub(super) struct Vertex {
     /// An exact point of `PlanePoints` at this position.
     pub(super) exact: usize,
-    /// The source vertices at this position, ascending.
+    /// The source vertices at this position, ascending; none where source
+    /// edges cross.
     pub(super) sources: Vec<u32>,
-    /// For a point without source vertices, the crossing that labels it: the
-    /// smallest pair of edges, and the exact points of their ends.
-    crossing: Option<((EdgeKey, EdgeKey), [usize; 4])>,
 }
 
 /// A stretch of source edges no other edge crosses or touches inside.
@@ -191,12 +187,6 @@ impl InPlaneArrangement {
                 Vertex {
                     exact: vertex.point.0,
                     sources,
-                    crossing: vertex.crossing.map(|crossing| {
-                        (
-                            (keys[crossing.segments[0]], keys[crossing.segments[1]]),
-                            crossing.ends.map(|end| end.0),
-                        )
-                    }),
                 }
             })
             .collect();
@@ -280,33 +270,6 @@ impl InPlaneArrangement {
             classes.reverse();
         }
         Ok(classes)
-    }
-
-    /// The returned plane-local position of a vertex: a source vertex or a
-    /// crossing interpolated along its first edge, rounded once.
-    pub(super) fn output_point(
-        &self,
-        mesh: &TriMesh,
-        frame: Frame3,
-        exact: &PlanePoints,
-        vertex: usize,
-    ) -> GeomResult<Point2> {
-        let position = |index: u32| {
-            mesh.positions
-                .get(mesh_index(index)?)
-                .copied()
-                .ok_or_else(internal_topology_error)
-        };
-        let vertex = &self.vertices[vertex];
-        match (vertex.sources.first(), vertex.crossing) {
-            (Some(&source), _) => project_local(frame, position(source)?),
-            (None, Some(((edge, _), ends))) => {
-                let (a, b) = (position(edge.0)?, position(edge.1)?);
-                let t = exact.segment_parameter(ends)?;
-                project_local(frame, a + (b - a) * t)
-            }
-            (None, None) => Err(internal_topology_error()),
-        }
     }
 }
 
@@ -501,7 +464,7 @@ fn contains_piece(
 #[cfg(test)]
 mod tests {
     use axiolid_contracts::GeomError;
-    use axiolid_core::{Point3, Tolerance, Vec3};
+    use axiolid_core::{Frame3, Point2, Point3, Tolerance, Vec3};
 
     use super::super::regions::Projection;
     use super::super::{classify_vertices, ExactSectionPlane};
@@ -812,29 +775,25 @@ mod tests {
     }
 
     #[test]
-    fn the_output_point_of_a_crossing_is_interpolated_along_its_first_edge() {
+    fn the_output_point_of_a_crossing_is_rounded_once() {
         let faces = [
             [(0.0, 0.0), (0.5, 1.0), (0.0, 1.0)],
             [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ];
         // (0,0)-(0.5,1) crosses (1,0)-(0,1) at (1/3, 2/3), which is not
         // exact in binary64; the other edges share the vertex (0, 1).
-        let (mesh, arrangement, exact) =
+        let (_, arrangement, mut exact) =
             arrange_in(flat(), &faces, true, &options(), 1000).expect("arrangement");
         assert_eq!(arrangement.crossings, 1);
         let crossing = arrangement
             .vertices
             .iter()
-            .position(|vertex| vertex.sources.is_empty())
+            .find(|vertex| vertex.sources.is_empty())
             .expect("crossing");
-        let at = arrangement
-            .output_point(&mesh, flat(), &exact, crossing)
-            .expect("point");
-        assert!((at.x - 1.0 / 3.0).abs() < 1e-15 && (at.y - 2.0 / 3.0).abs() < 1e-15);
-        let source = arrangement
-            .output_point(&mesh, flat(), &exact, 0)
-            .expect("point");
-        assert_eq!(source, Point2::new(0.0, 0.0));
+        let at = exact.output(crossing.exact).expect("point");
+        assert_eq!(at, Point2::new(1.0 / 3.0, 2.0 / 3.0));
+        let source = exact.output(arrangement.vertices[0].exact);
+        assert_eq!(source.expect("point"), Point2::new(0.0, 0.0));
     }
 
     #[test]

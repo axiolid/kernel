@@ -15,6 +15,10 @@ caret rule for `0.x` versions.
   routed and checked as `hidden_lines`. `register_conformant` runs the suite of a provider that has
   the operation (#474).
 
+### Changed
+
+- The section registry checks the rounding evidence of a section (#435).
+
 ## [0.3.15] - 2026-12-22
 
 ### Added

@@ -24,13 +24,19 @@
 //!   When `x = q w` and `y = r w` hold exactly for binary64 `q` and `r`, the
 //!   crossing is stored as `(q, r, 1)`, the same point, so that it takes the
 //!   fast path of the predicates.
+//!
+//! The coordinates a section returns are measured along the frame's axes from
+//! its origin. In the plane they are a linear map of the projected point: the
+//! dropped coordinate follows from `N . (Q - O) = 0`. They are evaluated
+//! exactly ([`PlanePoints::local`]) and rounded once, so an output point is a
+//! function of the exact point alone (#435).
 
 use std::collections::BTreeMap;
 
 use axiolid_contracts::{GeomResult, Sign};
 use axiolid_core::{Point2, Point3};
 use axiolid_exact::{Arith, Dyadic};
-use axiolid_exact_arrangement::{ExactPoints, PointId};
+use axiolid_exact_arrangement::{round_ratio, ExactPoints, PointId};
 pub(super) use axiolid_exact_arrangement::{Location, RingBox};
 use axiolid_mesh::TriMesh;
 
@@ -50,6 +56,15 @@ pub(super) struct PlanePoints {
     by_node: BTreeMap<NodeKey, usize>,
     /// `D` of the mesh vertices met so far.
     values: BTreeMap<u32, Dyadic>,
+    /// Per output axis, its product with `N_a (Q - O)` along the two projected
+    /// axes, `a` the dropped one.
+    local: [[Dyadic; 2]; 2],
+    /// The points asked for in the frame's coordinates.
+    locals: ExactPoints,
+    local_of: BTreeMap<usize, PointId>,
+    /// Per point, its rounded coordinates once asked for, and whether they are
+    /// the exact ones.
+    outputs: Vec<Option<(Point2, bool)>>,
 }
 
 fn exact(value: f64) -> GeomResult<Dyadic> {
@@ -74,6 +89,15 @@ fn minor(p: &[Dyadic; 3], q: &[Dyadic; 3], i: usize, j: usize) -> Dyadic {
     p[i].mul(&q[j]).sub(&q[i].mul(&p[j]))
 }
 
+/// The axes `coplanar::project` keeps when it drops `axis`, in its order.
+fn kept_axes(axis: usize) -> [usize; 2] {
+    match axis {
+        0 => [1, 2],
+        1 => [0, 2],
+        _ => [0, 1],
+    }
+}
+
 fn sub3(left: &[Dyadic; 3], right: &[Dyadic; 3]) -> [Dyadic; 3] {
     [
         left[0].sub(&right[0]),
@@ -92,14 +116,110 @@ impl PlanePoints {
             minor(&to_x, &to_y, 2, 0),
             minor(&to_x, &to_y, 0, 1),
         ];
+        let axis = projection.axis();
+        let kept = kept_axes(axis);
+        let mut local = [(); 2].map(|()| [Dyadic::zero(), Dyadic::zero()]);
+        for (row, along) in local.iter_mut().zip(plane.axes) {
+            let along = exact_point(along)?;
+            for (slot, k) in row.iter_mut().zip(kept) {
+                *slot = minor(&along, &normal, k, axis);
+            }
+        }
         Ok(Self {
             origin,
             normal,
-            axis: projection.axis(),
+            axis,
             points: ExactPoints::with_frame_sign(projection.frame_sign()),
             by_node: BTreeMap::new(),
             values: BTreeMap::new(),
+            local,
+            locals: ExactPoints::new(),
+            local_of: BTreeMap::new(),
+            outputs: Vec::new(),
         })
+    }
+
+    /// The point in the frame's own coordinates, exactly.
+    pub(super) fn local(&mut self, index: usize) -> GeomResult<PointId> {
+        if let Some(&id) = self.local_of.get(&index) {
+            return Ok(id);
+        }
+        let id = self.locals.push(self.homogeneous(index))?;
+        self.local_of.insert(index, id);
+        Ok(id)
+    }
+
+    /// The homogeneous coordinates of a point in the frame.
+    fn homogeneous(&self, index: usize) -> [Dyadic; 3] {
+        let [x, y, w] = self.points.exact(PointId(index));
+        let [u, v] = kept_axes(self.axis);
+        let offset = [x.sub(&self.origin[u].mul(w)), y.sub(&self.origin[v].mul(w))];
+        let along = |row: &[Dyadic; 2]| row[0].mul(&offset[0]).add(&row[1].mul(&offset[1]));
+        [
+            along(&self.local[0]),
+            along(&self.local[1]),
+            w.mul(&self.normal[self.axis]),
+        ]
+    }
+
+    /// The points of [`PlanePoints::local`].
+    pub(super) fn locals(&self) -> &ExactPoints {
+        &self.locals
+    }
+
+    /// The returned coordinates of a point: the exact ones, each rounded once.
+    pub(super) fn output(&mut self, index: usize) -> GeomResult<Point2> {
+        Ok(self.rounded(index)?.0)
+    }
+
+    /// Whether the returned coordinates of a point are the exact ones.
+    pub(super) fn on_grid(&mut self, index: usize) -> GeomResult<bool> {
+        Ok(self.rounded(index)?.1)
+    }
+
+    fn rounded(&mut self, index: usize) -> GeomResult<(Point2, bool)> {
+        if let Some(Some(known)) = self.outputs.get(index) {
+            return Ok(*known);
+        }
+        let [x, y, w] = self.homogeneous(index);
+        let (Some(u), Some(v)) = (round_ratio(&x, &w), round_ratio(&y, &w)) else {
+            return Err(axiolid_contracts::GeomError::Degenerate(
+                "section projection exceeded finite arithmetic".into(),
+            ));
+        };
+        let is = |value: f64, numerator: &Dyadic| -> GeomResult<bool> {
+            Ok(exact(value)?.mul(&w).sub(numerator).sign() == Some(Sign::Zero))
+        };
+        let on_grid = is(u, &x)? && is(v, &y)?;
+        // One zero, so equal points are equal bit for bit.
+        let known = (Point2::new(u + 0.0, v + 0.0), on_grid);
+        if self.outputs.len() <= index {
+            self.outputs.resize(index + 1, None);
+        }
+        self.outputs[index] = Some(known);
+        Ok(known)
+    }
+
+    /// [`PlanePoints::output`] of every point of a polyline.
+    pub(super) fn outputs(&mut self, nodes: &[usize]) -> GeomResult<Vec<Point2>> {
+        nodes.iter().map(|&node| self.output(node)).collect()
+    }
+
+    /// `nodes` without those at the position of the one before; of a ring, its
+    /// first follows its last.
+    pub(super) fn distinct(&self, nodes: &[usize], ring: bool) -> GeomResult<Vec<usize>> {
+        let mut kept: Vec<usize> = Vec::with_capacity(nodes.len());
+        for &node in nodes {
+            if kept.last().is_none_or(|&last| last != node)
+                && !matches!(kept.last(), Some(&last) if self.same(last, node)?)
+            {
+                kept.push(node);
+            }
+        }
+        while ring && kept.len() > 1 && self.same(kept[0], kept[kept.len() - 1])? {
+            kept.pop();
+        }
+        Ok(kept)
     }
 
     /// The store, for the arrangement.
@@ -211,12 +331,6 @@ impl PlanePoints {
         let fixed = |from: f64, to: f64| (from == to).then_some(from);
         let hints = [fixed(a.x, b.x), fixed(a.y, b.y)];
         Ok(self.points.push_hinted(point, hints)?.0)
-    }
-
-    /// The parameter along the first of two crossing source edges at which
-    /// they cross (`ExactPoints::segment_parameter`). For output only.
-    pub(super) fn segment_parameter(&self, ends: [usize; 4]) -> GeomResult<f64> {
-        self.points.segment_parameter(ends.map(PointId))
     }
 
     /// `[u_lo, v_lo, u_hi, v_hi]`, a sound box of the projected point.

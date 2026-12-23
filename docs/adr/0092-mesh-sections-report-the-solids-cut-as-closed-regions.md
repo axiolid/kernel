@@ -85,7 +85,8 @@ and no `semver-exceptions` entry.
   reports a `Both` region refuses a cut-region request with
   `REFUSED_IN_PLANE_FACES_ON_BOTH_SIDES` until the meaning of `Both` is
   decided. A sheet has no inside: a cut request with `SectionRole::Sheet` is
-  `InvalidInput`. A ring that collapses under projection or has zero area is
+  `InvalidInput`. A ring that collapses under projection (since #435 only where bodies
+  overlap: ADR 0100) or has zero area is
   `Degenerate`. Budgets get their own names: cut regions, cut region
   vertices, cut pairs.
 - **Registry.** A provider must answer cut regions exactly when asked: an

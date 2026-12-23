@@ -136,27 +136,6 @@ fn edge_sources<'a>(
     }
 }
 
-/// The net boundary of each exact ring on its own: `chain` holds the
-/// elements of every ring of a class and `element_rings` the ring of each.
-fn ring_boundaries(
-    snapped: &Snapped,
-    chain: &[(usize, bool)],
-    element_rings: &[usize],
-    rings: usize,
-) -> GeomResult<Vec<Vec<HalfEdge>>> {
-    (0..rings)
-        .map(|ring| {
-            let own: Vec<(usize, bool)> = chain
-                .iter()
-                .zip(element_rings)
-                .filter(|&(_, &of)| of == ring)
-                .map(|(&element, _)| element)
-                .collect();
-            Ok(snapped.class_boundary(&own)?.half_edges)
-        })
-        .collect()
-}
-
 /// A snapped ring as the output has it: points and the sources per edge,
 /// rotated to start at the smallest point.
 fn output_ring(
@@ -286,7 +265,7 @@ pub(super) fn build(
         // Which exact rings survive: each is netted alone, so a ring that
         // collapses onto another surviving edge of the class leaves nothing
         // of its own.
-        let own = ring_boundaries(&snapped, chain, element_rings, class.rings.len())?;
+        let own = snapped.ring_boundaries(chain, element_rings, class.rings.len())?;
         if own[class.outer].is_empty() {
             if class.gap {
                 built.collapsed_gaps += 1;

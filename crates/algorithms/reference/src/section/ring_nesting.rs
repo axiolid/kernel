@@ -113,14 +113,25 @@ fn is_hole(exact: &PlanePoints, nodes: &[usize]) -> GeomResult<bool> {
     }
 }
 
-/// Group the rings into regions, outer rings counter-clockwise and holes
-/// clockwise; also return the number of candidate pairs compared.
+/// The rings grouped into regions.
+#[derive(Debug)]
+pub(super) struct Nested {
+    /// The regions, outer rings counter-clockwise and holes clockwise.
+    pub(super) regions: Vec<CutRegion>,
+    /// Per region, in the order of its outer ring among the given rings, that
+    /// ring and its holes.
+    pub(super) groups: Vec<Vec<usize>>,
+    /// The candidate pairs compared.
+    pub(super) pairs: usize,
+}
+
+/// Group the rings into regions.
 pub(super) fn nest_rings(
     exact: &mut PlanePoints,
     rings: Vec<TracedRing>,
     limits: CutRegionLimits,
     options: &ExecutionOptions,
-) -> GeomResult<(Vec<CutRegion>, usize)> {
+) -> GeomResult<Nested> {
     let vertices: usize = rings.iter().map(|ring| ring.nodes.len()).sum();
     if vertices > limits.max_region_vertices {
         return Err(GeomError::BudgetExceeded {
@@ -141,6 +152,7 @@ pub(super) fn nest_rings(
 
     // The depth of a ring is the number of rings around it.
     let mut owned: Vec<Vec<Vec<Point2>>> = vec![Vec::new(); rings.len()];
+    let mut groups: Vec<Vec<usize>> = vec![Vec::new(); rings.len()];
     for (index, ring) in rings.iter().enumerate() {
         let depth = |container: usize| containers[container].len();
         let deepest = containers[index].iter().map(|&c| depth(c)).max();
@@ -159,9 +171,10 @@ pub(super) fn nest_rings(
             }
         };
         match (ring.hole, innermost) {
-            (false, None) => {}
-            (false, Some(container)) if rings[container].hole => {}
+            (false, None) => groups[index].insert(0, index),
+            (false, Some(container)) if rings[container].hole => groups[index].insert(0, index),
             (true, Some(container)) if !rings[container].hole => {
+                groups[container].push(index);
                 owned[container].push(canonical_rotation(ring.points.clone()));
             }
             _ => return Err(refused()),
@@ -184,7 +197,12 @@ pub(super) fn nest_rings(
         })
         .collect();
     regions.sort_by(|left, right| sequence_order(&left.outer, &right.outer));
-    Ok((regions, pairs))
+    groups.retain(|group| !group.is_empty());
+    Ok(Nested {
+        regions,
+        groups,
+        pairs,
+    })
 }
 
 struct Edge {
@@ -571,6 +589,7 @@ mod tests {
             limits,
             &ExecutionOptions::new(Tolerance::METRE),
         )
+        .map(|nested| (nested.regions, nested.pairs))
     }
 
     /// The role of a ring follows its orientation, not the list it is in.
@@ -970,13 +989,14 @@ mod tests {
                 .into_iter()
                 .any(|corner| orient_sign(a[2], a[3], corner) == Ok(Sign::Positive));
             let options = ExecutionOptions::new(Tolerance::METRE);
-            let (regions, _) = nest_rings(
+            let regions = nest_rings(
                 &mut exact,
                 rings,
                 CutRegionLimits::new(10, 1_000, 1_000),
                 &options,
             )
-            .unwrap_or_else(|error| panic!("frame {k} refused: {error:?}"));
+            .unwrap_or_else(|error| panic!("frame {k} refused: {error:?}"))
+            .regions;
             assert_eq!(regions.len(), 2, "frame {k}");
         }
         assert!(penetrating, "the rounded points never overlap");

@@ -325,7 +325,13 @@ fn cut_answer_matches(
         .with_role(case.role, case.boundary_edges)
         .with_output(&got.chains, &got.regions)
         .with_cut_pairs(evidence.cut_pairs)
-        .with_cut_output(cut);
+        .with_cut_output(cut)
+        .with_snapping(evidence.snap_displacement, evidence.rerouted_edges)
+        .with_collapsed(
+            evidence.collapsed_regions,
+            evidence.collapsed_holes,
+            evidence.collapsed_chains,
+        );
     got.frame == plain.frame
         && got.chains == plain.chains
         && got.regions == plain.regions

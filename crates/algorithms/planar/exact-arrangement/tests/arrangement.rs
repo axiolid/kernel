@@ -371,8 +371,17 @@ fn a_boundary_that_meets_itself_is_split_into_simple_rings() {
         &[(2.0, 2.0), (3.0, 4.0), (4.0, 4.0), (4.0, 3.0)],
         &[(6.0, 6.0), (6.0, 7.0), (7.0, 7.0), (7.0, 6.0)],
     ];
-    let mut all: Vec<&[(f64, f64)]> = vec![&outer];
-    all.extend(holes);
+    // The far corners first, so that no ring's smallest vertex is the one it
+    // is split at.
+    let from_far = |ring: &[(f64, f64)]| {
+        let mut ring = ring.to_vec();
+        ring.rotate_left(2);
+        ring
+    };
+    let turned: Vec<Vec<(f64, f64)>> = holes.iter().rev().map(|hole| from_far(hole)).collect();
+    let mut all: Vec<&[(f64, f64)]> = turned.iter().map(Vec::as_slice).collect();
+    let far_outer = from_far(&outer);
+    all.push(&far_outer);
     let segments: Vec<Line> = all.iter().flat_map(|ring| closed(ring)).collect();
     let (points, arrangement) = arranged(&segments);
     let half_edges = ring_half_edges(&points, &arrangement, &all);

@@ -1,5 +1,5 @@
 //! Conformance checks for providers of
-//! [`MeshHiddenLines::cut_lines`](crate::MeshHiddenLines::cut_lines) (#474).
+//! [`MeshHiddenLines::cut_lines`] (#474).
 //!
 //! The scenes are triangles whose lines are worked out by hand beside them:
 //! one through another, one only standing on it, folds that go through a plane

@@ -326,6 +326,67 @@ fn a_cap_is_outlined_and_a_groove_that_ends_on_the_plane_is_not() {
 }
 
 #[test]
+fn a_ledge_at_the_near_plane_beside_a_cut_part_is_not_outlined() {
+    // An L whose foot ends on the plane, z = 1, and whose post goes through it:
+    // the post's outline alone, 1 x 2 in plan.
+    let ledge = prism(&[
+        (1.0, 1.0),
+        (1.0, 2.0),
+        (0.0, 2.0),
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 1.0),
+    ]);
+    let meshes = [ledge];
+    let outcome = cut(&solids(&meshes), View::new(plan_frame()).with_near(1.0));
+    assert!((length(&outcome, Visibility::Visible) - 6.0).abs() < 1e-12);
+    assert!(outcome.lines.iter().all(|line| line.end.x <= 1.0));
+}
+
+#[test]
+fn lines_come_in_the_order_of_their_triangles() {
+    // One fold along (1,1,0)-(3,1,0), and a mesh of three triangles: the first
+    // goes on flat from the fold's first triangle, so that pair is passed over
+    // and the crossing is found from the third; the second crosses elsewhere,
+    // in between.
+    let sheet = |points: &[[f64; 3]], indices: &[u32]| {
+        let positions = points.iter().map(|&p| Point3::from_array(p)).collect();
+        TriMesh::new(positions, indices.to_vec())
+    };
+    let fold = sheet(
+        &[
+            [1.0, 1.0, 0.0],
+            [3.0, 1.0, 0.0],
+            [2.0, 3.0, 0.0],
+            [2.0, 3.0, -2.0],
+        ],
+        &[0, 1, 2, 1, 0, 3],
+    );
+    let other = sheet(
+        &[
+            [1.0, 1.0, 0.0],
+            [3.0, 1.0, 0.0],
+            [2.0, -1.0, 0.0],
+            [2.0, 3.0, -1.0],
+            [1.9, 2.0, -1.0],
+            [2.1, 2.0, -1.0],
+            [2.0, 2.0, 1.0],
+        ],
+        &[1, 0, 2, 4, 5, 6, 0, 1, 3],
+    );
+    let meshes = [
+        HiddenLineMesh::new(MeshId(1), MeshRole::Sheet, &fold),
+        HiddenLineMesh::new(MeshId(2), MeshRole::Sheet, &other),
+    ];
+    let outcome = cut(&meshes, View::new(plan_frame()));
+    let sources: Vec<CutLineSource> = outcome.lines.iter().map(|line| line.source).collect();
+    assert!(sources.len() > 1);
+    let mut sorted = sources.clone();
+    sorted.sort_unstable();
+    assert_eq!(sources, sorted, "{sources:?}");
+}
+
+#[test]
 fn a_perspective_view_finds_the_same_lines() {
     // From an eye at height 10 over a post through a slab, cut at depth -7.5,
     // height 2.5: the cap's outline is the unit square times 1 / 7.5.
@@ -645,6 +706,27 @@ fn the_limits_bound_the_search_and_the_output() {
         let error = run(limits, &options()).expect_err("one short");
         assert_eq!(error.error, GeomError::BudgetExceeded { resource });
     }
+    // The search alone counts, where no line comes of it.
+    let apart = [
+        box_mesh([0.0; 3], [1.0; 3]),
+        box_mesh([1.0, 0.0, 0.0], [2.0, 1.0, 1.0]),
+    ];
+    let beside = solids(&apart);
+    let search = |pairs: usize| {
+        let all = CutLineSelection::all();
+        let limits = with(pairs, 10);
+        try_cut(
+            &ScalarHiddenLines::new(),
+            &beside,
+            view,
+            all,
+            limits,
+            &options(),
+        )
+    };
+    let done = search(100_000).expect("no line");
+    assert!(done.lines.is_empty() && done.evidence.candidate_pairs > 0);
+    assert!(search(done.evidence.candidate_pairs - 1).is_err());
     let error = run(LIMITS, &options().with_memory_budget(1)).expect_err("no memory");
     assert_eq!(
         error.error,

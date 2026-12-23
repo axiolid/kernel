@@ -20,12 +20,18 @@ pub fn round_ratio(numerator: &Dyadic, denominator: &Dyadic) -> Option<f64> {
 
     // q = floor(n·2^k / d) has 55 or 56 bits; the value is (q + frac)·2^e.
     let k = 55 + d.bits() as i64 - n.bits() as i64;
+    // One long division; the short quotient times the divisor says whether
+    // anything is left.
     let (q, sticky) = if k >= 0 {
         let scaled = n << k as u64;
-        (&scaled / d, (&scaled % d).bits() != 0)
+        let q = &scaled / d;
+        let sticky = &q * d != scaled;
+        (q, sticky)
     } else {
         let scaled = d << (-k) as u64;
-        (n / &scaled, (n % &scaled).bits() != 0)
+        let q = n / &scaled;
+        let sticky = &q * &scaled != *n;
+        (q, sticky)
     };
     let e = numerator.exponent() - denominator.exponent() - k;
     let q_bits = q.bits() as i64;

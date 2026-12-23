@@ -244,8 +244,8 @@ MUTANTS = [
     ),
     (
         'outer ring inside an outer ring accepted', N,
-        '(false, Some(container)) if rings[container].hole => {}',
-        '(false, Some(_)) => {}', TESTS,
+        '(false, Some(container)) if rings[container].hole => groups[index]',
+        '(false, Some(_)) => groups[index]', TESTS,
     ),
     (
         'winding walk counts upward edges against the point', P,

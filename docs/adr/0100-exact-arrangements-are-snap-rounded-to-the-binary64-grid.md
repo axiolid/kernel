@@ -195,3 +195,34 @@ not depend on the grid being uniform.
 - `crates/algorithms/discrete/hidden-lines`: `src/faces/regions.rs` builds
   the exact regions, then the snapped ones; `tests/faces_snap.rs`,
   `tests/common/topology.rs` and `scripts/probe_visible_faces_mutants.py`.
+
+## Amendment 2026-12-23: sections follow (#435)
+
+Sections refused a region, cut region or chain that rounding collapsed, and where rings
+touched exactly their returned coordinates could cross by an ulp.
+
+- **Exact plane-frame points.** The section's arrangement lives in a projection that drops
+  a model axis. The frame's coordinates are a linear map of the projected point, evaluated
+  exactly, so an output point is the exact one rounded once, for a source vertex, an edge's
+  crossing with the plane and a crossing of in-plane edges alike.
+- **One snap rounding** over the edges of all regions, cut rings and chains, unless plain
+  arithmetic shows that every vertex is clear of every other edge by more than all the
+  rounding. Where nothing bends, vanishes or meets, the rounded points stand as they are.
+- **Classes.** Otherwise a class's boundary is netted and traced again: the regions of one
+  side together; each region of the cut by itself, since two bodies side by side are two
+  regions and their common edge would cancel. A `Both` region is the same in both lists.
+- **Chains** of a solid are the runs of cut segments along its retraced rings, so they stay
+  parts of them bit for bit. A chain of a sheet follows its own route, without the spurs.
+- **Vertices.** A ring keeps its own and those it bends at. Snapping the visible faces also
+  keeps a vertex of a neighbour that lies straight on an edge; a section does not, as its
+  contract says (ADR 0092), so sections of exact contacts are as before.
+- **Bodies that overlap in volume** have chains that cross. Snap rounding refuses them; the
+  points rounded once are returned as before, and a part that collapses then is refused.
+- **Evidence.** `snap_displacement`, `rerouted_edges`, `collapsed_regions`,
+  `collapsed_holes` and `collapsed_chains` of `PlaneSectionEvidence`.
+- **Cost.** A section of a small solid takes about 27 us where it took 9, and 30 where 19
+  with cut regions; one of 80,000 triangles with a chain of 20,000 points 250 ms where 150
+  (one loaded machine). It is the exact rounding of each output point.
+- **Checked** on 1,250 sections of touching and stepped bodies in turned frames, most of
+  which bend an edge, by a test that knows only the returned coordinates.
+- **Probe.** `scripts/probe_section_grid_mutants.py`.

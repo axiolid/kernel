@@ -30,6 +30,8 @@ GRP = "crates/algorithms/discrete/hidden-lines/src/groups.rs"
 ARR_TESTS = ["-p", "axiolid-exact-arrangement"]
 TESTS = ["-p", "axiolid-hidden-lines"]
 
+SNAP = "crates/algorithms/planar/exact-arrangement/src/snap.rs"
+
 MUTANTS = [
     # Which face is frontmost.
     ('equal depth occludes: one tied key kept', LAB,
@@ -124,9 +126,9 @@ MUTANTS = [
      '            let mut outer = positions(&rings[found.outer])?;\n            outer.reverse();', TESTS),
     # Snap rounding of the regions (ADR 0100); the snap itself is probed by
     # `probe_snap_rounding_mutants.py`.
-    ('a ring is netted with the rest of its class', REG,
-     '            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {',
-     '            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring || of > ring) {', TESTS),
+    ('a ring is netted with the rest of its class', SNAP,
+     '                while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {',
+     '                while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring || of > ring) {', TESTS),
     ('snapped regions list no triangles', REG,
      '                listed.extend(&source.triangles[region]);',
      '                let _ = region;', TESTS),

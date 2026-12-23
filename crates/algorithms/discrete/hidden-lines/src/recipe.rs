@@ -110,7 +110,13 @@ impl Constraint {
         let c = |vertex: u32, axis: usize| T::from_enclosed(verts[vertex as usize].affine(axis));
         let scaled = scaled_by::<T>(&verts[at as usize]);
         // The point, and a constant beside it.
-        let here = |axis: usize| T::from_enclosed(&verts[at as usize].exact[axis]);
+        let here = |axis: usize| {
+            let vert = &verts[at as usize];
+            T::from_enclosed(match vert.scale {
+                None => vert.affine(axis),
+                Some(_) => &vert.exact[axis],
+            })
+        };
         let k = |vertex: u32, axis: usize| scaled(c(vertex, axis));
         let signed = |neg: bool, x: T| if neg { x.neg() } else { x };
         match self.kind {

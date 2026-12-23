@@ -65,11 +65,20 @@
 //! a vertex it is split there, as cut regions are (#478): each region is one
 //! connected piece, written as simple rings that may touch, so a hole or a
 //! footprint that touches the outer boundary is a hole that touches it.
+//!
+//! The coordinates are measured along the frame's axes from its origin. Each
+//! point is the exact one rounded once, and all rings and chains lie in them as
+//! the exact ones do: an edge that passes within rounding of a vertex goes
+//! through it, and a region, hole or chain that rounding leaves nothing of is
+//! dropped and counted in the evidence (#435, ADR 0100). Only where a mesh
+//! passes through itself, so that its chains cross, is each point rounded on
+//! its own and a part that collapses refused.
 //! A self-intersecting mesh is not
 //! certified (ADR 0033). The registry does not check ring orientation: a
 //! floating-point area sign is unreliable far from the origin (#274); the
 //! conformance suite checks it on fixtures.
 
+use axiolid_contracts::DisplacementBound;
 use axiolid_core::{Frame3, Point2};
 
 use crate::contract::{SectionLimits, SectionSource};
@@ -287,6 +296,19 @@ pub struct PlaneSectionEvidence {
     pub cut_region_vertices: usize,
     /// Candidate pairs compared while nesting the cut rings.
     pub cut_pairs: usize,
+    /// How far rounding moved a point of the output from its exact place at
+    /// most, per coordinate.
+    pub snap_displacement: DisplacementBound,
+    /// Edges bent through the rounded place of a vertex they passed within
+    /// rounding of.
+    pub rerouted_edges: usize,
+    /// Regions, in-plane or cut, that rounding left without an area.
+    pub collapsed_regions: usize,
+    /// Holes of the other regions that rounding closed.
+    pub collapsed_holes: usize,
+    /// Chains that rounding left without a length, or without a width between
+    /// their two sides.
+    pub collapsed_chains: usize,
 }
 
 impl PlaneSectionEvidence {
@@ -310,6 +332,11 @@ impl PlaneSectionEvidence {
             cut_regions: 0,
             cut_region_vertices: 0,
             cut_pairs: 0,
+            snap_displacement: DisplacementBound::ZERO,
+            rerouted_edges: 0,
+            collapsed_regions: 0,
+            collapsed_holes: 0,
+            collapsed_chains: 0,
         }
     }
 
@@ -356,6 +383,25 @@ impl PlaneSectionEvidence {
     /// Record the candidate pairs compared while nesting the cut rings.
     pub const fn with_cut_pairs(mut self, cut_pairs: usize) -> Self {
         self.cut_pairs = cut_pairs;
+        self
+    }
+
+    /// Record how far rounding moved the output and how many edges it bent.
+    pub const fn with_snapping(
+        mut self,
+        displacement: DisplacementBound,
+        rerouted_edges: usize,
+    ) -> Self {
+        self.snap_displacement = displacement;
+        self.rerouted_edges = rerouted_edges;
+        self
+    }
+
+    /// Record what rounding left nothing of.
+    pub const fn with_collapsed(mut self, regions: usize, holes: usize, chains: usize) -> Self {
+        self.collapsed_regions = regions;
+        self.collapsed_holes = holes;
+        self.collapsed_chains = chains;
         self
     }
 
