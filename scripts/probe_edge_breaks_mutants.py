@@ -32,6 +32,7 @@ E = "crates/execution/compile/src/brep/edges.rs"
 T = "crates/execution/compile/src/brep/trim.rs"
 TARGETS = [
     ["-p", "axiolid-mesh-compile", "--test", "edge_inversion"],
+    ["-p", "axiolid-mesh-compile", "--test", "relation_edge_inversion"],
     ["-p", "axiolid-mesh-compile", "--lib", "brep::trim"],
     ["-p", "axiolid-mesh-compile", "--lib", "brep::inversion"],
 ]

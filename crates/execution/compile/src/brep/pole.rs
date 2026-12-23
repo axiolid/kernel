@@ -1136,6 +1136,39 @@ mod tests {
     use axiolid_surface::{Cone, Sphere, Surface};
     use std::f64::consts::{FRAC_PI_2, TAU};
 
+    /// Two sides of a face between the poles are placed less than a turn apart (#500), and
+    /// refused where they leave a pole along each other, wherever they reach the other one.
+    #[test]
+    fn sides_that_leave_a_pole_along_each_other_are_refused() {
+        let chain = |from: (Scalar, Scalar), to: (Scalar, Scalar)| Chain {
+            uses: vec![UseSamples {
+                params: vec![Point2::from(from), Point2::from(to)],
+                shared: vec![0, 1],
+                pcurve: false,
+                at_pole: [true, true],
+            }],
+            anchored: false,
+        };
+        let placed = |leaves: Scalar, ends: Scalar| {
+            let mut first = chain((0.2, 0.0), (0.2, 1.0));
+            let mut second = chain((leaves, 1.0), (ends, 0.0));
+            between_poles(&mut first, &mut second, true, TAU, 1e-9)?;
+            Ok::<_, GeomError>(second.first().x)
+        };
+        // The face to the left of the one that rises: the other is brought to its left.
+        let left = placed(0.7, 0.6).expect("a face");
+        assert!((left - (0.7 - TAU)).abs() < 1e-12, "{left}");
+        assert_eq!(placed(-0.3, -0.4).expect("a face"), -0.3);
+        for (leaves, ends) in [
+            (0.2, -0.3),
+            (0.2 + 1e-12, -0.3),
+            (0.2 - 1e-12, -0.3),
+            (-0.3, 0.2),
+        ] {
+            assert!(placed(leaves, ends).is_err(), "{leaves} to {ends}");
+        }
+    }
+
     fn frame() -> Frame3 {
         Frame3 {
             origin: Point3::new(0.1, -0.2, 0.3),

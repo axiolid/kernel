@@ -1252,6 +1252,52 @@ mod tests {
     use axiolid_model::{GeometryGraphBuilder, Instance};
     use axiolid_profile::{CircleProfile, Profile, RectangleProfile, SectionProfile};
 
+    /// The slack grows a face's box past the end of its surface; there it ends with it (#379).
+    #[test]
+    fn a_ball_faces_box_ends_at_its_poles() {
+        use core::f64::consts::FRAC_PI_2;
+        let half = axiolid_profile::ProfileSegment {
+            curve: Curve2::Circle(axiolid_curve::Circle2 {
+                frame: axiolid_core::Frame2 {
+                    origin: Point2::ZERO,
+                    x: Point2::X,
+                    y: Point2::Y,
+                },
+                radius: 1.0,
+            }),
+            domain: axiolid_core::Interval::new(-FRAC_PI_2, FRAC_PI_2),
+            same_sense: true,
+        };
+        let axis = axiolid_profile::ProfileSegment {
+            curve: Curve2::Line(axiolid_curve::Line2 {
+                origin: Point2::new(0.0, 1.0),
+                direction: Vec2::new(0.0, -2.0),
+            }),
+            domain: axiolid_core::Interval::new(0.0, 1.0),
+            same_sense: true,
+        };
+        let ball = axiolid_construct::revolve_exact::revolve_profile_exact(
+            &axiolid_profile::Profile::Contour(axiolid_profile::ContourProfile {
+                outer: axiolid_profile::Contour::new(vec![half, axis]),
+                holes: Vec::new(),
+            }),
+            Vec3::ZERO,
+            Vec3::Y,
+            core::f64::consts::TAU,
+            Tolerance::METRE,
+        )
+        .expect("a ball");
+        let mut met = 0;
+        for face in ball.topology().faces() {
+            let surface = &ball.surfaces()[face.surface.unwrap().index()];
+            let domain = Domain::new(&ball, face, surface, 1e-2, 0.0).unwrap();
+            assert!(domain.slack > 0.0);
+            assert!(domain.lo.y >= -FRAC_PI_2 && domain.hi.y <= FRAC_PI_2);
+            met += usize::from(domain.lo.y == -FRAC_PI_2) + usize::from(domain.hi.y == FRAC_PI_2);
+        }
+        assert!(met >= 2, "{met} ends at a pole");
+    }
+
     #[test]
     fn a_bound_is_widened_by_the_floor_and_the_readings_not_combined_by_worst() {
         let DeviationBound::Certified(sum) = covered(DeviationBound::Certified(1e-12), 1e-11, 1e-8)
