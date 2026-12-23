@@ -757,7 +757,7 @@ fn the_exact_compiler_refuses_a_ruled_surface() {
             error,
             GeomError::UnsupportedInput {
                 operation: Operation::GraphCompilation,
-                input: "surface relation",
+                input: "ruled surface",
                 ..
             }
         ),

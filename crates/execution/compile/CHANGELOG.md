@@ -15,6 +15,15 @@ caret rule for `0.x` versions.
   pcurves, with a certified deviation: two arcs with the same ends bound a face, for one. An edge
   into such an end was refused as running into a collapsed ruling. A ruling of no length between
   the ends is refused as before (#502).
+- `ReferenceMeshCompiler::compile_mesh_located` and `ReferenceExactCompiler::compile_exact_located`:
+  a refusal with the node of the graph it arose at (#211, ADR 0116).
+
+### Changed
+
+- Every node either compiler does not compile is refused as `UnsupportedInput` with the name of its
+  family (`axiolid_model::NodeFamily`). The mesh compiler refused one that is no body as
+  `Unsupported`, with the operation alone, and the exact compiler named every curve or surface
+  relation alike (#212).
 
 ## [0.3.62] - 2026-12-23
 

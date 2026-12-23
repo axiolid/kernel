@@ -306,10 +306,9 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                     holes: Vec::new(),
                 })
             }
-            _ => Err(GeomError::Unsupported {
-                backend: self.descriptor().id,
-                operation: Operation::CurveEvaluation,
-            }),
+            _ => Err(unsupported_input(
+                "a bounded half-space whose boundary is neither a 2D curve nor a profile",
+            )),
         }
     }
 
@@ -690,6 +689,20 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         cache: &mut Cache,
         measure: Measure<'_>,
     ) -> GeomResult<Built> {
+        self.evaluate_at(graph, root, options, cache, measure, &mut { root })
+    }
+
+    /// [`Self::evaluate`], which leaves in `at` the node it was at: where it was
+    /// refused, if it was.
+    fn evaluate_at(
+        &self,
+        graph: &GeometryGraph,
+        root: NodeId,
+        options: &ExecutionOptions,
+        cache: &mut Cache,
+        measure: Measure<'_>,
+        at: &mut NodeId,
+    ) -> GeomResult<Built> {
         let root_key = EvalKey::new(root, Budget::of(options));
         let mut stack = vec![Step::Enter(root_key)];
         // The room an instance's source was re-meshed with for its
@@ -707,6 +720,8 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             std::collections::HashMap::new();
         let mut leaves = crate::section_angle::LeafCache::new();
         while let Some(step) = stack.pop() {
+            let (Step::Enter(key) | Step::Exit(key)) = &step;
+            *at = key.id;
             match step {
                 Step::Enter(key) => {
                     if cache.contains_key(&key) {
@@ -1096,9 +1111,12 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             // Unbounded on its kept side, a half-space has a finite stand-in
             // only against a subject (#326): it is a clip's tool.
             GeometryNode::HalfSpace(_) => Err(unsupported_input(HALF_SPACE_WITHOUT_SUBJECT)),
-            other => Err(GeomError::Unsupported {
+            // A graph may hold any node; the family of one that is no body is
+            // named (#212).
+            other => Err(GeomError::UnsupportedInput {
                 backend: self.descriptor().id,
                 operation: unsupported_operation(other),
+                input: other.family().name(),
             }),
         }
     }
@@ -2205,7 +2223,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             other => Err(GeomError::UnsupportedInput {
                 backend: self.descriptor().id,
                 operation: Operation::Sweep,
-                input: crate::exact::solid_operation_family(other),
+                input: other.family().name(),
             }),
         }
     }
@@ -2787,16 +2805,38 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         root: NodeId,
         options: &ExecutionOptions,
     ) -> GeomResult<(CompileOutcome, crate::DeviationReport)> {
-        self.admit_budget(options)?;
+        self.compile_mesh_located(graph, root, options)
+            .map_err(|refusal| refusal.error)
+    }
+
+    /// [`Self::compile_mesh_with_deviation`], whose refusal says at which node of
+    /// the graph it arose (#211).
+    ///
+    /// # Errors
+    ///
+    /// As [`MeshCompiler::compile_mesh_reported`], with the node: `root` for a
+    /// refusal of the options.
+    pub fn compile_mesh_located(
+        &self,
+        graph: &GeometryGraph,
+        root: NodeId,
+        options: &ExecutionOptions,
+    ) -> Result<(CompileOutcome, crate::DeviationReport), crate::Refusal> {
+        let refused = |node, error| crate::Refusal { node, error };
+        self.admit_budget(options).map_err(|e| refused(root, e))?;
         let mut cache = Cache::new();
         let emitted = crate::deviation::emitted_booleans(graph, root);
-        let built = self.evaluate(
-            graph,
-            root,
-            options,
-            &mut cache,
-            Measure::Deviation(&emitted),
-        )?;
+        let mut at = root;
+        let built = self
+            .evaluate_at(
+                graph,
+                root,
+                options,
+                &mut cache,
+                Measure::Deviation(&emitted),
+                &mut at,
+            )
+            .map_err(|error| refused(at, error))?;
         let report = built.deviation.report(chord_error(options));
         Ok((
             CompileOutcome::tracked(built.mesh, built.fates.into_vec()).with_closure(built.closure),

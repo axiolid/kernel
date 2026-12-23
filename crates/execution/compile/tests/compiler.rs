@@ -225,8 +225,11 @@ fn an_unsupported_node_reports_the_capability_it_would_need() {
         .compile_mesh(&graph, profile, &options())
         .expect_err("a bare profile is not a solid");
     match error {
-        GeomError::Unsupported { operation, .. } => {
+        GeomError::UnsupportedInput {
+            operation, input, ..
+        } => {
             assert_eq!(operation, Operation::ProfileTriangulation);
+            assert_eq!(input, "profile");
         }
         other => panic!("expected Unsupported, got {other:?}"),
     }

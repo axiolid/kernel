@@ -508,8 +508,9 @@ fn compile_mesh_still_refuses_curves() {
     });
     assert!(matches!(
         compiler().compile_mesh(&graph, root, &options()),
-        Err(GeomError::Unsupported {
+        Err(GeomError::UnsupportedInput {
             operation: Operation::CurveEvaluation,
+            input: "3D curve",
             ..
         })
     ));

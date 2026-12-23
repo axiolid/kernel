@@ -108,9 +108,30 @@ impl ReferenceExactCompiler {
         root: NodeId,
         options: &ExecutionOptions,
     ) -> GeomResult<(ExactBRep, BooleanReport)> {
+        self.compile_exact_located(graph, root, options)
+            .map_err(|refusal| refusal.error)
+    }
+
+    /// [`Self::compile_exact_with_report`], whose refusal says at which node of the
+    /// graph it arose (#211).
+    ///
+    /// # Errors
+    ///
+    /// As [`ExactCompiler::compile_exact`], with the node.
+    pub fn compile_exact_located(
+        &self,
+        graph: &GeometryGraph,
+        root: NodeId,
+        options: &ExecutionOptions,
+    ) -> Result<(ExactBRep, BooleanReport), crate::Refusal> {
         let mut compilation = ExactCompilation::new(graph, options);
-        let body = compilation.compile(root)?;
-        Ok((body, compilation.report_of(root)))
+        match compilation.compile(root) {
+            Ok(body) => Ok((body, compilation.report_of(root))),
+            Err(error) => Err(crate::Refusal {
+                node: compilation.refused_at(root, &error),
+                error,
+            }),
+        }
     }
 
     /// [`Self::compile_exact_with_report`] for a boolean's deviation
@@ -319,7 +340,7 @@ impl<'a> ExactCompilation<'a> {
                 })?;
                 Ok((polyhedral::from_triangles(&triangles)?, warp))
             }
-            other => Err(unsupported(exact_input_family(other))),
+            other => Err(unsupported(other.family().name())),
         }
     }
 
@@ -390,6 +411,19 @@ impl<'a> ExactCompilation<'a> {
             (None, None) => Err(GeomError::InvalidInput(format!(
                 "exact compilation did not reach node {root:?}"
             ))),
+        }
+    }
+
+    /// The node `error`, the refusal of `root`, arose at: a node is refused for its
+    /// operand's reason, unless the reason is its own.
+    fn refused_at(&self, root: NodeId, error: &GeomError) -> NodeId {
+        let mut at = root;
+        loop {
+            let mut operands = self.operands(at).into_iter().flatten();
+            match operands.find(|operand| self.refused.get(operand) == Some(error)) {
+                Some(operand) => at = operand,
+                None => return at,
+            }
         }
     }
 
@@ -593,7 +627,7 @@ impl<'a> ExactCompilation<'a> {
                 unsupported,
             )
             .map(Body::new),
-            _ => Err(unsupported(exact_input_family(node))),
+            _ => Err(unsupported(node.family().name())),
         }
     }
 }
@@ -634,110 +668,25 @@ fn unsupported(input: &'static str) -> GeomError {
     }
 }
 
-fn exact_input_family(node: &GeometryNode) -> &'static str {
-    match node {
-        GeometryNode::Point2(_) => "2D point",
-        GeometryNode::Point3(_) => "3D point",
-        GeometryNode::Vector2(_) => "2D vector",
-        GeometryNode::Vector3(_) => "3D vector",
-        GeometryNode::Frame2(_) => "2D frame",
-        GeometryNode::Frame3(_) => "3D frame",
-        GeometryNode::Transform(_) => "transform",
-        GeometryNode::PointList2(_) => "2D point list",
-        GeometryNode::PointList3(_) => "3D point list",
-        GeometryNode::Primitive(_) => "primitive",
-        GeometryNode::Curve2(_) => "2D curve",
-        GeometryNode::Curve3(_) => "3D curve",
-        GeometryNode::CurveRelation(_) => "curve relation",
-        GeometryNode::PointOnCurve(_) => "point on curve",
-        GeometryNode::Surface(_) => "surface",
-        GeometryNode::SurfaceRelation(_) => "surface relation",
-        GeometryNode::PointOnSurface(_) => "point on surface",
-        GeometryNode::Profile(_) => "profile",
-        GeometryNode::OpenProfile(_) => "open profile",
-        GeometryNode::HalfSpace(_) => "half-space",
-        GeometryNode::BRep(_) => "B-rep",
-        GeometryNode::PolygonMesh(_) => "polygon mesh",
-        GeometryNode::TriMesh(_) => "triangle mesh",
-        GeometryNode::BoundingBox(_) => "bounding box",
-        GeometryNode::SolidOperation(operation) => solid_operation_family(operation),
-        GeometryNode::Instance(_) => "instance",
-        GeometryNode::Collection(_) => "collection",
-        GeometryNode::CurveStation(_) => "curve station",
-        GeometryNode::OrientedCurveStation(_) => "oriented curve station",
-        GeometryNode::InstanceAtStation(_) => "instance at a station",
-        _ => "unknown geometry node",
-    }
-}
-
-pub(crate) fn solid_operation_family(operation: &SolidOperation) -> &'static str {
-    match operation {
-        SolidOperation::Extrusion { .. } => "extrusion",
-        SolidOperation::TaperedExtrusion { .. } => "tapered extrusion",
-        SolidOperation::Revolution { .. } => "revolution",
-        SolidOperation::TaperedRevolution { .. } => "tapered revolution",
-        SolidOperation::SweptDisk { .. } => "swept disk",
-        SolidOperation::FixedReferenceSweep { .. } => "fixed-reference sweep",
-        SolidOperation::SurfaceCurveSweep { .. } => "surface-curve sweep",
-        SolidOperation::SectionedSpine { .. } => "sectioned spine",
-        SolidOperation::StationedSpine { .. } | SolidOperation::SectionsAtStations { .. } => {
-            "station-placed spine"
-        }
-        SolidOperation::Boolean { .. } => "boolean",
-        SolidOperation::BoundedHalfSpace { .. } => "bounded half-space",
-        SolidOperation::BoundedHalfSpaceAlongZ { .. } => "bounded half-space along z",
-        _ => "unknown solid operation",
-    }
-}
-
 #[cfg(test)]
 mod family_name_tests {
-    use super::{solid_operation_family, SOLID_FAMILY_NAMES};
-    use axiolid_core::Vec3;
-    use axiolid_model::{GeometryGraphBuilder, GeometryNode, SolidOperation};
-    use axiolid_profile::{Profile, RectangleProfile};
+    use super::SOLID_FAMILY_NAMES;
+    use axiolid_model::NodeFamily;
 
-    /// The exported table matches what the naming function actually returns.
-    ///
-    /// The table is hand-written, so it can drift from the match arm it
-    /// mirrors. Walking the real function for a constructed variant turns
-    /// drift into a failing test rather than a stale diagnostic, and the
-    /// count assertion catches a family added without a name.
+    /// The exported table is the solid operations' part of the model's own list.
     #[test]
-    fn the_exported_table_matches_the_naming_function() {
-        assert_eq!(
-            SOLID_FAMILY_NAMES.len(),
-            12,
-            "the declared family count changed; update the table"
+    fn the_exported_table_holds_the_model_s_solid_operations() {
+        let at = |family| NodeFamily::ALL.iter().position(|&f| f == family).unwrap();
+        let (first, last) = (
+            at(NodeFamily::Extrusion),
+            at(NodeFamily::BoundedHalfSpaceAlongZ),
         );
-        for name in SOLID_FAMILY_NAMES {
-            assert!(!name.is_empty());
-            assert_ne!(*name, "unknown solid operation");
-        }
-
-        // NodeId has no public constructor, so build a real one.
-        let mut builder = GeometryGraphBuilder::new();
-        let profile = builder
-            .push(GeometryNode::Profile(Profile::Rectangle(
-                RectangleProfile {
-                    x: 1.0,
-                    y: 1.0,
-                    thickness: None,
-                    outer_radius: None,
-                    inner_radius: None,
-                },
-            )))
-            .expect("a rectangle profile is a valid node");
-
-        let extrusion = SolidOperation::Extrusion {
-            profile,
-            direction: Vec3::Z,
-            depth: 1.0,
-        };
-        assert!(
-            SOLID_FAMILY_NAMES.contains(&solid_operation_family(&extrusion)),
-            "the function returned a name the table does not carry"
-        );
+        let names: Vec<&str> = NodeFamily::ALL[first..=last]
+            .iter()
+            .map(|f| f.name())
+            .collect();
+        assert_eq!(names, SOLID_FAMILY_NAMES);
+        assert_eq!(NodeFamily::ALL[last + 1], NodeFamily::BRep);
     }
 }
 
@@ -784,11 +733,8 @@ mod tests {
     }
 }
 
-/// Every diagnostic name `solid_operation_family` can return.
-///
-/// Kept beside that function so the two cannot drift: a family added there
-/// without a name here fails the contract test. Exposed for that test rather
-/// than for callers, who receive the name inside a refusal.
+/// The name of every family of [`SolidOperation`], as a refusal gives it: those
+/// of [`axiolid_model::NodeFamily`], in its order.
 pub const SOLID_FAMILY_NAMES: &[&str] = &[
     "extrusion",
     "tapered extrusion",
@@ -798,8 +744,9 @@ pub const SOLID_FAMILY_NAMES: &[&str] = &[
     "fixed-reference sweep",
     "surface-curve sweep",
     "sectioned spine",
-    "station-placed spine",
     "boolean",
     "bounded half-space",
+    "station-placed spine",
+    "spine with sections at stations",
     "bounded half-space along z",
 ];

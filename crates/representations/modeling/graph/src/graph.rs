@@ -128,6 +128,44 @@ impl GeometryGraph {
             .enumerate()
             .map(|(index, node)| (NodeId::from_index(self.owner, index), node))
     }
+
+    /// The nodes `roots` are built from, themselves included, each once and
+    /// after every node it refers to. A root of another graph has none.
+    ///
+    /// The order is the graph's own, whatever the order of `roots`.
+    ///
+    /// ```
+    /// # use axiolid_core::Point3;
+    /// # use axiolid_model::{GeometryGraphBuilder, GeometryNode, NodeFamily};
+    /// # let mut builder = GeometryGraphBuilder::new();
+    /// # let unused = builder.push_value(Point3::ONE)?;
+    /// # let origin = builder.push_value(Point3::ZERO)?;
+    /// # let group = builder.push(GeometryNode::Collection(vec![]))?;
+    /// # let root = builder.push(GeometryNode::Collection(vec![group]))?;
+    /// # let graph = builder.finish(vec![root])?;
+    /// let families: Vec<_> = graph.reachable(&[root]).map(|(_, node)| node.family()).collect();
+    /// assert_eq!(families, [NodeFamily::Collection, NodeFamily::Collection]);
+    /// # Ok::<(), axiolid_model::GraphError>(())
+    /// ```
+    pub fn reachable(&self, roots: &[NodeId]) -> impl Iterator<Item = (NodeId, &GeometryNode)> {
+        let mut reached = vec![false; self.nodes.len()];
+        for root in roots {
+            if self.get(*root).is_some() {
+                reached[root.index()] = true;
+            }
+        }
+        // Every reference is to an earlier node, so one pass from the last to the
+        // first reaches them all.
+        for index in (0..self.nodes.len()).rev() {
+            if reached[index] {
+                for reference in self.nodes[index].references() {
+                    reached[reference.index()] = true;
+                }
+            }
+        }
+        let nodes = self.iter().zip(reached);
+        nodes.filter_map(|(node, reached)| reached.then_some(node))
+    }
 }
 
 /// Append-only builder that makes cycles and dangling references unrepresentable.
@@ -230,6 +268,29 @@ mod tests {
     #[test]
     fn const_constructor_remains_source_compatible() {
         assert!(EMPTY_BUILDER.finish(Vec::new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_reachable_nodes_come_once_each_after_what_they_refer_to() {
+        let mut builder = GeometryGraphBuilder::new();
+        let mut collection = |members: &[NodeId]| {
+            let node = GeometryNode::Collection(members.to_vec());
+            builder.push(node).unwrap()
+        };
+        let leaf = collection(&[]);
+        let unused = collection(&[leaf]);
+        let (left, right) = (collection(&[leaf]), collection(&[leaf, leaf]));
+        let top = collection(&[right, left]);
+        let graph = builder.finish(vec![top]).unwrap();
+        let reached = |roots: &[NodeId]| -> Vec<NodeId> {
+            graph.reachable(roots).map(|(id, _)| id).collect()
+        };
+        assert_eq!(reached(&[top]), [leaf, left, right, top]);
+        assert_eq!(reached(&[right, unused]), [leaf, unused, right]);
+        assert_eq!(reached(&[]), []);
+        let mut other = GeometryGraphBuilder::new();
+        let foreign = other.push(GeometryNode::Collection(vec![])).unwrap();
+        assert_eq!(reached(&[foreign]), []);
     }
 
     #[test]

@@ -38,6 +38,7 @@ pub use deviation::{DeviationBound, DeviationContribution, DeviationPath, Deviat
 pub use skin::SKIN_WITHIN_ROUNDING;
 
 mod exact;
+mod refusal;
 /// What a boolean read within tolerance, as
 /// [`ReferenceExactCompiler::compile_exact_with_report`] reports it (#236).
 pub use axiolid_brep_boolean::{
@@ -45,3 +46,4 @@ pub use axiolid_brep_boolean::{
 };
 pub use directrix::ExactDirectrix;
 pub use exact::{exact_directrix, ReferenceExactCompiler, SOLID_FAMILY_NAMES};
+pub use refusal::Refusal;
