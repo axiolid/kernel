@@ -8,7 +8,7 @@ Constrained Delaunay triangulation with bounded quality refinement.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.10 (2026-12-24) |
+| Latest release | 0.3.11 (2026-12-24) |
 | crates.io | [`axiolid-triangulate`](https://crates.io/crates/axiolid-triangulate) |
 | Layer | algorithms (`algorithm.planar`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_triangulate/index.html) · [docs.rs](https://docs.rs/axiolid-triangulate) |
@@ -30,11 +30,11 @@ Constrained Delaunay triangulation with bounded quality refinement. The output o
 
 ## Changes
 
-Latest release, 0.3.10 (2026-12-24):
+Latest release, 0.3.11 (2026-12-24):
 
 ### Added
 
-- `simplify_chains` and `Chain`: polylines simplified beside closed rings, their ends kept, down to
-  a count of points where one is given (#135).
+- `points_in_polygon`: which of many points an outline with holes and islands holds, decided exactly,
+  points on it included, with rings that cross or touch themselves refused by name (#548).
 
 Full history: [`crates/algorithms/planar/triangulate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/triangulate/CHANGELOG.md)

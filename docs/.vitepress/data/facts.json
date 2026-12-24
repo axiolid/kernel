@@ -562,10 +562,10 @@
       "description": "Exact 3D Delaunay tetrahedralization with symbolic perturbation",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/tetrahedralize",
-      "released": "0.1.4",
+      "released": "0.1.5",
       "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     "axiolid-topology": {
       "description": "Typed-handle B-rep topology independent of curve and surface implementations",
@@ -580,10 +580,10 @@
       "description": "Constrained Delaunay triangulation with bounded quality refinement",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/triangulate",
-      "released": "0.3.10",
+      "released": "0.3.11",
       "released_date": "2026-12-24",
       "role": "algorithm.planar",
-      "version": "0.3.10"
+      "version": "0.3.11"
     }
   },
   "crates": {

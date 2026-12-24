@@ -37,6 +37,7 @@
 //!
 //! [`alpha_shape`] reads the outline of a point set off the same triangulation,
 //! and [`simplify_rings`] drops points of rings within a tolerance (ADR 0114).
+//! [`points_in_polygon`] says which of many points an outline holds.
 //! [`NaturalNeighbours`] interpolates values given at the points on it (#143).
 //!
 //! # The guarantee is conditional, and says so
@@ -65,6 +66,7 @@ mod natural;
 mod recover;
 mod refine;
 mod simplify;
+mod within;
 
 pub use alpha::{alpha_shape, AlphaRegion, AlphaShape, AlphaShapeError};
 pub use build::triangulate;
@@ -73,6 +75,7 @@ pub use mesh::{MergedPoint, Triangulation, TriangulationError};
 pub use natural::{NaturalNeighbourError, NaturalNeighbours};
 pub use refine::{refine, triangulate_refined, Quality, RefineOutcome};
 pub use simplify::{simplify_chains, simplify_rings, Chain, SimplifyError};
+pub use within::{points_in_polygon, PolygonError};
 
 /// A constraint edge, as indices into the input point slice.
 ///

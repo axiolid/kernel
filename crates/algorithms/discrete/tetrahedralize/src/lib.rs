@@ -38,6 +38,7 @@
 //!
 //! [`alpha_shape3`] is the shape that points near each other fill, and
 //! [`alpha_wrap`] a closed surface round any triangles, however broken.
+//! [`surface_mesh`] makes one of a function that is zero on it.
 //!
 //! # Surfaces
 //!
@@ -69,6 +70,7 @@ mod conform;
 mod delaunay;
 mod diagram;
 mod hilbert;
+mod implicit;
 mod mesh;
 mod power;
 mod regular;
@@ -81,6 +83,7 @@ pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };
 pub use diagram::{CellFace, PowerCell, PowerCell2, PowerDiagram2, PowerDiagram3};
+pub use implicit::{surface_mesh, SurfaceError, SurfaceMesh, SurfaceSize};
 pub use mesh::{tetrahedral_mesh, MeshError, TetrahedraSize, TetrahedralMesh};
 pub use regular::{Regular3, Regular3Error};
 pub use wrap::{alpha_wrap, AlphaWrap, WrapError};

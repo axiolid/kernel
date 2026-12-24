@@ -29,6 +29,11 @@ All of them are built on that one triangulation, inserted into and never deleted
 - **Wrapping** carves the same triangulation from outside. That no carved cell touches the input is
   decided exactly; everything that places points may be rounded.
 
+- **Smooth surfaces** (#153) are the faces between cells whose spheres have their middles inside and
+  those that have them outside, by a function's sign. The mesh is closed by construction, whatever the
+  function, and a face over a bound gets the place where the surface passes it. Sharp edges are cut off
+  within the deviation asked for: keeping them needs them given.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -52,5 +57,5 @@ All of them are built on that one triangulation, inserted into and never deleted
 ## Relation to existing code
 
 - `crates/algorithms/discrete/tetrahedralize/src/`: `conform.rs`, `mesh.rs`, `regular.rs`,
-  `diagram.rs`, `alpha.rs`, `wrap.rs`.
+  `diagram.rs`, `alpha.rs`, `wrap.rs`, `implicit.rs`.
 - `axiolid-mesh-arrangement` (ADR 0117) makes surfaces that meet in whole edges and corners.

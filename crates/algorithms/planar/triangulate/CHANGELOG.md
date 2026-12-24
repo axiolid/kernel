@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-24
+
+### Added
+
+- `points_in_polygon`: which of many points an outline with holes and islands holds, decided exactly,
+  points on it included, with rings that cross or touch themselves refused by name (#548).
+
 ## [0.3.10] - 2026-12-24
 
 ### Added

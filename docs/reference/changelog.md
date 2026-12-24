@@ -11491,6 +11491,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-tetrahedralize
 
+### 0.1.5 - 2026-12-24
+
+### Added
+
+- `surface_mesh`: the surface where a function is zero as a closed mesh, its triangles bounded in
+  size, angle and deviation from the surface (#153).
+
 ### 0.1.4 - 2026-12-24
 
 ### Added
@@ -11586,6 +11593,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-triangulate
+
+### 0.3.11 - 2026-12-24
+
+### Added
+
+- `points_in_polygon`: which of many points an outline with holes and islands holds, decided exactly,
+  points on it included, with rings that cross or touch themselves refused by name (#548).
 
 ### 0.3.10 - 2026-12-24
 
