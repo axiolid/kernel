@@ -15,6 +15,8 @@ caret rule for `0.x` versions.
   deviation with knots where the curve is farthest off (#150).
 - `fit_surface_scattered`: a surface fitted to points in no order at given parameters, weighted and
   smoothed (#150).
+- `FairCurve`: the plane curve through points with the least bending or the least variation of
+  curvature, open or closed, as an `Intrinsic2` (#151).
 
 ### Fixed
 

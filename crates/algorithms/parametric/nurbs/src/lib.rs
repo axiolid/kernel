@@ -38,6 +38,7 @@ mod exact_field;
 mod exact_series;
 mod exact_surface_intersection;
 pub mod extrema;
+mod fair;
 mod field;
 mod fit;
 mod fitter;
@@ -116,6 +117,7 @@ pub use exact_curve_intersection::{
 pub use exact_surface_intersection::{
     exact_surface_intersection, Derivation, ExactIntersectionCurve, ExactIntersectionRefusal,
 };
+pub use fair::{FairCurve, FairCurveSolution, Fairness};
 pub use fit::{interpolate_curve3, loft_surface};
 pub use fitter::{fit_surface_scattered, CurveFitter, ScatteredFit};
 pub use implicit_ops::{
