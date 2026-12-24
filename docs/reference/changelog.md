@@ -248,6 +248,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep
 
+### 0.3.8 - 2026-12-24
+
+### Added
+
+- `ExactBRep::solids`: each solid by itself, with the faces it had (#152).
+
 ### 0.3.7 - 2026-11-13
 
 ### Added
@@ -356,6 +362,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-brep-boolean
+
+### 0.1.20 - 2026-12-24
+
+### Added
+
+- Feature `form`: `form::Hole`, `Sketch`, `Rib` and `split` cut holes, pockets and slots, grow bosses
+  and ribs, and part a solid along a plane. What misses, starts inside the body or is not closed by it
+  is refused by name (#152, ADR 0119).
+- `boolean_with_sources` tells which operand's face each face of the result is a piece of (#152).
+
+### Fixed
+
+- Operands touching along a line inside a face could be refused as `Undecided`, by the sign of an
+  area that is nothing but rounding (#553).
 
 ### 0.1.19 - 2026-12-23
 
@@ -9149,6 +9169,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-nurbs
+
+### 0.3.18 - 2026-12-24
+
+### Added
+
+- `coons_surface`, `gordon_surface` and `Plate`: surfaces in a boundary of two to four curves, over a
+  network of curves, and as a thin plate through points and with slopes at its sides (#124).
+- `compatible_curves3` gives curves one degree and one knot vector without changing them, and
+  `loft_sections` lofts sections of unlike degrees and knots, rational ones too (#124).
+
+### Fixed
+
+- `loft_surface` took the first section's knots for all: with others of the same number the surface
+  missed those sections. It refuses them now, and `loft_sections` lofts them (#124).
 
 ### 0.3.17 - 2026-12-24
 

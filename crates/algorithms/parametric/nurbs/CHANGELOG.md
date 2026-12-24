@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-24
+
 ### Added
 
 - `coons_surface`, `gordon_surface` and `Plate`: surfaces in a boundary of two to four curves, over a

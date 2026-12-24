@@ -40,10 +40,10 @@
       "description": "Exact analytic B-rep result contracts over neutral topology",
       "layer": "representations",
       "path": "crates/representations/brep",
-      "released": "0.3.7",
-      "released_date": "2026-11-13",
+      "released": "0.3.8",
+      "released_date": "2026-12-24",
       "role": "representation.composed",
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "axiolid-brep-audit": {
       "description": "Geometric consistency auditing for exact boundary representations",
@@ -58,10 +58,10 @@
       "description": "General exact B-rep booleans over analytic faces (ADR 0075)",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/brep-boolean",
-      "released": "0.1.19",
-      "released_date": "2026-12-23",
+      "released": "0.1.20",
+      "released_date": "2026-12-24",
       "role": "algorithm.construction",
-      "version": "0.1.19"
+      "version": "0.1.20"
     },
     "axiolid-capi": {
       "description": "Versioned, memory-safe C ABI for the Axiolid application facade.",
@@ -418,10 +418,10 @@
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.17",
+      "released": "0.3.18",
       "released_date": "2026-12-24",
       "role": "algorithm.parametric",
-      "version": "0.3.17"
+      "version": "0.3.18"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",

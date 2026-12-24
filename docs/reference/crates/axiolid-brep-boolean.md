@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.19 (2026-12-23) |
+| Latest release | 0.1.20 (2026-12-24) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -62,26 +62,18 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.1.19 (2026-12-23):
+Latest release, 0.1.20 (2026-12-24):
 
-### Changed
+### Added
 
-- `BooleanReport::rounding_floor` is the floor the cut applied: `2^-40` of the extent, or the
-  tolerance where that is smaller, but no less than 64 units in the last place of the extent.
-  Far from the origin points further apart than the tolerance were read as one, unreported (#461).
-- A result cut again at the finer tolerance is checked against that tolerance, not the caller's
-  (#461).
-- Requires `axiolid-measure` 0.3.20, whose plane domains are known to the rounding of their points.
-
+- Feature `form`: `form::Hole`, `Sketch`, `Rib` and `split` cut holes, pockets and slots, grow bosses
+  and ribs, and part a solid along a plane. What misses, starts inside the body or is not closed by it
+  is refused by name (#152, ADR 0119).
+- `boolean_with_sources` tells which operand's face each face of the result is a piece of (#152).
 
 ### Fixed
 
-- Parameter slacks reach no further along a curve than the tolerance. They were shares of the
-  parameter, so features the tolerance tells apart were read as one where the curve is charted
-  from far away: a slab whose openings a round trip through world coordinates moved by 9.3e-10
-  was refused at tolerances from 1e-8 down and is cut at each (#457). Far from the origin, round
-  holes within a few tolerances of touching a wall's face are cut where they were refused
-  (`Undecided`, `VertexOffCurve`; #461).
-- A hole beside a sliver of its own region finds that region (#457).
+- Operands touching along a line inside a face could be refused as `Undecided`, by the sign of an
+  area that is nothing but rounding (#553).
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)
