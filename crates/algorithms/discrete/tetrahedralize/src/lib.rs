@@ -28,8 +28,13 @@
 //! - Non-finite coordinates, and non-zero coordinates whose magnitude lies
 //!   outside `[2^-100, 2^100]`, where the degree-5 and degree-6 exact
 //!   predicates would leave binary64's normal range.
-//! - Weighted (regular) triangulation, and constraints: neither input
-//!   segments nor input faces are recovered (#126).
+//! - Weighted (regular) triangulation.
+//!
+//! # Surfaces
+//!
+//! [`conforming_delaunay`] adds points until every triangle of a given
+//! surface is a face of the triangulation or a union of faces, and says of
+//! each tetrahedron how often the surface winds round it.
 //!
 //! # Example
 //!
@@ -49,10 +54,12 @@
 //! # Ok::<(), axiolid_tetrahedralize::Delaunay3Error>(())
 //! ```
 
+mod conform;
 mod delaunay;
 mod hilbert;
 mod sos;
 
+pub use conform::{conforming_delaunay, ConformError, Conforming};
 pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };

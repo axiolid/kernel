@@ -309,6 +309,7 @@ graph TD
     axiolid_mesh_arrangement --> axiolid_mesh
     axiolid_mesh_arrangement --> axiolid_predicates
     axiolid_mesh_arrangement --> axiolid_spatial
+    axiolid_mesh_arrangement --> axiolid_tetrahedralize
     axiolid_mesh_boolean_boolmesh --> axiolid_contracts
     axiolid_mesh_boolean_boolmesh --> axiolid_core
     axiolid_mesh_boolean_boolmesh --> axiolid_dispatch

@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `conforming_delaunay`: a Delaunay tetrahedralization with a given surface among its faces, with
+  points added where it needs them, and how often the surface winds round each tetrahedron (#126).
+
 ## [0.1.2] - 2026-11-07
 
 ### Added
