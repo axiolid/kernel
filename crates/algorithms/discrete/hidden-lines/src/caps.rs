@@ -1,4 +1,4 @@
-//! Near-plane caps of closed solids.
+//! Caps of closed solids, where the near plane or the clip plane cuts them.
 //!
 //! A near plane that cuts a [`MeshRole::Solid`](axiolid_mesh_hidden_lines_contract::MeshRole)
 //! removes what lies beyond it (`W > near`, nearer the viewer) and leaves
@@ -36,10 +36,11 @@ use crate::broad::Query;
 use crate::edges::DrawEdge;
 use crate::occlusion::Scene;
 use crate::param::{Param, Solver, Span};
-use crate::recipe::{Kind, Lift};
+use crate::prepare::Clip;
+use crate::recipe::{Constraint, Kind, Lift};
 use std::cmp::Ordering;
 
-/// A solid the near plane cuts.
+/// A solid a plane cuts.
 #[derive(Debug, Clone)]
 pub(crate) struct Cap {
     /// Its triangles in the scene's triangle list.
@@ -56,25 +57,105 @@ pub(crate) fn hidden_by_caps(
     pairs: &mut usize,
     max_pairs: usize,
 ) -> GeomResult<Vec<Span>> {
+    // Orthographic: the triangles beyond the plane, crossed by the ray
+    // towards the viewer. Perspective: the ray runs away from the eye, so
+    // the triangles the plane has not removed.
+    let depths = if scene.perspective {
+        (f64::NEG_INFINITY, near)
+    } else {
+        (near, f64::INFINITY)
+    };
+    let beyond = |t: [u32; 3], clockwise: bool| Kind::PlaneAbove {
+        t,
+        neg: !clockwise,
+        lift: Lift::Near(near),
+    };
+    // Equal depth does not occlude: not on the plane itself.
+    let mut limits = vec![scene.constraint(Kind::BelowNear(near), true)];
+    if let Some(clip) = scene.clip {
+        // The cap is there only where the clip plane keeps it.
+        let (plane, neg) = (clip.plane, false);
+        limits.push(scene.constraint(Kind::ClipNear { plane, near, neg }, false));
+    }
+    let plane = CapPlane {
+        caps: scene.caps,
+        depths,
+        beyond: &beyond,
+        limits: &limits,
+    };
+    hidden_by(solver, scene, edge, &plane, kept, pairs, max_pairs)
+}
+
+/// The parts of `kept` hidden by the caps a clip plane leaves that is seen
+/// from its removed side.
+///
+/// The eye ray of a kept point meets such a plane once, in front of the point.
+/// Its caps are decided as those of the near plane, by the triangles whose
+/// point on the ray lies beyond the plane; in a perspective view, by those
+/// whose point lies on the kept side.
+pub(crate) fn hidden_by_clip_caps(
+    solver: &mut Solver<'_>,
+    scene: &Scene<'_>,
+    edge: &DrawEdge,
+    clip: &Clip,
+    kept: Span,
+    pairs: &mut usize,
+    max_pairs: usize,
+) -> GeomResult<Vec<Span>> {
+    // Beyond the plane is beyond the point, which bounds the depths.
+    let depths = if scene.perspective {
+        (f64::NEG_INFINITY, f64::INFINITY)
+    } else {
+        (edge.bounds.lo[2], f64::INFINITY)
+    };
+    let plane = clip.plane;
+    let beyond = |t: [u32; 3], clockwise: bool| {
+        let neg = !clockwise;
+        Kind::ClipAt { plane, t, neg }
+    };
+    let mut limits = vec![scene.constraint(Kind::Clip { plane }, true)];
+    if let Some(near) = scene.near {
+        let neg = true;
+        limits.push(scene.constraint(Kind::ClipNear { plane, near, neg }, false));
+    }
+    let plane = CapPlane {
+        caps: &clip.caps,
+        depths,
+        beyond: &beyond,
+        limits: &limits,
+    };
+    hidden_by(solver, scene, edge, &plane, kept, pairs, max_pairs)
+}
+
+/// A plane with the solids it cuts.
+struct CapPlane<'a> {
+    caps: &'a [Cap],
+    /// The depths in which the triangles the parity counts lie.
+    depths: (f64, f64),
+    /// Positive where the point of a triangle, clockwise in the image or not,
+    /// counts.
+    beyond: &'a dyn Fn([u32; 3], bool) -> Kind,
+    /// Where a cap hides a point behind it.
+    limits: &'a [Constraint],
+}
+
+fn hidden_by(
+    solver: &mut Solver<'_>,
+    scene: &Scene<'_>,
+    edge: &DrawEdge,
+    plane: &CapPlane<'_>,
+    kept: Span,
+    pairs: &mut usize,
+    max_pairs: usize,
+) -> GeomResult<Vec<Span>> {
     let mut hidden: Vec<Span> = Vec::new();
-    if scene.caps.is_empty() {
+    if plane.caps.is_empty() {
         return Ok(hidden);
     }
     let query = Query {
         image: edge.bounds,
-        // Orthographic: the triangles beyond the plane, crossed by the ray
-        // towards the viewer. Perspective: the ray runs away from the eye, so
-        // the triangles the plane has not removed.
-        w_lo: if scene.perspective {
-            f64::NEG_INFINITY
-        } else {
-            near
-        },
-        w_hi: if scene.perspective {
-            near
-        } else {
-            f64::INFINITY
-        },
+        w_lo: plane.depths.0,
+        w_hi: plane.depths.1,
     };
     let found = scene.broad.candidates(scene.tris, &query);
     // Every triangle found is counted, whichever of them the caps read.
@@ -84,7 +165,7 @@ pub(crate) fn hidden_by_caps(
             resource: "hidden-line candidate pairs",
         });
     }
-    for cap in scene.caps {
+    for cap in plane.caps {
         let mut ends: Vec<Param> = Vec::new();
         let first = found.partition_point(|&t| t < cap.tris.start);
         let last = found.partition_point(|&t| t < cap.tris.end);
@@ -117,14 +198,7 @@ pub(crate) fn hidden_by_caps(
             if !covered {
                 continue;
             }
-            let above = scene.constraint(
-                Kind::PlaneAbove {
-                    t: tri.v,
-                    neg: !clockwise,
-                    lift: Lift::Near(near),
-                },
-                true,
-            );
+            let above = scene.constraint((plane.beyond)(tri.v, clockwise), true);
             if let Some(crossing) = solver.clip(span, &above)? {
                 sorted_insert(solver, &mut ends, crossing.lo)?;
                 sorted_insert(solver, &mut ends, crossing.hi)?;
@@ -141,9 +215,10 @@ pub(crate) fn hidden_by_caps(
                 }
             }
         }
-        // Equal depth does not occlude: not on the plane itself.
-        let below = scene.constraint(Kind::BelowNear(near), true);
-        for span in solver.clip_all(odd, &below)? {
+        for limit in plane.limits {
+            odd = solver.clip_all(odd, limit)?;
+        }
+        for span in odd {
             solver.insert(&mut hidden, span)?;
         }
     }

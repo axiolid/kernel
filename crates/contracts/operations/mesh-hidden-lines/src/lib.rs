@@ -40,7 +40,7 @@ mod fixtures;
 #[allow(deprecated)]
 pub use contract::OrthographicView;
 pub use contract::{
-    EdgeKind, EdgeSelection, HiddenLineEvidence, HiddenLineLimits, HiddenLineMesh,
+    ClipPlane, EdgeKind, EdgeSelection, HiddenLineEvidence, HiddenLineLimits, HiddenLineMesh,
     HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment, HiddenLineSource, MeshHiddenLines,
     MeshId, MeshRole, Occlusion, SourceEdge, TriangleOcclusion, View, ViewProjection, Visibility,
 };

@@ -20,7 +20,7 @@ use super::segments::{clip_segments, crop_segments, edge_segments, PAIRS};
 use super::{Faces, Work};
 use crate::broad::{Broad, BroadPhase};
 use crate::prepare::{prepare, Prepared, ResourceNames, SharedLimits};
-use crate::view::require_orthographic;
+use crate::view::require_plain;
 
 /// Bytes of scratch per source triangle that the provider declares.
 const SCRATCH_PER_ELEMENT: usize = 3072;
@@ -85,7 +85,7 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_orthographic(&request.view, Self::ID, Operation::MeshVisibleFaces)?;
+        require_plain(&request.view, Self::ID, Operation::MeshVisibleFaces)?;
         run(BroadPhase::Tree, true, request, options)
     }
 }
@@ -123,7 +123,7 @@ impl MeshVisibleFaces for ScanVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_orthographic(
+        require_plain(
             &request.view,
             self.descriptor().id,
             Operation::MeshVisibleFaces,
@@ -167,7 +167,7 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_orthographic(
+        require_plain(
             &request.view,
             self.descriptor().id,
             Operation::MeshVisibleFaces,

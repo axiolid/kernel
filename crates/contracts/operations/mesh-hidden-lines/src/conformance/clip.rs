@@ -1,0 +1,303 @@
+//! Conformance checks for providers that cut by a [`ClipPlane`](crate::ClipPlane)
+//! (#476).
+//!
+//! The claim is inferred from `supports_clip`, never from probing: a provider
+//! that answers `false` must refuse a view with a clip plane with
+//! `Unsupported` or `UnsupportedInput`, so that a registry can fall back past
+//! it. One that answers `true` draws the fixtures, whose results follow by
+//! hand: an edge that runs through a cut cube, solid and as a surface, on
+//! either side of the plane; an edge under a wall seen edge-on, from afar and,
+//! when it claims perspective, from an eye; and the outline of the cube's cap.
+
+use core::fmt;
+
+use axiolid_contracts::{ExecutionOptions, GeomError};
+use axiolid_core::{Frame3, Point3, Tolerance, Vec3};
+use axiolid_mesh::TriMesh;
+
+use crate::{
+    CutLineSelection, CutLineSource, EdgeSelection, HiddenLineError, HiddenLineLimits,
+    HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, View, ViewProjection,
+    Visibility,
+};
+
+/// One failure of the clip-plane suite.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ClipConformanceFailure {
+    /// The provider does not claim clip planes but drew a view with one.
+    UnclaimedButDrawn,
+    /// It does not claim them and refused with something a registry would not
+    /// fall back past.
+    UnclaimedWrongRefusal {
+        /// The refusal.
+        error: HiddenLineError,
+    },
+    /// It claims them and refused a fixture.
+    ReturnedError {
+        /// The fixture.
+        case: &'static str,
+        /// The refusal.
+        error: HiddenLineError,
+    },
+    /// The pieces of the fixture's edge differ from the expected ones.
+    WrongPieces {
+        /// The fixture.
+        case: &'static str,
+        /// `(visible, from, to)` along the image's first axis.
+        expected: Vec<(bool, f64, f64)>,
+        /// The pieces returned.
+        actual: Vec<(bool, f64, f64)>,
+    },
+    /// The visible outline of a cap in the clip plane has another length.
+    WrongOutline {
+        /// Its length in the image.
+        expected: f64,
+        /// The length returned.
+        actual: f64,
+    },
+}
+
+/// Result of [`ClipConformanceSuite`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ClipConformanceReport {
+    /// Every failure found.
+    pub failures: Vec<ClipConformanceFailure>,
+    /// What `supports_clip` says.
+    pub claimed: bool,
+}
+
+impl ClipConformanceReport {
+    /// Whether the provider is as it says.
+    #[must_use]
+    pub fn is_success(&self) -> bool {
+        self.failures.is_empty()
+    }
+}
+
+impl fmt::Display for ClipConformanceReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "claimed={} failures={:?}", self.claimed, self.failures)
+    }
+}
+
+/// The clip-plane fixtures; see the [module documentation](self).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClipConformanceSuite;
+
+/// A mesh over an edge from `x = -1` to `x = 4`, and what is seen of the edge.
+struct Case {
+    name: &'static str,
+    over: TriMesh,
+    role: MeshRole,
+    /// The edge's `y` and `z`.
+    edge: [f64; 2],
+    view: View,
+    pieces: Vec<(bool, f64, f64)>,
+}
+
+const LENGTH: f64 = 1e-9;
+
+fn cube() -> TriMesh {
+    let corner = |i: u32| {
+        let bit = |k: u32| f64::from(i >> k & 1) * 2.0;
+        Point3::new(bit(0), bit(1), bit(2))
+    };
+    let sides = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let indices = sides
+        .iter()
+        .flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]);
+    TriMesh::new((0..8).map(corner).collect(), indices.collect())
+}
+
+/// In the plane `y = 0`, over `x` from 0 to 4, `z` from 1 to 3.
+fn wall() -> TriMesh {
+    let corners = [(0.0, 1.0), (4.0, 1.0), (4.0, 3.0), (0.0, 3.0)];
+    let corners = corners.map(|(x, z)| Point3::new(x, 0.0, z));
+    TriMesh::new(corners.to_vec(), vec![0, 1, 2, 0, 2, 3])
+}
+
+fn from(origin: Point3) -> Frame3 {
+    let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
+    Frame3 { origin, x, y, z }
+}
+
+fn cases() -> Vec<Case> {
+    let plan = View::new(from(Point3::ZERO));
+    let slope = Vec3::new(1.0, 0.0, 1.0);
+    let at = |x: f64| Point3::new(x, 0.0, 0.0);
+    // Seen from an eye over the wall's middle, ten high.
+    let eye = View::perspective(from(Point3::new(2.0, 0.0, 10.0)), -1.0).expect("a depth below 0");
+    let image = |x: f64| (x - 2.0) / 10.0;
+    vec![
+        Case {
+            // Under the top up to x = 1, then under the cap down to x = 2.
+            name: "an edge in a cut cube",
+            over: cube(),
+            role: MeshRole::Solid,
+            edge: [0.75, 0.5],
+            view: plan.with_clip(at(3.0), slope),
+            pieces: vec![(true, -1.0, 0.0), (false, 0.0, 2.0), (true, 2.0, 2.5)],
+        },
+        Case {
+            name: "an edge in a cut surface",
+            over: cube(),
+            role: MeshRole::Sheet,
+            edge: [0.75, 0.5],
+            view: plan.with_clip(at(3.0), slope),
+            pieces: vec![(true, -1.0, 0.0), (false, 0.0, 1.0), (true, 1.0, 2.5)],
+        },
+        Case {
+            // Of the cube the far corner is left, over x from 1 to 2.
+            name: "the other side of a cut cube",
+            over: cube(),
+            role: MeshRole::Solid,
+            edge: [0.75, 1.5],
+            view: plan.with_clip(at(3.0), -slope),
+            pieces: vec![(false, 1.5, 2.0), (true, 2.0, 4.0)],
+        },
+        Case {
+            // The wall is left up to z = 2.5 - x: none past x = 1.5.
+            name: "a cut wall seen edge-on",
+            over: wall(),
+            role: MeshRole::Sheet,
+            edge: [0.0, 0.0],
+            view: plan.with_clip(at(2.5), slope),
+            pieces: vec![(true, -1.0, 0.0), (false, 0.0, 1.5), (true, 1.5, 2.5)],
+        },
+        Case {
+            // The ray from (x, 0) to the eye enters the wall at z = 1, a
+            // tenth of the way: kept for 0.9 x + 0.2 + 1 <= 2.5. The
+            // wall's end x = 0 is left up to z = 2.5, a quarter of the way:
+            // the ray passes under that from 0.75 x + 0.5 = 0 on.
+            name: "a cut wall seen edge-on from an eye",
+            over: wall(),
+            role: MeshRole::Sheet,
+            edge: [0.0, 0.0],
+            view: eye.with_clip(at(2.5), slope),
+            pieces: vec![
+                (true, image(-1.0), image(-2.0 / 3.0)),
+                (false, image(-2.0 / 3.0), image(13.0 / 9.0)),
+                (true, image(13.0 / 9.0), image(2.5)),
+            ],
+        },
+    ]
+}
+
+/// A strip whose first edge is the case's.
+fn strip([y, z]: [f64; 2]) -> TriMesh {
+    let corners = [(-1.0, y), (4.0, y), (4.0, y + 0.5), (-1.0, y + 0.5)];
+    let corners = corners.map(|(x, y)| Point3::new(x, y, z));
+    TriMesh::new(corners.to_vec(), vec![0, 1, 2, 0, 2, 3])
+}
+
+fn with_request<R>(case: &Case, run: impl FnOnce(&HiddenLineRequest<'_>) -> R) -> R {
+    let strip = strip(case.edge);
+    let meshes = [
+        HiddenLineMesh::new(MeshId(1), MeshRole::Sheet, &strip),
+        HiddenLineMesh::new(MeshId(2), case.role, &case.over),
+    ];
+    let limits = HiddenLineLimits::new(8, 1024, 1024, 100_000, 10_000);
+    run(&HiddenLineRequest::new(
+        &meshes,
+        case.view,
+        EdgeSelection::new(Some(0.5)),
+        limits,
+    ))
+}
+
+fn close(a: &[(bool, f64, f64)], b: &[(bool, f64, f64)]) -> bool {
+    let one = |(x, y): (&(bool, f64, f64), &(bool, f64, f64))| {
+        x.0 == y.0 && (x.1 - y.1).abs() <= LENGTH && (x.2 - y.2).abs() <= LENGTH
+    };
+    a.len() == b.len() && a.iter().zip(b).all(one)
+}
+
+impl ClipConformanceSuite {
+    /// Run the suite; the provider is called directly.
+    #[must_use]
+    pub fn run(provider: &dyn MeshHiddenLines) -> ClipConformanceReport {
+        let options = ExecutionOptions::new(Tolerance::METRE);
+        let claimed = provider.supports_clip();
+        let mut failures = Vec::new();
+        let cases = cases();
+        if !claimed {
+            match with_request(&cases[0], |r| provider.hidden_lines(r, &options)) {
+                Ok(_) => failures.push(ClipConformanceFailure::UnclaimedButDrawn),
+                Err(error)
+                    if matches!(
+                        error.error,
+                        GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                    ) => {}
+                Err(error) => {
+                    failures.push(ClipConformanceFailure::UnclaimedWrongRefusal { error });
+                }
+            }
+            return ClipConformanceReport { failures, claimed };
+        }
+        for case in &cases {
+            let perspective = case.view.projection == ViewProjection::Perspective;
+            if perspective && !provider.supports_projection(case.view.projection) {
+                continue;
+            }
+            let name = case.name;
+            match with_request(case, |r| provider.hidden_lines(r, &options)) {
+                Ok(outcome) => {
+                    let of_edge = outcome
+                        .segments
+                        .iter()
+                        .filter(|s| s.source.mesh == MeshId(1) && s.source.vertices == [0, 1]);
+                    let actual: Vec<_> = of_edge
+                        .map(|s| (s.visibility == Visibility::Visible, s.start.x, s.end.x))
+                        .collect();
+                    if !close(&actual, &case.pieces) {
+                        let expected = case.pieces.clone();
+                        failures.push(ClipConformanceFailure::WrongPieces {
+                            case: name,
+                            expected,
+                            actual,
+                        });
+                    }
+                }
+                Err(error) => {
+                    failures.push(ClipConformanceFailure::ReturnedError { case: name, error });
+                }
+            }
+        }
+        // The cap over x from 1 to 2 and y from 0 to 2, all of it seen.
+        let selection = CutLineSelection::all().with_intersections(false);
+        let lines = with_request(&cases[0], |r| provider.cut_lines(r, selection, &options));
+        match lines {
+            Ok(outcome) => {
+                let caps = outcome.lines.iter().filter(|line| {
+                    matches!(line.source, CutLineSource::ClipCap { .. })
+                        && line.visibility == Visibility::Visible
+                });
+                let actual: f64 = caps.map(|line| line.start.distance(line.end)).sum();
+                if (actual - 6.0).abs() > LENGTH {
+                    let expected = 6.0;
+                    failures.push(ClipConformanceFailure::WrongOutline { expected, actual });
+                }
+            }
+            // Listing lines is another claim, which the provider may not make.
+            Err(error)
+                if matches!(
+                    error.error,
+                    GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                ) => {}
+            Err(error) => {
+                let case = "the outline of a cap";
+                failures.push(ClipConformanceFailure::ReturnedError { case, error });
+            }
+        }
+        ClipConformanceReport { failures, claimed }
+    }
+}

@@ -220,6 +220,8 @@ impl<'a> Faces<'a> {
             broad: self.broad,
             edge_on_occludes: false,
             count_see_through: false,
+            // Refused before this (`require_plain`).
+            clip: None,
             perspective: false,
         }
     }

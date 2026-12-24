@@ -96,6 +96,16 @@ impl MeshVisibleFacesRegistry {
                 });
             }
         }
+        // There are no fixtures for regions of a clipped view yet (#476), and a
+        // claim is not taken unverified.
+        if provider.supports_clip() {
+            report.failures.push(FaceConformanceFailure::ReturnedError {
+                case: "clip-plane claim",
+                error: HiddenLineError::request(GeomError::InvalidInput(
+                    "visible faces of a view with a clip plane cannot be verified yet".into(),
+                )),
+            });
+        }
         if provider.supports_occlusion(Occlusion::SeeThrough) {
             let see_through = SeeThroughConformanceSuite::run_faces(&provider);
             if !see_through.is_success() {
@@ -201,6 +211,7 @@ impl MeshVisibleFacesRegistry {
             let descriptor = entry.provider.descriptor();
             if matches_device(options.device(), descriptor.id, descriptor.target)
                 && entry.provider.supports_projection(request.view.projection)
+                && (request.view.clip.is_none() || entry.provider.supports_clip())
                 && (!see_through || entry.provider.supports_occlusion(Occlusion::SeeThrough))
             {
                 has_matching_provider = true;
@@ -228,6 +239,7 @@ impl MeshVisibleFacesRegistry {
             let descriptor = entry.provider.descriptor();
             if !matches_device(options.device(), descriptor.id, descriptor.target)
                 || !entry.provider.supports_projection(request.view.projection)
+                || (request.view.clip.is_some() && !entry.provider.supports_clip())
                 || (see_through && !entry.provider.supports_occlusion(Occlusion::SeeThrough))
                 || !scratch_fits(
                     entry.provider.scratch_requirement(),
