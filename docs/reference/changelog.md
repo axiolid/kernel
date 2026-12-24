@@ -4868,6 +4868,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-measure
 
+### 0.3.21 - 2026-12-24
+
+### Changed
+
+- `cycle_volume_properties` measures a mesh that is closed by triangles without area, as exporters
+  close a straight edge with a vertex in it. It refused them. Requires `axiolid-mesh` 0.3.8 (#545).
+
 ### 0.3.20 - 2026-12-23
 
 ### Changed
@@ -5328,6 +5335,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh
+
+### 0.3.8 - 2026-12-24
+
+### Added
+
+- `MeshCycleHealth::is_closed_oriented_cycle_with_degenerate` and `unbalanced_edges_with_degenerate`:
+  whether a mesh is closed once its triangles without area count too (#545).
 
 ### 0.3.7 - 2026-12-23
 

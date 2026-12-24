@@ -8,7 +8,7 @@ Triangle meshes: the discrete representation every backend consumes.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.7 (2026-12-23) |
+| Latest release | 0.3.8 (2026-12-24) |
 | crates.io | [`axiolid-mesh`](https://crates.io/crates/axiolid-mesh) |
 | Facade | [`axiolid`](./axiolid) feature `mesh` |
 | Layer | representations (`representation.discrete`) |
@@ -59,17 +59,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.7 (2026-12-23):
+Latest release, 0.3.8 (2026-12-24):
 
 ### Added
 
-- `HalfedgeMesh::remove_face`, `remove_faces` and `remove_vertex`: faces go and leave a hole,
-  and a set of them that would leave a vertex pinched between two fans is refused whole, as
-  `HalfedgeEditError::WouldPinch` (#140).
-- `ElementMap`: one value per vertex, edge, halfedge or face, held beside the mesh. An element an
-  edit makes has the default, and the map follows `HalfedgeMesh::compact` (#140).
-- `HalfedgeMesh::export_tri_mesh`: `to_tri_mesh` with the vertex of each position and the halfedge
-  of each corner, by which normals and attribute channels are carried over; and
-  `HalfedgeRemap::halfedge` (#140).
+- `MeshCycleHealth::is_closed_oriented_cycle_with_degenerate` and `unbalanced_edges_with_degenerate`:
+  whether a mesh is closed once its triangles without area count too (#545).
 
 Full history: [`crates/representations/discrete/mesh/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/discrete/mesh/CHANGELOG.md)

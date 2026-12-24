@@ -85,7 +85,7 @@ readme = "README.md"
 # Format-agnostic Axiolid geometry kernel. Leaf crates remain independently consumable.
 axiolid = { path = "crates/facade/axiolid", version = "0.5.2", default-features = false }
 axiolid-core = { path = "crates/foundation/core", version = "0.3.4" }
-axiolid-mesh = { path = "crates/representations/discrete/mesh", version = "0.3.7" }
+axiolid-mesh = { path = "crates/representations/discrete/mesh", version = "0.3.8" }
 axiolid-pointcloud = { path = "crates/representations/discrete/pointcloud", version = "0.3.3" }
 axiolid-model = { path = "crates/representations/modeling/graph", version = "0.3.20" }
 axiolid-primitive = { path = "crates/representations/analytic/primitive", version = "0.3.3" }

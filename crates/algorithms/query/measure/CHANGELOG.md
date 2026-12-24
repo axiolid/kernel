@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-24
+
 ### Changed
 
 - `cycle_volume_properties` measures a mesh that is closed by triangles without area, as exporters
