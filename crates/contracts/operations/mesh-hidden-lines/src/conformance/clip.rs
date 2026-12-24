@@ -189,6 +189,34 @@ fn cases() -> Vec<Case> {
                 (true, image(13.0 / 9.0), image(2.5)),
             ],
         },
+        Case {
+            // The plane x = 1 is along the way the view looks, and the eye at
+            // x = 2 is on its removed side: the cap faces it. The ray from
+            // (x, 0.75, 0.5) leaves the cut cube by the top up to x = 13 / 16,
+            // by the cap from there on; it passes through it from x = -3 / 8.
+            name: "a cap along the way an eye looks",
+            over: cube(),
+            role: MeshRole::Solid,
+            edge: [0.75, 0.5],
+            view: eye.with_clip(at(1.0), Vec3::X),
+            pieces: vec![
+                (true, -3.0 / 9.5, -2.375 / 9.5),
+                (false, -2.375 / 9.5, -1.0 / 9.5),
+            ],
+        },
+        Case {
+            // The same as a surface, without a cap: the top is removed there.
+            name: "a removed top along the way an eye looks",
+            over: cube(),
+            role: MeshRole::Sheet,
+            edge: [0.75, 0.5],
+            view: eye.with_clip(at(1.0), Vec3::X),
+            pieces: vec![
+                (true, -3.0 / 9.5, -2.375 / 9.5),
+                (false, -2.375 / 9.5, -1.1875 / 9.5),
+                (true, -1.1875 / 9.5, -1.0 / 9.5),
+            ],
+        },
     ]
 }
 

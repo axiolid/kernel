@@ -132,6 +132,9 @@ Latest release, 0.3.67 (2026-12-24):
 
 ### Added
 
+- `ReferenceExactCompiler` compiles fixed-reference sweeps of profiles along chains of segments and arcs
+  whose planes hold the reference or are square to it: handrails, curbs, ring beams (#122).
+- `ReferenceExactCompiler` compiles extrusions of hollow circles.
 - `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,
   angled pipes, and polylines with a fillet radius or without (#122). A corner beside an arc stays refused.
 
