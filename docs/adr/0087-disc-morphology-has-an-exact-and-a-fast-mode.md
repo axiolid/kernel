@@ -208,8 +208,8 @@ needles gave 562 corners, as `Exact`, and 500 needles 2,066.
 - **Limit.** A join needs a vertex exactly on the chord, as the exact proof
   does. Valleys collinear only up to rounding, as on a wall rotated by
   30 degrees, are not joined: each needle is filled alone but the valleys
-  stay (2,500 needles: 385 to 456 corners against 68). A sound extension
-  is #483.
+  stay (2,500 needles: 385 to 456 corners against 68). Done since, see
+  the amendment of 2026-12-23 (#483).
 
 ## Amendment 2026-11-07: one evaluation for both modes (#344)
 
@@ -231,3 +231,24 @@ the same filled rings. All 110 cases of `benches/disc_erosion.rs` (modes
 - **Limit.** `Exact`'s cost on walls of teeth is still superlinear: the arcs
   and slivers at every tip are not inside one convex term, so their edges are
   kept (ADR 0108 says why). `Fast` remains the answer for those walls.
+
+## Amendment 2026-12-23: valleys a little off a line (#483)
+
+A wall turned by 30 degrees, or read from a file with six decimals, has its valleys on a
+line only up to that, and #428 joined needles only over a vertex exactly on the chord.
+
+- **Reach.** Past `t`, a proposal also joins over a vertex within half the budget of the
+  chord, counted over all it was joined over.
+- **Bound.** `max(sqrt(t^2 + g^2 / 4) - t, D + g^2 / (8 t))` for a notch whose spanned
+  vertices project onto its chord, cut at valleys within `D` of it that no needle leans
+  over, `g` their greatest gap. `fill.rs` has the proof; a test holds it against sampled
+  discs. It joins the minimum, so no bound gets worse.
+- **Rejected:** bounding each needle against the line through its own two valleys, and the
+  strip between those lines and the chord apart, as the issue proposed. Valleys 2e-4 apart
+  written to a tenth of a micrometre turn that line by 5e-4, and a needle 0.25 deep then leans
+  past its own mouth and has no bound. Against the wall's chord it does not lean.
+- **Effect.** `benches/disc_erosion.rs`, `turned` (2,002 and 10,002 corners, 0.4 m disc, 1 mm
+  budget): 267 to 432 corners before, 6 to 81 after, against 4 to 68 for the wall that is
+  not turned; the stated excess falls from 8e-4 to 5.1e-5 for a dilation of 2,002 corners. The 42
+  other `fast` cases have the same corners and hashes.
+- **Limit.** Only the notches deeper than `t`: a shallower one always had the gap bound.

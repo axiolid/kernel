@@ -430,3 +430,23 @@ fn next_vertex(
     }
     Err(inconsistent())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::split_walk;
+
+    /// A ring a walk comes to at a vertex that is not its smallest starts at its
+    /// smallest half-edge all the same.
+    #[test]
+    fn a_split_ring_starts_at_its_smallest_half_edge() {
+        let mut rings = Vec::new();
+        split_walk(
+            &[(0, 5), (5, 3), (3, 4), (4, 5), (5, 1), (1, 0)],
+            &mut rings,
+        );
+        assert_eq!(
+            rings,
+            [vec![(3, 4), (4, 5), (5, 3)], vec![(0, 5), (5, 1), (1, 0)]]
+        );
+    }
+}

@@ -156,6 +156,40 @@
 //! and a little tighter, but it would change every shallow result by
 //! about `g^4 / t^3`.
 //!
+//! # Valleys a little off their chord (#483)
+//!
+//! A wall turned by 30 degrees, or written to a micrometre, has its valleys on a
+//! line only up to that, and the chord along them, proved to lie outside the set,
+//! has them at distances `d_v >= 0` on the set's side. Let `V` be spanned vertices
+//! within `D <= t` of the chord, each of them such that what the notch spans
+//! before it projects before it and what it spans after it after; `g` the greatest
+//! gap between consecutive ones, `a` and `b` among them. Then
+//!
+//! ```text
+//! e_V = max( sqrt(t^2 + g^2 / 4) - t,  D + g^2 / (8 t) )
+//! ```
+//!
+//! is an excess whatever the depth, when every spanned vertex projects onto the
+//! chord. Proof: let `|x - n| <= t` with `n` in `N`, `n` at the distance `y` from the
+//! chord. If `y > D`, take the line `L` through `n` parallel to the chord and the
+//! part of `L` in `N` through `n`. It does not pass the perpendicular at any `v` of
+//! `V`: the boundary meets that perpendicular at `v` only, nearer the chord than
+//! `n`, and so past `v` the perpendicular lies outside `N`. So the part is at most
+//! `g` long, and as `y > 0` its ends lie on the spanned boundary: the slab bound's
+//! proof holds with `g`. If `y <= D`, let `h` be the distance of `x` from the
+//! chord's line, on either side; `h <= t + D`, and `h <= t` across the line from
+//! the notch, so `x` and any `v` of `V` are at most `t + D` apart across it. If
+//! `x` projects between two consecutive ones, the nearer is within `g / 2` along it
+//! and `|x - v|^2 <= (t + D)^2 + g^2 / 4`. If it projects beyond an end, say `b`,
+//! then `n` does not, and `|x - b|^2 <= |x - n|^2 + h^2 - (h - y)^2 <= t^2 + 2 t D +
+//! D^2`. Either way it is within `t + D + g^2 / (8 t)` of a point of `S`.
+//!
+//! `D` is halved from `join`, half the budget, and the least bound kept. The
+//! proposals join over a valley within `join` of the chord. The needle between two
+//! valleys is turned from the wall as much as the line through the two is, so one
+//! proposed by its own mouth may lean past it a little (`cover::LEAN`); the bound
+//! reads it along the wall's chord, where it does not lean.
+//!
 //! A deep chord over the budget is split at its on-line vertex nearest the
 //! middle, between needles, not at the farthest vertex, which peels one
 //! tip at a time: a wall of needles with one shallow tooth gives 7 chords
@@ -316,12 +350,68 @@ fn notch_bound(polygon: &[Point2], t: f64) -> (Option<f64>, bool) {
     (bound.is_finite().then_some(bound), false)
 }
 
+/// The bound of a notch deeper than `t` cut at the spanned vertices within
+/// `join` of its chord (module docs, #483), or `None` when one projects beyond
+/// the chord's ends.
+///
+/// A cut is a vertex that nothing the notch spans before it or after it reaches
+/// past, along the chord.
+fn joined_bound(polygon: &[Point2], t: f64, join: f64) -> Option<f64> {
+    let last = polygon.len() - 1;
+    let (a, b) = (polygon[0], polygon[last]);
+    let length = (b.x - a.x).hypot(b.y - a.y);
+    let scale = polygon
+        .iter()
+        .fold(0.0_f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
+    let slack = 64.0 * f64::EPSILON * (scale + length);
+    let along = |p: &Point2| ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / length;
+    let at: Vec<f64> = polygon.iter().map(along).collect();
+    if !at[1..last]
+        .iter()
+        .all(|&s| s >= slack && s <= length - slack)
+    {
+        return None;
+    }
+    // The nearest anything after each vertex comes back to.
+    let mut back = vec![f64::INFINITY; last + 1];
+    for i in (0..last).rev() {
+        back[i] = back[i + 1].min(at[i + 1]);
+    }
+    let mut ahead = f64::NEG_INFINITY;
+    let mut cuts: Vec<(f64, f64)> = Vec::new();
+    for i in 1..last {
+        ahead = ahead.max(at[i - 1]);
+        let off = cover::off_line(polygon[i], a, b);
+        if off <= join && at[i] > ahead + slack && at[i] < back[i] - slack {
+            cuts.push((at[i], off));
+        }
+    }
+    let (mut best, mut limit) = (f64::INFINITY, join.min(t));
+    for _ in 0..48 {
+        let (mut from, mut gap, mut off) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for &(s, d) in cuts.iter().filter(|&&(_, d)| d <= limit) {
+            (gap, off, from) = (gap.max(s - from), off.max(d), s);
+        }
+        let g = gap.max(length - from) + 2.0 * slack;
+        let h = 0.25 * g * g;
+        let slab = h / ((t * t + h).sqrt() + t);
+        best = best.min(slab.max(off + slack + g * g / (8.0 * t)));
+        if limit == 0.0 {
+            break;
+        }
+        limit = if limit < slack { 0.0 } else { 0.5 * limit };
+    }
+    let bound = best * (1.0 + 1e-12);
+    bound.is_finite().then_some(bound)
+}
+
 /// The excess of the notch `polygon` (its chord from the first point to
 /// the last) for discs of radius `t` or more, or `None` (module docs); and
 /// whether it is deeper than `t`. A notch deeper than `t` is also bounded
 /// by its pieces between the spanned vertices exactly on its chord, the
-/// greatest of their bounds (#428).
-fn excess(polygon: &[Point2], t: f64) -> (Option<f64>, bool) {
+/// greatest of their bounds (#428), and by those between the vertices within
+/// `join` of it (#483).
+fn excess(polygon: &[Point2], t: f64, join: f64) -> (Option<f64>, bool) {
     let (whole, deep) = notch_bound(polygon, t);
     if !deep {
         return (whole, false);
@@ -340,11 +430,8 @@ fn excess(polygon: &[Point2], t: f64) -> (Option<f64>, bool) {
         }
         from = to;
     }
-    let bound = match (whole, pieces) {
-        (Some(w), Some(p)) => Some(w.min(p)),
-        (w, p) => w.or(p),
-    };
-    (bound, true)
+    let bounds = [whole, pieces, joined_bound(polygon, t, join)];
+    (bounds.into_iter().flatten().reduce(f64::min), true)
 }
 
 /// The widest mouth whose slab bound is within `budget` for discs of
@@ -355,13 +442,17 @@ fn needle_width(t: f64, budget: f64) -> f64 {
 }
 
 /// Where to split a chord deeper than the disc and over the budget
-/// (#428): at the spanned vertex exactly on it nearest its middle, so that
-/// the needles either side stay whole; `None` when none lies on it.
-fn cut_step(points: &[Point2], chord: Chord) -> Option<usize> {
+/// (#428): at the spanned vertex on it, or within `join` of it, nearest its
+/// middle, so that the needles either side stay whole; `None` without one.
+fn cut_step(points: &[Point2], chord: Chord, join: f64) -> Option<usize> {
     let polygon = notch(points, chord);
     let (a, b) = (polygon[0], polygon[chord.span]);
     (1..chord.span)
-        .filter(|&i| cover::on_segment(a, b, polygon[i]))
+        .filter(|&i| {
+            let p = polygon[i];
+            let near = cover::off_line(p, a, b) <= join && cover::projects_inside(a, p, b);
+            near || cover::on_segment(a, b, p)
+        })
         .min_by_key(|&i| ((2 * i).abs_diff(chord.span), i))
 }
 
@@ -422,6 +513,9 @@ pub(crate) fn fill(
     if !(t > 0.0 && t.is_finite() && budget >= 0.0 && budget.is_finite()) {
         return unchanged();
     }
+    // Half the budget for how far a wall's valleys lie off its chord, the rest
+    // for the needles between them (module docs).
+    let join = 0.5 * budget;
     let index = Index::new(rings);
     let mut out = rings.to_vec();
     let (mut most, mut count) = (0.0_f64, 0);
@@ -440,7 +534,7 @@ pub(crate) fn fill(
                 return Verdict::Unproved;
             }
             let polygon = notch(points, chord);
-            let (bound, deep) = excess(&polygon, t);
+            let (bound, deep) = excess(&polygon, t, join);
             match bound {
                 Some(e) if e <= budget => {
                     if encloses_none(r, &polygon, &index) {
@@ -457,6 +551,7 @@ pub(crate) fn fill(
         let reach = cover::Reach {
             depth: t,
             needle: needle_width(t, budget),
+            join,
         };
         let mut pending = cover::proposals(&boundary, outside, reach);
         pending.reverse();
@@ -492,7 +587,7 @@ pub(crate) fn fill(
             // Split, the first part tried first.
             let deepest = matches!(verdict, Verdict::TooBig { .. });
             let cut = match verdict {
-                Verdict::TooBig { cut: true } => cut_step(points, chord),
+                Verdict::TooBig { cut: true } => cut_step(points, chord, join),
                 _ => None,
             };
             let k = cut.unwrap_or_else(|| split_step(points, chord, deepest));
@@ -603,22 +698,22 @@ mod tests {
             (0.15, 0.05),
             (0.2, 0.0),
         ]);
-        let e = excess(&notch, 1.0).0.unwrap();
+        let e = excess(&notch, 1.0, 0.0).0.unwrap();
         let want = 0.1f64.powi(2) / 8.0;
         assert!((want..want * (1.0 + 1e-9)).contains(&e), "{e}");
         // Deeper than the disc: cut at its supports into two notches 0.1
         // wide, each within its slab, whose bound is less than the depth.
-        let e = excess(&notch, 0.04).0.unwrap();
+        let e = excess(&notch, 0.04, 0.0).0.unwrap();
         let want = (0.04f64.powi(2) + 0.05f64.powi(2)).sqrt() - 0.04;
         assert!((want..want * (1.0 + 1e-9)).contains(&e), "{e} {want}");
         // Deeper than the disc with no support between: the depth, `H`,
         // the smaller of it and the slab bound here (0.068).
         let wide = points(&[(0.0, 0.0), (0.1, 0.05), (0.2, 0.0)]);
-        let e = excess(&wide, 0.04).0.unwrap();
+        let e = excess(&wide, 0.04, 0.0).0.unwrap();
         assert!((0.05..0.05 * (1.0 + 1e-9)).contains(&e), "{e}");
         // With no support between, the depth bounds it.
         let deep = points(&[(0.0, 0.0), (0.1, 0.001), (0.2, 0.0)]);
-        let e = excess(&deep, 1.0).0.unwrap();
+        let e = excess(&deep, 1.0, 0.0).0.unwrap();
         assert!((0.001..0.001 * (1.0 + 1e-9)).contains(&e), "{e}");
     }
 
@@ -782,7 +877,7 @@ mod tests {
         // 100 needles 2e-4 wide: one needle's slab bound.
         for depth in [0.25, 0.5] {
             let ring = needle_room(100, depth, 2e-4);
-            let e = excess(&ring[..=200], t).0.unwrap();
+            let e = excess(&ring[..=200], t, 0.0).0.unwrap();
             assert!(near(e, slab(2e-4)), "{depth}: {e}");
         }
         // Mouths of 2e-4 and 0.12 in turn, 0.5 deep: the wider's.
@@ -793,7 +888,7 @@ mod tests {
             (0.12, 0.5, 0.0),
             (2e-4, 0.5, 0.0),
         ]);
-        let e = excess(&wall[..=10], t).0.unwrap();
+        let e = excess(&wall[..=10], t, 0.0).0.unwrap();
         assert!(near(e, slab(0.12)), "{e}");
         // A piece leaning past its own mouth has no bound: neither has
         // the notch.
@@ -804,7 +899,7 @@ mod tests {
             (5e-4, 0.5),
             (4e-4, 0.0),
         ]);
-        assert_eq!(excess(&leaning, t), (None, true));
+        assert_eq!(excess(&leaning, t, 0.0), (None, true));
     }
 
     #[test]
@@ -822,7 +917,7 @@ mod tests {
             (3e-4, 0.0),
         ]);
         assert_eq!(notch_bound(&wall, t), (None, true));
-        let (e, deep) = excess(&wall, t);
+        let (e, deep) = excess(&wall, t, 0.0);
         assert!(deep);
         let want = 1e-8 / ((t * t + 1e-8).sqrt() + t);
         let e = e.unwrap();
@@ -866,6 +961,137 @@ mod tests {
         assert!(f.excess < 3e-8, "{}", f.excess);
     }
 
+    /// `ring` turned about the origin.
+    fn turned(ring: &[Point2], degrees: f64) -> Vec<Point2> {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let turn = |p: &Point2| Point2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+        ring.iter().map(turn).collect()
+    }
+
+    #[test]
+    fn a_needle_wall_with_valleys_a_little_off_a_line_is_filled() {
+        // #483: the wall of 2,500 needles 0.25 deep, turned so that its valleys
+        // are on a line only up to rounding, and with them written to a tenth of
+        // a micrometre: a few chords, not hundreds of corners.
+        let t = 0.2_f64;
+        let slab = 1e-8 / ((t * t + 1e-8).sqrt() + t);
+        for degrees in [30.0, 45.0, 113.0, 200.0] {
+            let exact = turned(&needle_room(2_500, 0.25, 2e-4), degrees);
+            let written: Vec<Point2> = exact
+                .iter()
+                .map(|p| Point2::new((p.x * 1e7).round() / 1e7, (p.y * 1e7).round() / 1e7))
+                .collect();
+            for (ring, off) in [(exact, 1e-13), (written, 2e-7)] {
+                for side in [Sign::Positive, Sign::Negative] {
+                    let f = fill(std::slice::from_ref(&ring), &[side], t, 1e-3, 1e-9);
+                    let left = f.rings[0].len();
+                    assert!(left <= 40, "{degrees}, {side:?}, {off}: {left} corners");
+                    // One needle's bound and how far the valleys are off.
+                    let most = if side == Sign::Positive {
+                        slab * 1.02 + 2.0 * off
+                    } else {
+                        1e-3
+                    };
+                    assert!(f.excess <= most, "{degrees}, {side:?}: {}", f.excess);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn valleys_off_the_chord_are_joined_within_the_budget_only() {
+        // Three needles 0.5 deep and 0.05 wide, their two inner valleys 1e-4 off
+        // the chord.
+        let t = 0.2_f64;
+        let wall = points(&[
+            (0.0, 0.0),
+            (0.025, 0.5),
+            (0.05, 1e-4),
+            (0.075, 0.5),
+            (0.1, 1e-4),
+            (0.125, 0.5),
+            (0.15, 0.0),
+        ]);
+        let whole = notch_bound(&wall, t).0.unwrap();
+        let near = |e: Option<f64>, want: f64| (want..want * (1.0 + 1e-6)).contains(&e.unwrap());
+        // The valleys' distance and the gap between them.
+        let joined = joined_bound(&wall, t, 1e-4);
+        assert!(near(joined, 1e-4 + 0.05 * 0.05 / (8.0 * t)), "{joined:?}");
+        // The least of the bounds there are, a tenth of the whole notch's.
+        assert_eq!(excess(&wall, t, 1e-4), (joined, true));
+        assert!(joined.unwrap() < 0.15 * whole);
+        // No valley near enough: the notch is one piece.
+        assert!(joined_bound(&wall, t, 9e-5).unwrap() >= whole);
+        assert_eq!(excess(&wall, t, 9e-5), (Some(whole), true));
+        // The third needle leans back over the second valley, which is none to cut
+        // at then: the gap is two mouths.
+        let mut leaning = wall.clone();
+        leaning[5].x = 0.09;
+        let e = joined_bound(&leaning, t, 1e-4);
+        assert!(near(e, 1e-4 + 0.1 * 0.1 / (8.0 * t)), "{e:?}");
+        // One leaning past the chord's end leaves no bound.
+        leaning[5].x = 0.16;
+        assert_eq!(joined_bound(&leaning, t, 1e-4), None);
+    }
+
+    /// The bound of a joined notch against the discs it is about: a point within `t`
+    /// of the notch, on its open side or in it, is within `t + e` of its boundary.
+    #[test]
+    fn the_joined_bound_holds_at_sampled_discs() {
+        let mut state = 7u64;
+        let mut unit = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let t = 0.2_f64;
+        let (mut tight, mut tested) = (0.0_f64, 0);
+        for _ in 0..300 {
+            // Needles deeper than the disc, mouths up to 0.2, valleys up to 0.03 off.
+            let count = 2 + (4.0 * unit()) as usize;
+            let mut wall = vec![Point2::ZERO];
+            let mut x = 0.0;
+            for k in 0..count {
+                let mouth = 0.01 + 0.19 * unit();
+                wall.push(Point2::new(
+                    x + mouth * (0.2 + 0.6 * unit()),
+                    0.25 + 0.3 * unit(),
+                ));
+                x += mouth;
+                let off = if k + 1 == count { 0.0 } else { 0.03 * unit() };
+                wall.push(Point2::new(x, off));
+            }
+            let Some(e) = joined_bound(&wall, t, 0.03) else {
+                continue;
+            };
+            let to_wall = |p: Point2| {
+                let near = |w: &[Point2]| {
+                    let d = w[1] - w[0];
+                    let s = ((p - w[0]).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                    (p - w[0] - d * s).length()
+                };
+                wall.windows(2).map(near).fold(f64::INFINITY, f64::min)
+            };
+            for _ in 0..4_000 {
+                let n = Point2::new(x * unit(), 0.06 * unit());
+                if n.y > 0.0 && !inside(&wall, n) {
+                    continue;
+                }
+                let (r, a) = (t * unit().sqrt(), std::f64::consts::TAU * unit());
+                let p = n + Point2::new(r * a.cos(), r * a.sin());
+                if p.y > 0.0 && !inside(&wall, p) {
+                    continue;
+                }
+                let d = to_wall(p);
+                assert!(d <= t + e, "{p} is {d} from {wall:?}, over {e}");
+                tight = tight.max((d - t) / e);
+                tested += 1;
+            }
+        }
+        assert!(tested > 100_000 && tight > 0.4, "{tested} tested, {tight}");
+    }
+
     #[test]
     fn the_slab_bound_holds_for_a_needle_deeper_than_the_disc() {
         // One valley 0.05 deep, g = 2e-4, t = 0.2 (inside the disc): the
@@ -873,16 +1099,16 @@ mod tests {
         let t = 0.2_f64;
         let needle = points(&[(0.0, 0.0), (1e-4, 0.05), (2e-4, 0.0)]);
         let want = 1e-8 / ((t * t + 1e-8).sqrt() + t);
-        let e = excess(&needle, t).0.unwrap();
+        let e = excess(&needle, t, 0.0).0.unwrap();
         assert!((want..want * (1.0 + 1e-9)).contains(&e), "{e} {want}");
         // Deeper than the disc, inside the slab: bounded by the slab, not
         // refused (`H` = 0.5 is the larger).
         let deep = points(&[(0.0, 0.0), (1e-4, 0.5), (2e-4, 0.0)]);
-        let e = excess(&deep, t).0.unwrap();
+        let e = excess(&deep, t, 0.0).0.unwrap();
         assert!((want..want * (1.0 + 1e-9)).contains(&e), "{e} {want}");
         // An overhang past the chord's end, deeper than the disc: refused.
         let overhang = points(&[(0.0, 0.0), (-1e-4, 0.5), (2e-4, 0.0)]);
-        assert!(excess(&overhang, t).0.is_none());
+        assert!(excess(&overhang, t, 0.0).0.is_none());
     }
 }
 

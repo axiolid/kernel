@@ -15,9 +15,14 @@
 //! alone. Those of `w` come from the implicit equation, and the coefficient
 //! of order `n` of a composite is a polynomial of the partials of the
 //! fields up to order `n` and of the coefficients of `w`. Each partial is
-//! enclosed over one box certain to hold the stretch's points (the
-//! interval Taylor coefficients over the hull, the order-0 model), so the
+//! enclosed over one box certain to hold the stretch's points, so the
 //! results enclose every point of the stretch at once.
+//!
+//! Such an enclosure is off by the stretch's width, and where the second field
+//! is flat along the curve its values are far smaller than that. So the
+//! coefficients at the middle of the stretch, enclosed tightly, are read as a
+//! polynomial whose remainder is the enclosure over the stretch
+//! ([`centred`], #451).
 
 use std::cell::OnceCell;
 
@@ -26,10 +31,27 @@ use axiolid_curve::implicit::{bound_simple, partial, Cell};
 use axiolid_curve::{Axis, Field2, ImplicitCurve2};
 
 use crate::interval::I;
-use crate::root_chain::{Tower, MAX_CONTACT_ORDER};
+use crate::root_chain::{centred, Tower, MAX_CONTACT_ORDER};
 
-/// Partials stored per field: `(i, j)` with `i + j <= MAX_CONTACT_ORDER`.
-const STRIDE: usize = MAX_CONTACT_ORDER + 1;
+/// Orders past the last asked for that the Taylor form of a stretch reads: the last
+/// of them its remainder.
+const BEYOND: usize = 1;
+/// The same at the cap. The highest order has to be signed over a stretch wide enough
+/// for the value to be told from rounding at its ends, `width^8` of it, so its own
+/// enclosure must stay sharp there (#451).
+const BEYOND_CAP: usize = 3;
+/// Partials stored per field: `(i, j)` with `i + j < STRIDE`.
+const STRIDE: usize = MAX_CONTACT_ORDER + BEYOND_CAP + 1;
+
+/// The last order a stretch is read to for the orders up to `order`.
+fn last_order(order: usize) -> usize {
+    order
+        + if order == MAX_CONTACT_ORDER {
+            BEYOND_CAP
+        } else {
+            BEYOND
+        }
+}
 
 /// A curve's field and a second field, with their partials built on demand.
 pub(crate) struct CurveTower<'a> {
@@ -80,12 +102,35 @@ impl<'a> CurveTower<'a> {
     /// The tower over local parameters `[s0, s1]` of one cell: enclosures of
     /// `H_0..=H_order`. `None` for a bridge (see [`BridgeTower`]), or where
     /// the solved parameter's partial is not bounded away from zero.
+    ///
+    /// Over a stretch each is also read by its Taylor form about the middle in the
+    /// free parameter ([`centred`]), and the two enclosures are met.
     fn cell_enclose(&self, index: usize, s0: Scalar, s1: Scalar, order: usize) -> Option<Vec<I>> {
+        if s0 == s1 {
+            let levels = self.cell_levels(index, s0, s0, order)?;
+            return Some(levels.iter().map(|level| level[0]).collect());
+        }
+        let cell = &self.curve.cells[index];
+        let free = |s: Scalar| {
+            let (from, to) = (I::point(cell.from), I::point(cell.to));
+            from.add(to.sub(from).mul(I::point(s)))
+        };
+        let middle = 0.5 * (s0 + s1);
+        let last = last_order(order);
+        let over = self.cell_levels(index, s0, s1, last)?;
+        let at = self.cell_levels(index, middle, middle, last)?;
+        let reach = free(s0).hull(free(s1)).sub(free(middle));
+        Some(centred(&at[..=order], &over[..=order], reach))
+    }
+
+    /// The Taylor coefficients, in the cell's free parameter, of `H_0..=H_n` along the
+    /// curve: `[j][m]` of order `m` of `H_j`, to order `n - j`, each enclosed over
+    /// all of `[s0, s1]`.
+    fn cell_levels(&self, index: usize, s0: Scalar, s1: Scalar, n: usize) -> Option<Vec<Vec<I>>> {
         let cell = &self.curve.cells[index];
         if cell.bridge.is_some() {
             return None;
         }
-        let n = order;
         let axis = cell.axis;
         let free = |s: Scalar| cell.from + (cell.to - cell.from) * s;
         let place = |f: Scalar, w: Scalar| match axis {
@@ -209,9 +254,9 @@ impl<'a> CurveTower<'a> {
             Axis::U => -1.0,
             Axis::V => 1.0,
         };
-        let mut level = h;
-        let mut out = vec![level[0]];
+        let mut out = vec![h];
         for j in 0..n {
+            let level = &out[j];
             let mut next = Vec::with_capacity(n - j);
             for m in 0..n - j {
                 let mut acc = I::point(0.0);
@@ -221,10 +266,10 @@ impl<'a> CurveTower<'a> {
                 }
                 next.push(acc.scale(sigma));
             }
-            out.push(next[0]);
-            level = next;
+            out.push(next);
         }
-        out.iter().all(|x| x.is_finite()).then_some(out)
+        let mut all = out.iter().flatten();
+        all.all(|x| x.is_finite()).then_some(out)
     }
 
     /// The Taylor coefficient `∂_f^a ∂_w^b / (a! b!)` of the curve's field
@@ -364,6 +409,37 @@ impl Tower for BridgeTower<'_> {
             return None;
         }
         let (s0, s1) = (t0 - start, t1 - start);
+        if s0 == s1 {
+            return self.coefficients(s0, s0, order);
+        }
+        // `H_j` is the coefficient of order `j`, and that of order `m` of `H_j` is
+        // `C(j + m, m)` times the one of order `j + m`.
+        let last = last_order(order);
+        let levels = |c: Vec<I>| -> Vec<Vec<I>> {
+            let binomial =
+                |j: usize, m: usize| (1..=m).fold(1.0, |b, k| b * (j + k) as Scalar / k as Scalar);
+            let level = |j: usize| {
+                (0..=last - j)
+                    .map(|m| c[j + m].scale(binomial(j, m)))
+                    .collect()
+            };
+            (0..=order).map(level).collect()
+        };
+        let middle = 0.5 * (s0 + s1);
+        let over = levels(self.coefficients(s0, s1, last)?);
+        let at = levels(self.coefficients(middle, middle, last)?);
+        Some(centred(&at, &over, I::new(s0 - middle, s1 - middle)))
+    }
+
+    fn joins(&self, _: Scalar, _: Scalar) -> Vec<Scalar> {
+        Vec::new()
+    }
+}
+
+impl BridgeTower<'_> {
+    /// The Taylor coefficients of the second field along the cell, of orders `0..=order`,
+    /// each enclosed over all of `[s0, s1]`.
+    fn coefficients(&self, s0: Scalar, s1: Scalar, order: usize) -> Option<Vec<I>> {
         let free = taylor_over(&self.free, s0, s1);
         let solved = taylor_over(&self.solved, s0, s1);
         let (u, v) = match self.axis {
@@ -407,10 +483,6 @@ impl Tower for BridgeTower<'_> {
             power = next;
         }
         out.iter().all(|x| x.is_finite()).then_some(out)
-    }
-
-    fn joins(&self, _: Scalar, _: Scalar) -> Vec<Scalar> {
-        Vec::new()
     }
 }
 
@@ -516,6 +588,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Over stretches of every width, the Taylor form holds the value of every order at
+    /// their points, and where the field is flat it is as small as the values are (#451).
+    #[test]
+    fn a_stretch_is_enclosed_at_every_order_and_sharply_where_it_is_flat() {
+        let f = power(&[(0, 1, 1.0), (2, 0, -0.3)]);
+        // Along the curve `(u - 1/4)^4 + u^3 v`.
+        let flat = [
+            (4, 1.0),
+            (3, -1.0),
+            (2, 0.375),
+            (1, -0.0625),
+            (0, 1.0 / 256.0),
+        ];
+        let mut h: Vec<_> = flat.map(|(k, c)| (k, 0, c)).to_vec();
+        h.extend([(0, 1, 1.0), (2, 0, -0.3)]);
+        let line = power(&h);
+        h.push((3, 1, 1.0));
+        let (curve, bent) = (traced(&f), power(&h));
+        let cell = ImplicitCell {
+            axis: Axis::V,
+            from: -0.5,
+            to: 0.5,
+            low: 0.1,
+            high: 0.6,
+            bridge: Some((1.5, -0.25)),
+        };
+        let bridged = ImplicitCurve2 {
+            field: f.clone(),
+            cells: vec![cell],
+        };
+        let along = CurveTower::new(&curve, &bent);
+        let over = CurveTower::new(&bridged, &bent);
+        let bridge = BridgeTower::new(&over, 0).expect("a bridge");
+        let towers: [(&dyn Tower, Scalar); 2] = [(&along, curve.end()), (&bridge, 1.0)];
+        for (tower, end) in towers {
+            for k in 0..60 {
+                let width = end * 0.7f64.powi(k % 20);
+                let from = (end - width) * f64::from(k * 7 % 13) / 13.0;
+                let to = (from + width).min(end);
+                let range = tower.enclose(from, to, 8).expect("a range");
+                for i in 0..=16 {
+                    let t = from + (to - from) * f64::from(i) / 16.0;
+                    let point = tower.enclose(t, t, 8).expect("a point");
+                    for (order, (over, at)) in range.iter().zip(&point).enumerate() {
+                        let mid = at.mid();
+                        assert!(contains(*over, mid), "H_{order} at {t} of {from}..{to}");
+                    }
+                }
+            }
+        }
+        // `(u - 1/4)^4` within 1/20 of 1/4 is at most 6.3e-6.
+        let tower = CurveTower::new(&curve, &line);
+        let at = |u: Scalar| {
+            let (mut lo, mut hi) = (0.0, curve.end());
+            for _ in 0..60 {
+                let m = 0.5 * (lo + hi);
+                if (curve.point(m).unwrap().x < u) == (curve.point(0.0).unwrap().x < u) {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            lo
+        };
+        let (a, b) = (at(0.2), at(0.3));
+        let range = tower.enclose(a.min(b), a.max(b), 4).expect("a range")[0];
+        assert!(range.hi < 1e-4 && range.lo > -1e-4, "{range:?}");
     }
 
     #[test]

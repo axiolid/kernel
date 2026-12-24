@@ -8,7 +8,7 @@ Format-neutral geometry item tree. The currency between a format reader and a ke
 
 | | |
 | --- | --- |
-| Latest release | 0.3.19 (2026-11-13) |
+| Latest release | 0.3.20 (2026-12-23) |
 | crates.io | [`axiolid-model`](https://crates.io/crates/axiolid-model) |
 | Facade | [`axiolid`](./axiolid) feature `model` |
 | Layer | representations (`representation.graph`) |
@@ -24,7 +24,8 @@ relations, CSG instructions and instancing, alongside source meshes. Handles
 are branded per graph and references must point to earlier nodes of the
 right family, so cycles, dangling references and cross-graph handles cannot
 be built. It evaluates, tessellates and compiles nothing, and keeps source
-identifiers outside the graph.
+identifiers outside the graph: a `NodeTable` beside it holds what an importer
+knows of each node. `NodeFamily::ALL` lists the kinds of node there are.
 
 The optional `serde` feature (off by default) adds the graph's versioned
 wire format (ADR 0085): `GeometryGraph::to_json`, `from_json`, `to_cbor`
@@ -54,14 +55,15 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.19 (2026-11-13):
+Latest release, 0.3.20 (2026-12-23):
 
-### Changed
+### Added
 
-- `SurfaceRelation::Revolution` and `LinearExtrusion` document their
-  parameterisation: a revolution is `O + R_a(u) (c(v) - O)` with `u` the
-  right-handed angle about the normalised axis and `v` the swept curve's own
-  parameter, an extrusion is `c(u) + v d` with `v` in units of the
-  direction's length (#411, ADR 0103).
+- `NodeFamily`: the kind of a node, of a relation or a solid operation the kind of that, with a name
+  and `NodeFamily::ALL`; `family()` on `GeometryNode`, `CurveRelation`, `SurfaceRelation` and
+  `SolidOperation` (#212, ADR 0116).
+- `GeometryGraph::reachable`: what a set of roots is built from, each node once and after those it
+  refers to. `NodeTable`: a value per node of one graph, kept beside it, for what an importer knows
+  of a node (#211).
 
 Full history: [`crates/representations/modeling/graph/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/modeling/graph/CHANGELOG.md)

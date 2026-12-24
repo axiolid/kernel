@@ -624,6 +624,49 @@ mod tests {
         }
     }
 
+    /// `v = 0.5 sin u` touched to order 2 to 8 by the field that differs from it by
+    /// `(cos u - 1/2)^m`, at `u = pi / 3`. Its derivatives never end, and of the
+    /// eighth, `8!` at the contact, a stretch wide enough to sign the value at its ends
+    /// has to be read to three orders more (#451).
+    #[test]
+    fn a_contact_along_a_sine_reports_its_multiplicity() {
+        for m in 2..=8usize {
+            // `(cos u - 1/2)^m` as `sum a_k cos(k u)`, by `2 cos u cos ku`'s two halves.
+            let mut a = vec![0.0; m + 2];
+            a[0] = 1.0;
+            for _ in 0..m {
+                let mut next = vec![0.0; m + 2];
+                for (k, &x) in a.iter().enumerate().take(m + 1) {
+                    let below = if k == 0 { 1 } else { k - 1 };
+                    next[k + 1] += 0.5 * x;
+                    next[below] += 0.5 * x;
+                    next[k] -= 0.5 * x;
+                }
+                a = next;
+            }
+            let field = |a: &[Scalar]| {
+                let mut c = vec![vec![0.0; 2]; 2 * m + 1];
+                c[0][1] = 1.0;
+                c[2][0] = -0.5;
+                for (k, x) in a.iter().enumerate().take(m + 1) {
+                    c[(2 * k).saturating_sub(1)][0] += x;
+                }
+                Field2::Series(SeriesField2 {
+                    u: Basis::Fourier,
+                    v: Basis::Power,
+                    coefficients: c,
+                })
+            };
+            let (lo, hi) = (Point2::new(0.0, -1.0), Point2::new(2.0, 1.0));
+            let curve = traced(&field(&[]), lo, hi);
+            let roots = roots_along(&curve, &field(&a), false).expect("decided");
+            assert_eq!(roots.len(), 1, "order {m}: {roots:?}");
+            assert_eq!(roots[0].1, m, "order {m}: {roots:?}");
+            let u = curve.point(roots[0].0).unwrap().x;
+            assert!((u - std::f64::consts::FRAC_PI_3).abs() < 1e-6, "{u}");
+        }
+    }
+
     /// One bridge cell from (0, 0) to (1, 0) with both slopes 1, the cubic
     /// `2 u^3 - 3 u^2 + u`, and the field that is the product of `(u - x)` over
     /// `roots` along it.

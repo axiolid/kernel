@@ -24,8 +24,9 @@ fn authored_open_profile_requests_curve_evaluation_not_profile_triangulation() {
 
     assert!(matches!(
         error,
-        GeomError::Unsupported {
+        GeomError::UnsupportedInput {
             operation: Operation::CurveEvaluation,
+            input: "open profile",
             ..
         }
     ));

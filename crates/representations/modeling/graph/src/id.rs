@@ -40,6 +40,10 @@ impl NodeId {
         }
     }
 
+    pub(crate) const fn graph(self) -> GraphId {
+        self.graph
+    }
+
     pub(crate) fn belongs_to(self, graph: GraphId) -> bool {
         self.graph == graph
     }

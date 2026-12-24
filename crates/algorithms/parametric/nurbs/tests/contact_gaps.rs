@@ -6,9 +6,8 @@
 //! stretch of the curve, while the true roots sit outside that stretch: a
 //! chain that merged the stretch into one multiple root without searching
 //! the gaps beside it reported one root of order 8 between them, or
-//! swallowed a crossing. The flat stretch is below what the enclosures
-//! resolve, so refusing it as `Undecided` is allowed; a decided answer is
-//! exactly the crossings.
+//! swallowed a crossing. Read by its Taylor form the flat stretch is resolved
+//! (#451), and the answer is exactly the crossings.
 
 use axiolid_core::{Interval, Tolerance};
 use axiolid_curve::implicit::{Basis, SeriesField2};
@@ -87,13 +86,7 @@ fn displaced(factors: &[(f64, usize)], by: f64) -> Vec<f64> {
 }
 
 fn assert_simple(found: Result<Vec<(f64, usize)>, ExactCurveRefusal>, expected: &[f64]) {
-    let hits = match found {
-        Ok(hits) => hits,
-        Err(refusal) => {
-            assert_eq!(refusal, ExactCurveRefusal::Undecided);
-            return;
-        }
-    };
+    let hits = found.expect("decided");
     assert_eq!(hits.len(), expected.len(), "{hits:?}");
     for ((u, m), x) in hits.iter().zip(expected) {
         assert_eq!(*m, 1, "{hits:?}");
@@ -128,16 +121,12 @@ fn a_crossing_and_a_touch_with_signed_values_between_are_not_one_root() {
         .iter()
         .map(|c| -c * 5.0 * 11.0f64.powi(3) * 16.0 / 2f64.powi(19))
         .collect();
-    match meetings(&p) {
-        Err(refusal) => assert_eq!(refusal, ExactCurveRefusal::Undecided),
-        Ok(hits) => {
-            // The crossing of order 3, the touch of order 4 and the simple
-            // crossing: all three, in order.
-            let truth = [(-6.0 / 11.0, 3), (-0.5, 4), (0.2, 1)];
-            assert_eq!(hits.len(), truth.len(), "{hits:?}");
-            for ((u, m), (r, n)) in hits.iter().zip(truth) {
-                assert!((u - r).abs() < 1e-2 && *m == n, "{hits:?}");
-            }
-        }
+    // The crossing of order 3, the touch of order 4 and the simple
+    // crossing: all three, in order.
+    let hits = meetings(&p).expect("decided");
+    let truth = [(-6.0 / 11.0, 3), (-0.5, 4), (0.2, 1)];
+    assert_eq!(hits.len(), truth.len(), "{hits:?}");
+    for ((u, m), (r, n)) in hits.iter().zip(truth) {
+        assert!((u - r).abs() < 1e-2 && *m == n, "{hits:?}");
     }
 }

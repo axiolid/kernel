@@ -100,3 +100,4 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0113](./0113-height-fields-are-overlaid-exactly.md) | Height fields are overlaid exactly |
 | [0114](./0114-point-sets-are-outlined-by-exact-alpha-shapes.md) | Point sets are outlined by exact alpha shapes and thinned on a fixed grid |
 | [0115](./0115-the-side-of-a-graph-face.md) | The side of a graph face, from its flags and its loop |
+| [0116](./0116-node-families-and-where-a-refusal-arose.md) | Node families, side tables and where a refusal arose |

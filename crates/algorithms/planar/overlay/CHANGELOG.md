@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-23
+
+### Changed
+
+- `MorphologyMode::Fast` joins needles deeper than the disc across valleys that lie off a common
+  line by up to half the budget, as on a wall turned by 30 degrees or written to a micrometre: 2,500
+  such needles leave 6 to 81 corners instead of 267 to 432, with a smaller excess (#483, ADR 0087).
+
 ## [0.4.6] - 2026-12-23
 
 ### Changed

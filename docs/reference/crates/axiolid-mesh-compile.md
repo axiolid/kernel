@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.62 (2026-12-23) |
+| Latest release | 0.3.63 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,23 +128,23 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.62 (2026-12-23):
+Latest release, 0.3.63 (2026-12-23):
+
+### Added
+
+- A B-rep face on a ruled surface whose sides meet at an end closes there, with or without
+  pcurves, with a certified deviation: two arcs with the same ends bound a face, for one. An edge
+  into such an end was refused as running into a collapsed ruling. A ruling of no length between
+  the ends is refused as before (#502).
+- `ReferenceMeshCompiler::compile_mesh_located` and `ReferenceExactCompiler::compile_exact_located`:
+  a refusal with the node of the graph it arose at (#211, ADR 0116).
 
 ### Changed
 
-- Requires `axiolid-brep-boolean` 0.1.19, `axiolid-measure` 0.3.20 and `axiolid-nurbs` 0.3.14.
-
-### Fixed
-
-- The exact compiler cuts a flush slab whose openings were round-tripped through world coordinates
-  at every tolerance from 1e-3 to 1e-13. It refused it at 1e-8 and wherever the 9.3e-10 the round
-  trip moved the openings by are features of their own (#457).
-- A region of two half-spaces that meet in a slab thinner than the tolerance cuts its subject, at
-  zero tolerance, where the cut at the tolerance is refused. It was refused as met only within the
-  tolerance, and still is where the cut at zero tolerance is refused too (#457).
-- A point within a millimetre of the end of a B-spline patch without pcurves is named on it, where
-  some ran out of search work (#499).
-- More booleans far from the origin have an exact result for their mesh to be measured against
-  (#461).
+- Every node either compiler does not compile is refused as `UnsupportedInput` with the name of its
+  family (`axiolid_model::NodeFamily`). The mesh compiler refused one that is no body as
+  `Unsupported`, with the operation alone, and the exact compiler named every curve or surface
+  relation alike (#212).
+- Requires `axiolid-model` 0.3.20, whose `NodeFamily` names a node.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

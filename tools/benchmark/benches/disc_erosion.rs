@@ -30,6 +30,9 @@
 //! deeper than the disc's `t` (0.2 m): `fast` at 2,002 and 10,002 corners,
 //! `exact` at 2,002.
 //!
+//! The cases of #483 take that room turned by 30 degrees (`turned`), its valleys
+//! on a line only up to rounding, in `fast` mode only.
+//!
 //! The cases of #345 take a floor (`floor`): a 3 m square whose bottom and
 //! top sides carry teeth 0.5 mm deep, eroded inner and outer by 1.4 m, 1.49 m and
 //! 1.6 m (which empties it) at 50,000, 100,000, 150,000 and 200,000
@@ -52,7 +55,7 @@
 //! sizes of #323's and #330's cases, an empty list to run none,
 //! `DISC_EROSION_MODES` (`exact`, `fast` or both) for #330's modes, and
 //! `DISC_EROSION_NEEDLE` (`exact`, `fast`, both or empty) for #340's modes,
-//! `DISC_EROSION_DEEP` the same for #428's, and `DISC_EROSION_RUNS` for fewer timed runs.
+//! `DISC_EROSION_DEEP` the same for #428's and #483's, and `DISC_EROSION_RUNS` for fewer timed runs.
 //!
 //! ```bash
 //! cargo bench -p axiolid-benchmark --bench disc_erosion
@@ -225,7 +228,7 @@ fn case(spec: &str) {
         "plain" => (0, 0.0),
         "flat" => ((corners - 2) / 4, 0.0),
         "needle" => ((corners - 2) / 4, NEEDLE_DEPTH),
-        "deep" => ((corners - 2) / 4, DEEP_DEPTH),
+        "deep" | "turned" => ((corners - 2) / 4, DEEP_DEPTH),
         _ => ((corners - 2) / 4, 5.0e-4),
     };
     let erode = parts[1] == "erode";
@@ -241,6 +244,10 @@ fn case(spec: &str) {
     let tolerance = Tolerance::new(1.0e-9, 1.0e-9).expect("a tolerance");
     let ring = if parts[0] == "floor" {
         floor(corners)
+    } else if parts[0] == "turned" {
+        let (s, c) = 30f64.to_radians().sin_cos();
+        let turn = |p: Point2| Point2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+        room(teeth, depth).into_iter().map(turn).collect()
     } else {
         room(teeth, depth)
     };
@@ -412,6 +419,9 @@ fn main() {
                 for n in NEEDLE_FAST {
                     if mode == "fast" || n <= NEEDLE_EXACT {
                         cases.push(format!("deep:{op}:{side}:{n}:{LARGE_RADIUS}:{mode}"));
+                    }
+                    if mode == "fast" {
+                        cases.push(format!("turned:{op}:{side}:{n}:{LARGE_RADIUS}:{mode}"));
                     }
                 }
             }

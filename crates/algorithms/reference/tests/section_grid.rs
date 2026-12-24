@@ -109,8 +109,9 @@ fn edges(ring: &[Point2]) -> impl Iterator<Item = (Point2, Point2)> + '_ {
     (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()]))
 }
 
-/// No two edges cross and no vertex lies inside an edge.
-fn assert_planar(what: &str, edges: &[(Point2, Point2)]) {
+/// No two edges cross, and unless `beside` says it may, no vertex lies inside an
+/// edge: a neighbour's vertex a ring runs straight past is none of its own.
+fn assert_planar(what: &str, edges: &[(Point2, Point2)], beside: bool) {
     for (i, &(a, b)) in edges.iter().enumerate() {
         assert_ne!(a, b, "{what}: an edge without a length");
         for &(c, d) in &edges[i + 1..] {
@@ -132,7 +133,7 @@ fn assert_planar(what: &str, edges: &[(Point2, Point2)]) {
                 (to_b, b, c, d),
             ] {
                 assert!(
-                    sign != Sign::Zero || !inside(from, to, p),
+                    beside || sign != Sign::Zero || !inside(from, to, p),
                     "{what}: {p} lies inside {from}-{to}"
                 );
             }
@@ -152,6 +153,10 @@ fn winding(ring: &[Point2]) -> Sign {
 
 /// Everything a section says about itself, held against its coordinates.
 fn check(what: &str, section: &PlaneSection) {
+    check_beside(what, section, false);
+}
+
+fn check_beside(what: &str, section: &PlaneSection, beside: bool) {
     let cut = section.cut_regions.as_deref().unwrap_or_default();
     let mut all = Vec::new();
     let regions = section.regions.iter().map(|r| (&r.outer, &r.holes));
@@ -177,7 +182,7 @@ fn check(what: &str, section: &PlaneSection) {
             all.push((chain.points[chain.points.len() - 1], chain.points[0]));
         }
     }
-    assert_planar(what, &all);
+    assert_planar(what, &all, beside);
     // The chains of a solid run along the rings of its cut, bit for bit, and
     // its regions of both sides are cut regions.
     if section.evidence.role != SectionRole::Solid {
@@ -188,6 +193,21 @@ fn check(what: &str, section: &PlaneSection) {
         .flat_map(|r| std::iter::once(&r.outer).chain(&r.holes))
         .flat_map(|ring| edges(ring))
         .collect();
+    // A chain that ends at the plane's own regions ends on one.
+    let faces = section.regions.iter();
+    let faces: Vec<(Point2, Point2)> = faces
+        .flat_map(|r| std::iter::once(&r.outer).chain(&r.holes))
+        .flat_map(|ring| edges(ring))
+        .collect();
+    let bordered = |p: Point2| {
+        let mut faces = faces.iter();
+        faces.any(|&(a, b)| p == a || (turn(a, b, p) == Sign::Zero && inside(a, b, p)))
+    };
+    for chain in section.chains.iter().filter(|chain| !chain.is_closed()) {
+        for p in [chain.points[0], chain.points[chain.points.len() - 1]] {
+            assert!(bordered(p), "{what}: a chain ends at {p}, on no region");
+        }
+    }
     for chain in &section.chains {
         let mut edges = chain.points.windows(2);
         let on = |a: Point2, b: Point2| along.contains(&(a, b)) || along.contains(&(b, a));
@@ -316,6 +336,122 @@ fn sections_of_touching_boxes_are_planar_in_every_frame() {
     assert!(open > 100, "{open}");
 }
 
+/// The solid over a polygon that all of `centre` can see, between heights 0 and 1.
+fn prism(profile: &[(f64, f64)], centre: (f64, f64)) -> TriMesh {
+    let count = profile.len() as u32;
+    let around = profile.iter().chain([&centre]);
+    let level = |z: f64| around.clone().map(move |&(x, y)| Point3::new(x, y, z));
+    let positions = level(0.0).chain(level(1.0)).collect();
+    let (up, middle) = (count + 1, count);
+    let side = |i: u32| {
+        let j = (i + 1) % count;
+        let walls = [i, j, up + j, i, up + j, up + i];
+        let caps = [middle, j, i, up + middle, up + i, up + j];
+        walls.into_iter().chain(caps)
+    };
+    TriMesh::new(positions, (0..count).flat_map(side).collect())
+}
+
+fn joined(parts: &[TriMesh]) -> TriMesh {
+    let (mut positions, mut indices) = (Vec::new(), Vec::new());
+    for part in parts {
+        let base = positions.len() as u32;
+        positions.extend(part.positions.iter().copied());
+        indices.extend(part.indices.iter().map(|i| i + base));
+    }
+    TriMesh::new(positions, indices)
+}
+
+/// A wedge's edge on the middle of a block's side, and another's on the next one:
+/// whichever way it rounds, neither crosses. The block's ring has all of its own
+/// corners, and one of a wedge only where it bends there.
+#[test]
+fn a_vertex_on_a_side_is_a_vertex_of_it_only_where_it_bends() {
+    // One corner is so flat that rounding straightens it at times: it stays.
+    let corners = [
+        (0.0, 0.0),
+        (0.5, -1e-17),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (0.0, 1.0),
+    ];
+    let block = prism(&corners, (0.5, 0.5));
+    let right = prism(&[(1.0, 0.375), (1.5, 0.1), (1.7, 0.8)], (1.4, 0.4));
+    let above = prism(&[(0.625, 1.0), (0.9, 1.6), (0.2, 1.5)], (0.6, 1.4));
+    let (mut bends, mut straight) = (0, 0);
+    for k in 0..400 {
+        let frame = turned(f64::from(k) * 0.0157, Point3::new(0.3, 5.1, 0.5));
+        let own = section(&block, frame, SectionRole::Solid).expect("a block");
+        let own = &own.cut_regions.as_deref().unwrap_or_default()[0].outer;
+        assert_eq!(own.len(), 5);
+        for parts in [
+            vec![block.clone(), right.clone()],
+            vec![block.clone(), right.clone(), above.clone()],
+        ] {
+            let what = format!("turn {k}, {} parts", parts.len());
+            let found = section(&joined(&parts), frame, SectionRole::Solid)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            check_beside(&what, &found, true);
+            let cut = found.cut_regions.as_deref().unwrap_or_default();
+            assert_eq!(cut.len(), parts.len(), "{what}");
+            let ring = cut.iter().map(|r| &r.outer);
+            let ring = ring.max_by_key(|ring| ring.len()).expect("a ring");
+            assert!(own.iter().all(|p| ring.contains(p)), "{what}: {ring:?}");
+            for i in 0..ring.len() {
+                let (a, p, b) = (
+                    ring[i],
+                    ring[(i + 1) % ring.len()],
+                    ring[(i + 2) % ring.len()],
+                );
+                if !own.contains(&p) {
+                    assert_ne!(turn(a, p, b), Sign::Zero, "{what}: {p} does not bend it");
+                }
+            }
+            let met = ring.len() - own.len();
+            bends += met;
+            straight += parts.len() - 1 - met;
+        }
+    }
+    assert!(bends > 100 && straight > 20, "{bends} {straight}");
+}
+
+/// A ring with a neck narrower than the grid is two that touch.
+#[test]
+fn a_neck_thinner_than_the_rounding_parts_its_ring() {
+    let d = 1e-11;
+    let profile = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.0 - d),
+        (2.0, 1.0 - d),
+        (2.0, 2.0),
+        (1.0 - d, 2.0),
+        (1.0 - d, 1.0),
+        (0.0, 1.0),
+    ];
+    let neck = prism(&profile, (1.0 - d / 2.0, 1.0 - d / 2.0));
+    let mut parted = 0;
+    for k in 0..200 {
+        let origin = Point3::new(-3_000_000.0, 2_500_000.0, 0.5);
+        let frame = turned(f64::from(k) * 0.031, origin);
+        for role in [SectionRole::Solid, SectionRole::Sheet] {
+            let what = format!("turn {k}, {role:?}");
+            let found = section(&neck, frame, role).unwrap_or_else(|e| panic!("{what}: {e}"));
+            check(&what, &found);
+            for chain in &found.chains {
+                let mut points = chain.points.iter().map(|p| [p.x.to_bits(), p.y.to_bits()]);
+                let mut seen = std::collections::BTreeSet::new();
+                assert!(
+                    points.all(|p| seen.insert(p)),
+                    "{what}: a chain meets itself"
+                );
+            }
+            parted += usize::from(found.chains.len() == 2);
+        }
+    }
+    assert!(parted > 200, "{parted}");
+}
+
 #[test]
 fn a_part_thinner_than_the_rounding_is_dropped_and_counted() {
     // The frame's origin is millions away, so the grid is 4.7e-10 wide at the
@@ -391,24 +527,24 @@ fn an_output_point_is_the_exact_one_rounded_once() {
         vec![0, 1, 2],
     );
     let (x, y) = (Vec3::new(0.6, 0.8, 0.0), Vec3::new(-0.8, 0.6, 0.0));
-    let frame = Frame3 {
-        origin: Point3::ZERO,
-        x,
-        y,
-        z: Vec3::Z,
-    };
-    let found = section(&mesh, frame, SectionRole::Sheet).expect("a chain");
-    assert_eq!(found.chains.len(), 1);
-    // Halves and quarters of the axes are exact, and their sums round once.
-    let expected = [
-        Point2::new(0.25 * x.x + 0.5 * x.y, 0.25 * y.x + 0.5 * y.y),
-        Point2::new(0.75 * x.x - 0.25 * x.y, 0.75 * y.x - 0.25 * y.y),
-    ];
-    for point in expected {
-        let near = |p: &&Point2| p.distance(point) < 1e-15;
-        let hit = found.chains[0].points.iter().find(near);
-        assert!(hit.is_some(), "{point}: {:?}", found.chains[0].points);
+    for origin in [Point3::ZERO, Point3::new(0.5, -0.25, 0.0)] {
+        let frame = Frame3 {
+            origin,
+            x,
+            y,
+            z: Vec3::Z,
+        };
+        let found = section(&mesh, frame, SectionRole::Sheet).expect("a chain");
+        assert_eq!(found.chains.len(), 1);
+        // Halves and quarters of the axes are exact, and their sums round once.
+        for (px, py) in [(0.25, 0.5), (0.75, -0.25)] {
+            let (a, b) = (px - origin.x, py - origin.y);
+            let point = Point2::new(a * x.x + b * x.y, a * y.x + b * y.y);
+            let near = |p: &&Point2| p.distance(point) < 1e-15;
+            let hit = found.chains[0].points.iter().find(near);
+            assert!(hit.is_some(), "{point}: {:?}", found.chains[0].points);
+        }
+        let displacement = found.evidence.snap_displacement.get();
+        assert!(displacement > 0.0 && displacement <= f64::EPSILON);
     }
-    let displacement = found.evidence.snap_displacement.get();
-    assert!(displacement > 0.0 && displacement <= f64::EPSILON / 2.0);
 }

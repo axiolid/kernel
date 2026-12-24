@@ -29,8 +29,19 @@
 //!
 //! Everything is combinatorial, so the answers are exact, and positions are never read.
 //!
-//! Not provided: *free* homotopy, where a closed path may leave its start, and whether a path
-//! deforms into one that does not cross itself.
+//! Two closed paths are *freely* homotopic when one slides onto the other with nothing held,
+//! which is when their words are conjugate (#530). For that question a torus less a disc is glued
+//! to each boundary, which makes every component closed and no two paths homotopic that were
+//! not. On a sphere any two are, on a torus two of equal sums, and on a surface of genus two or
+//! more those with one canonical walk (`quads.rs`). On a component that cannot be wound consistently
+//! a path that keeps its side is compared with both lifts of the other, and two that turn it over by
+//! their squares, but on the Klein bottle, where a square has many roots.
+//!
+//! A path deforms into one that does not cross itself when it goes round nothing twice and no two
+//! of the lines that lie over it in the surface's universal cover cross, which is when the ends of
+//! one do not lie across the other's. On genus two and more that is read off the canonical walks. On
+//! a component that cannot be wound consistently the lines are those of both lifts, and a path that
+//! turns it over is asked twice round.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -38,6 +49,7 @@ use axiolid_core::Point3;
 use axiolid_mesh::{ElementMap, FaceId, HalfedgeId, HalfedgeMesh, TriMesh, VertexId};
 use thiserror::Error;
 
+use crate::quads::{turned_alike, Quads};
 use crate::topology::{topology, TopologyError};
 
 /// Why a path could not be read.
@@ -75,9 +87,9 @@ pub enum PathError {
 }
 
 /// A generator or its inverse: `2k`, and `2k + 1` for the inverse.
-type Letter = u32;
+pub(crate) type Letter = u32;
 
-const fn inverse(letter: Letter) -> Letter {
+pub(crate) const fn inverse(letter: Letter) -> Letter {
     letter ^ 1
 }
 
@@ -88,8 +100,8 @@ enum Group {
     Free,
     /// Two generators that commute.
     Commutative,
-    /// One relator: its letters, and where in it each letter is.
-    Relator(Vec<Letter>, BTreeMap<Letter, usize>),
+    /// One relator: its letters, where in it each letter is, and the quads it makes.
+    Relator(Vec<Letter>, BTreeMap<Letter, usize>, Quads),
 }
 
 /// What an edge is worth in the group.
@@ -128,8 +140,8 @@ pub struct PathHomotopy {
     cover: HalfedgeMesh,
     /// The mesh's vertex under each of the cover's.
     under: Vec<u32>,
-    /// One of the cover's vertices over each of the mesh's.
-    over: BTreeMap<u32, VertexId>,
+    /// The two of the cover's vertices over each of the mesh's.
+    over: BTreeMap<u32, [VertexId; 2]>,
     sides: Vec<Side>,
     /// Per corner of a face, by its halfedge: how many letters of its polygon lie before it.
     corner: ElementMap<HalfedgeId, usize>,
@@ -138,6 +150,16 @@ pub struct PathHomotopy {
     /// The letters round each polygon.
     polygons: Vec<Vec<Letter>>,
     groups: Vec<Group>,
+    /// The mesh with a torus less a disc on each boundary, where it has one.
+    capped: Option<Box<PathHomotopy>>,
+}
+
+/// A lift of a path.
+struct Lift {
+    word: Vec<Letter>,
+    component: usize,
+    /// Whether it ends where it starts.
+    closes: bool,
 }
 
 impl PathHomotopy {
@@ -148,10 +170,17 @@ impl PathHomotopy {
     /// As [`topology`](fn@crate::topology).
     pub fn new(mesh: &TriMesh) -> Result<Self, TopologyError> {
         topology(mesh)?;
+        let mut this = Self::cut(mesh);
+        this.capped = capped(mesh).map(|closed| Box::new(Self::cut(&closed)));
+        Ok(this)
+    }
+
+    fn cut(mesh: &TriMesh) -> Self {
         let (cover, under) = double_cover(mesh);
         let mut over = BTreeMap::new();
         for (v, &base) in under.iter().enumerate() {
-            over.entry(base).or_insert(VertexId::new(v as u32));
+            let v = VertexId::new(v as u32);
+            over.entry(base).or_insert([v; 2])[1] = v;
         }
         let mut this = Self {
             sides: vec![Side::Crossed; cover.edge_count()],
@@ -162,6 +191,7 @@ impl PathHomotopy {
             cover,
             under,
             over,
+            capped: None,
         };
         let faces: Vec<FaceId> = this.cover.faces().collect();
         for seed in faces {
@@ -169,7 +199,7 @@ impl PathHomotopy {
                 this.cut_open(seed);
             }
         }
-        Ok(this)
+        this
     }
 
     /// Whether a closed path, each vertex joined to the next by an edge and the last the first
@@ -180,11 +210,11 @@ impl PathHomotopy {
     /// A path that is none, or not closed ([`PathError`]).
     pub fn contractible(&self, path: &[u32]) -> Result<bool, PathError> {
         let (&start, &end) = path.first().zip(path.last()).ok_or(PathError::Empty)?;
-        let (word, lifted, group) = self.word(path)?;
+        let lift = self.lift(path, 0)?;
         if start != end {
             return Err(PathError::NotClosed { start, end });
         }
-        Ok(lifted == self.over[&start] && group.is_none_or(|group| group.is_identity(word)))
+        Ok(lift.closes && self.groups[lift.component].is_identity(lift.word))
     }
 
     /// Whether two paths with the same ends deform into each other with their ends held.
@@ -194,7 +224,7 @@ impl PathHomotopy {
     /// A path that is none, and two whose ends differ ([`PathError`]).
     pub fn homotopic(&self, first: &[u32], second: &[u32]) -> Result<bool, PathError> {
         for path in [first, second] {
-            self.word(path)?;
+            self.lift(path, 0)?;
         }
         if first.first() != second.first() || first.last() != second.last() {
             return Err(PathError::EndsDiffer);
@@ -204,31 +234,223 @@ impl PathHomotopy {
         self.contractible(&round)
     }
 
-    /// A path's word, where its lift ends, and the group they are read in, none for a path that
-    /// stays at its start.
-    fn word(&self, path: &[u32]) -> Result<(Vec<Letter>, VertexId, Option<&Group>), PathError> {
+    /// Whether two closed paths deform into each other with nothing held: each may leave the
+    /// vertex it starts at. They are walked the way they are given, and on two components of the
+    /// surface they never do.
+    ///
+    /// ```
+    /// use axiolid_core::Point3;
+    /// use axiolid_inspect::PathHomotopy;
+    /// use axiolid_mesh::TriMesh;
+    ///
+    /// // An annulus of six triangles: 0, 1, 2 round the hole, 3, 4, 5 round the rim.
+    /// let ring = TriMesh::new(
+    ///     vec![Point3::ZERO; 6],
+    ///     vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5, 2, 5, 0, 0, 5, 3],
+    /// );
+    /// let paths = PathHomotopy::new(&ring)?;
+    /// assert_eq!(paths.freely_homotopic(&[0, 1, 2, 0], &[4, 5, 3, 4]), Ok(true));
+    /// assert_eq!(paths.freely_homotopic(&[0, 1, 2, 0], &[4, 3, 5, 4]), Ok(false));
+    /// # Ok::<(), axiolid_inspect::TopologyError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A path that is none, or not closed ([`PathError`]).
+    pub fn freely_homotopic(&self, first: &[u32], second: &[u32]) -> Result<bool, PathError> {
+        for path in [first, second] {
+            self.contractible(path)?;
+        }
+        let space = self.capped.as_deref().unwrap_or(self);
+        let one = space.lift(first, 0)?;
+        let others = [space.lift(second, 0)?, space.lift(second, 1)?];
+        let mut others = others.into_iter();
+        let group = &space.groups[one.component];
+        if one.closes {
+            // Over a path that keeps its side lie two, which the cover's turn exchanges.
+            return Ok(others.any(|other| {
+                other.closes
+                    && other.component == one.component
+                    && group.conjugate(&one.word, &other.word)
+            }));
+        }
+        let Some(other) = others.find(|o| !o.closes && o.component == one.component) else {
+            return Ok(false);
+        };
+        Ok(match group {
+            // The projective plane has one class that turns over.
+            Group::Free => true,
+            Group::Commutative => space.klein_conjugate(first, second)?,
+            // A glide has one root of each order, so the paths are conjugate where they are
+            // twice round, and those lifts close.
+            Group::Relator(..) => {
+                let twice = |path: &[u32]| [path, &path[1..]].concat();
+                debug_assert!(!other.closes);
+                let one = space.lift(&twice(first), 0)?;
+                let other = space.lift(&twice(second), 0)?;
+                group.conjugate(&one.word, &other.word)
+            }
+        })
+    }
+
+    /// Whether a closed path deforms, with nothing held, into one that does not cross or touch
+    /// itself. A path that shrinks to a point does.
+    ///
+    /// ```
+    /// use axiolid_core::Point3;
+    /// use axiolid_inspect::PathHomotopy;
+    /// use axiolid_mesh::TriMesh;
+    ///
+    /// // An annulus of six triangles: 0, 1, 2 round the hole, 3, 4, 5 round the rim.
+    /// let ring = TriMesh::new(
+    ///     vec![Point3::ZERO; 6],
+    ///     vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5, 2, 5, 0, 0, 5, 3],
+    /// );
+    /// let paths = PathHomotopy::new(&ring)?;
+    /// // Once round, over an edge there and back; and twice round.
+    /// assert_eq!(paths.homotopic_to_simple(&[0, 1, 4, 1, 2, 0]), Ok(true));
+    /// assert_eq!(paths.homotopic_to_simple(&[0, 1, 2, 0, 1, 2, 0]), Ok(false));
+    /// # Ok::<(), axiolid_inspect::TopologyError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A path that is none, or not closed ([`PathError`]).
+    pub fn homotopic_to_simple(&self, path: &[u32]) -> Result<bool, PathError> {
+        if self.contractible(path)? {
+            return Ok(true);
+        }
+        let space = self.capped.as_deref().unwrap_or(self);
+        // One that turns the surface over is simple where the boundary of the band about it is,
+        // which goes round twice and lies on the cover.
+        let once = space.lift(path, 0)?;
+        let twice = [path, &path[1..]].concat();
+        let path = if once.closes { path } else { &twice };
+        let one = space.lift(path, 0)?;
+        let other = space.lift(path, 1)?;
+        let turns = other.component == one.component;
+        Ok(match &space.groups[one.component] {
+            // One that does not shrink, of the projective plane.
+            Group::Free => true,
+            // A line of the plane that covers it is straight, and carried by the cover's turn to
+            // one that meets it unless they run one way or opposite ways.
+            Group::Commutative => {
+                let (a, b) = (sums(&one.word), sums(&other.word));
+                common([a[0], 0], [a[1], 0])[0].abs() == 1
+                    && (!turns || a == b || a == b.map(|x| -x))
+            }
+            Group::Relator(_, _, quads) => {
+                let walk = quads.canonical(&one.word);
+                !Quads::repeats(&walk)
+                    && !quads.crosses(&walk, &walk)
+                    && !(turns && quads.crosses(&walk, &quads.canonical(&other.word)))
+            }
+        })
+    }
+
+    /// Whether two closed paths of a Klein bottle that turn it over are freely homotopic.
+    ///
+    /// A square there has many roots. With `x` and `y` over the paths' starts and `p` a path of
+    /// the cover, a torus, from `x` to `y`, going round by the first, by `p` as the turn `r` of
+    /// the cover carries it, back by the second and back by `p` is a closed path `d`. Conjugating the
+    /// first by a loop `h` of the torus moves `d` by `h - r(h)`, so they are conjugate where `d`
+    /// is one of these; conjugating by a loop that turns over is by one of the torus after the first
+    /// path itself.
+    fn klein_conjugate(&self, first: &[u32], second: &[u32]) -> Result<bool, PathError> {
+        let (x, y) = (self.over[&first[0]][0], self.over[&second[0]][0]);
+        let worth = |step: HalfedgeId| {
+            let mut word = Vec::new();
+            self.append(step, &mut word);
+            sums(&word)
+        };
+        // The step over the same edge of the mesh, on the other sheet.
+        let turned = |step: HalfedgeId| {
+            let (from, to) = (self.cover.source(step), self.cover.target(step));
+            let base = self.under[from.index()];
+            let [a, b] = self.over[&base];
+            let other = if a == from { b } else { a };
+            let to = self.under[to.index()];
+            self.step(other, to)
+                .expect("the cover's turn keeps its edges")
+        };
+        // `h - r(h)` of every loop `h`: along a tree, and round by each other edge.
+        let mut reached: BTreeMap<VertexId, ([i64; 2], Option<HalfedgeId>)> = BTreeMap::new();
+        reached.insert(x, ([0; 2], None));
+        let mut queue = VecDeque::from([x]);
+        let mut moved = [0i64; 2];
+        while let Some(v) = queue.pop_front() {
+            for step in self.cover.outgoing_halfedges(v) {
+                let (there, back) = (worth(step), worth(turned(step)));
+                let to = [0, 1].map(|k| reached[&v].0[k] + there[k] - back[k]);
+                let next = self.cover.target(step);
+                if let Some((known, _)) = reached.get(&next) {
+                    moved = common(moved, [0, 1].map(|k| to[k] - known[k]));
+                } else {
+                    reached.insert(next, (to, Some(step)));
+                    queue.push_back(next);
+                }
+            }
+        }
+        let mut between = vec![self.under[y.index()]];
+        let mut at = y;
+        while let Some(step) = reached[&at].1 {
+            at = self.cover.source(step);
+            between.push(self.under[at.index()]);
+        }
+        // `between` runs from the second path's start to the first's.
+        let mut round = first.to_vec();
+        round.extend(between.iter().rev().skip(1));
+        round.extend(second.iter().rev().skip(1));
+        round.extend(between.iter().skip(1));
+        let round = self.lift(&round, 0)?;
+        debug_assert!(round.closes);
+        let sum = sums(&round.word);
+        Ok(match (0..2).find(|&k| moved[k] != 0) {
+            None => sum == [0; 2],
+            Some(k) => {
+                let times = sum[k] / moved[k];
+                sum == moved.map(|m| m * times)
+            }
+        })
+    }
+
+    /// The step of the cover from `at` to a vertex over `to`, one at most: the edges over one of
+    /// the mesh lead to different vertices.
+    fn step(&self, at: VertexId, to: u32) -> Option<HalfedgeId> {
+        self.cover
+            .outgoing_halfedges(at)
+            .find(|&h| self.under[self.cover.target(h).index()] == to)
+    }
+
+    /// The lift of a path from one of the two points over its start.
+    fn lift(&self, path: &[u32], sheet: usize) -> Result<Lift, PathError> {
         let start = *path.first().ok_or(PathError::Empty)?;
-        let mut at = *self
+        let from = self
             .over
             .get(&start)
-            .ok_or(PathError::OffSurface { vertex: start })?;
+            .ok_or(PathError::OffSurface { vertex: start })?[sheet];
+        let mut at = from;
         let mut word = Vec::new();
-        let mut group = None;
+        // Any face at the start is on its component.
+        let face = self
+            .cover
+            .outgoing_halfedges(at)
+            .find_map(|h| self.cover.face(h));
+        let mut component = self.face[face.expect("a vertex has a face").index()].1;
         for pair in path.windows(2) {
             let [from, to] = [pair[0], pair[1]];
             if !self.over.contains_key(&to) {
                 return Err(PathError::OffSurface { vertex: to });
             }
-            // The edges over one of the mesh lead to different vertices.
-            let step = self
-                .cover
-                .outgoing_halfedges(at)
-                .find(|&h| self.under[self.cover.target(h).index()] == to)
-                .ok_or(PathError::NotAnEdge { from, to })?;
-            group = Some(&self.groups[self.append(step, &mut word)]);
+            let step = self.step(at, to).ok_or(PathError::NotAnEdge { from, to })?;
+            component = self.append(step, &mut word);
             at = self.cover.target(step);
         }
-        Ok((word, at, group))
+        Ok(Lift {
+            word,
+            component,
+            closes: at == from,
+        })
     }
 
     /// Append what a halfedge is worth, and say which component it is on.
@@ -345,7 +567,8 @@ impl PathHomotopy {
         } else {
             let relator = self.polygons[self.polygons.len() - 1].clone();
             let places = relator.iter().enumerate().map(|(k, &l)| (l, k)).collect();
-            Group::Relator(relator, places)
+            let quads = Quads::new(&relator);
+            Group::Relator(relator, places, quads)
         });
     }
 
@@ -405,9 +628,98 @@ impl Group {
                 }
                 sums.values().all(|&sum| sum == 0)
             }
-            Self::Relator(relator, places) => dehn(cancelled(word), relator, places),
+            Self::Relator(relator, places, _) => dehn(cancelled(word), relator, places),
         }
     }
+
+    /// Whether two words are conjugate, in the group of a closed surface.
+    fn conjugate(&self, first: &[Letter], second: &[Letter]) -> bool {
+        match self {
+            // A sphere's: nothing but the identity.
+            Self::Free => true,
+            Self::Commutative => {
+                let back = second.iter().rev().map(|&l| inverse(l));
+                self.is_identity(first.iter().copied().chain(back).collect())
+            }
+            Self::Relator(_, _, quads) => {
+                turned_alike(&quads.canonical(first), &quads.canonical(second))
+            }
+        }
+    }
+}
+
+/// How often each of two generators is in a word, its inverse counted off.
+fn sums(word: &[Letter]) -> [i64; 2] {
+    let mut sum = [0; 2];
+    for letter in word {
+        sum[(letter / 2) as usize] += 1 - 2 * i64::from(letter & 1);
+    }
+    sum
+}
+
+/// What two parallel vectors are both multiples of, the longest such.
+fn common(mut a: [i64; 2], mut b: [i64; 2]) -> [i64; 2] {
+    while let Some(k) = (0..2).find(|&k| b[k] != 0) {
+        let times = a[k] / b[k];
+        (a, b) = (b, [0, 1].map(|i| a[i] - times * b[i]));
+    }
+    a
+}
+
+/// The mesh with a torus less a disc glued to each boundary, none where it has no boundary.
+///
+/// The old surface's paths deform into each other on the new one exactly where they did: a
+/// boundary that is not shrunk is not shrunk by it, and one that bounded a disc still does.
+/// So every component is closed, and there is one way to decide free homotopy.
+fn capped(mesh: &TriMesh) -> Option<TriMesh> {
+    let mut uses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for t in mesh.triangles() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *uses.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let mut beside: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for (&(a, b), _) in uses.iter().filter(|&(_, &count)| count == 1) {
+        beside.entry(a).or_default().push(b);
+        beside.entry(b).or_default().push(a);
+    }
+    let mut closed = mesh.clone();
+    while let Some((&start, _)) = beside.iter().next() {
+        // Each vertex of a boundary has two edges of it.
+        let mut rim = vec![start];
+        let mut from = start;
+        let mut at = beside[&start][0];
+        while at != start {
+            rim.push(at);
+            let next = beside[&at].iter().copied().find(|&v| v != from);
+            (from, at) = (at, next.expect("a boundary goes on"));
+        }
+        for v in &rim {
+            beside.remove(v);
+        }
+        // The torus on seven vertices, less the triangle 0, 1, 3, and a collar to it.
+        let base = closed.positions.len() as u32;
+        closed.positions.extend([Point3::ZERO; 7]);
+        for i in 0..7u32 {
+            let around = |by: u32| base + (i + by) % 7;
+            if i != 0 {
+                closed.indices.extend([around(0), around(1), around(3)]);
+            }
+            closed.indices.extend([around(0), around(3), around(2)]);
+        }
+        let hole = [base, base + 1, base + 3];
+        let count = rim.len();
+        let nearest = |i: usize| hole[(i % count) * 3 / count];
+        for i in 0..count {
+            let next = rim[(i + 1) % count];
+            closed.indices.extend([rim[i], next, nearest(i)]);
+            if nearest(i) != nearest(i + 1) {
+                closed.indices.extend([next, nearest(i + 1), nearest(i)]);
+            }
+        }
+    }
+    (closed.positions.len() > mesh.positions.len()).then_some(closed)
 }
 
 /// A word with each letter beside its inverse taken out.
@@ -619,5 +931,174 @@ mod tests {
             );
         }
         assert!((1500..3500).contains(&trivial), "{trivial}");
+    }
+
+    /// The canonical walks against the group itself: all words of up to three letters, and every
+    /// conjugate of each by up to three letters among them, as isometries. Two have one walk exactly
+    /// where some chain of those conjugations joins them.
+    #[test]
+    fn a_walk_is_shared_by_the_conjugate_isometries_only() {
+        let relator: Vec<Letter> = vec![0, 3, 4, 7, 1, 2, 5, 6];
+        let quads = Quads::new(&relator);
+        let of = |word: &[Letter]| {
+            word.iter()
+                .fold([[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], |m, &l| {
+                    times(&m, &pairing(f64::from(l / 2) + 4.0 * f64::from(l & 1)))
+                })
+        };
+        // The isometry, which is a matrix up to its sign, to a few digits.
+        let key = |m: &Matrix| {
+            let digits = [m[0][0], m[0][1], m[0][2], m[0][3]].map(|x| (x * 1e4).round() as i64);
+            digits.max(digits.map(|x| -x))
+        };
+        let mut words: Vec<Vec<Letter>> = vec![vec![]];
+        let mut from = 0;
+        for _ in 0..3 {
+            let to = words.len();
+            for k in from..to {
+                for letter in 0..8 {
+                    let word = [&words[k][..], &[letter]].concat();
+                    if cancelled(word.clone()).len() == word.len() {
+                        words.push(word);
+                    }
+                }
+            }
+            from = to;
+        }
+        assert_eq!(words.len(), 1 + 8 + 56 + 392);
+        let isometries: Vec<Matrix> = words.iter().map(|w| of(w)).collect();
+        let mut named: BTreeMap<[i64; 4], usize> = BTreeMap::new();
+        for (k, m) in isometries.iter().enumerate() {
+            named.entry(key(m)).or_insert(k);
+        }
+        let mut parent: Vec<usize> = (0..words.len()).collect();
+        for (k, m) in isometries.iter().enumerate() {
+            crate::topology::union(&mut parent, k, named[&key(m)]);
+            for by in &words {
+                let back: Vec<Letter> = by.iter().rev().map(|&l| inverse(l)).collect();
+                let moved = times(&times(&of(by), m), &of(&back));
+                if let Some(&other) = named.get(&key(&moved)) {
+                    crate::topology::union(&mut parent, k, other);
+                }
+            }
+        }
+        let walks: Vec<Vec<usize>> = words.iter().map(|w| quads.canonical(w)).collect();
+        let mut classes = std::collections::BTreeSet::new();
+        for i in 0..words.len() {
+            let class = crate::topology::find(&mut parent, i);
+            classes.insert(class);
+            for j in 0..i {
+                let one = class == crate::topology::find(&mut parent, j);
+                let alike = turned_alike(&walks[i], &walks[j]);
+                assert_eq!(alike, one, "{:?} {:?}", words[i], words[j]);
+            }
+        }
+        assert!(classes.len() > 100, "{}", classes.len());
+    }
+
+    /// Crossing lines against the geodesics of the hyperbolic disc: the lines over a closed walk
+    /// are the axes of its isometry's conjugates, and two cross where their ends are apart on the
+    /// circle.
+    #[test]
+    fn lines_cross_where_the_axes_do() {
+        let relator: Vec<Letter> = vec![0, 3, 4, 7, 1, 2, 5, 6];
+        let quads = Quads::new(&relator);
+        let of = |word: &[Letter]| {
+            word.iter()
+                .fold([[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], |m, &l| {
+                    times(&m, &pairing(f64::from(l / 2) + 4.0 * f64::from(l & 1)))
+                })
+        };
+        let back =
+            |word: &[Letter]| -> Vec<Letter> { word.iter().rev().map(|&l| inverse(l)).collect() };
+        // Where `z -> (a z + b) / (b* z + a*)` ends: `z = (i Im a +- sqrt(|b|^2 - Im a^2)) / b*`.
+        let ends = |m: &Matrix| {
+            let (im, b) = (m[0][1], (m[0][2], m[0][3]));
+            let root = (b.0 * b.0 + b.1 * b.1 - im * im).max(0.0).sqrt();
+            [root, -root].map(|r| (r * b.1 + im * b.0).atan2(r * b.0 - im * b.1))
+        };
+        let mut ball: Vec<Vec<Letter>> = vec![vec![]];
+        ball.extend((0..8).map(|l| vec![l]));
+        ball.extend((0..64).map(|k| vec![k / 8, k % 8]));
+        let mut state = 0x0531_u64;
+        let mut random = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) as usize % n
+        };
+        let (mut crossing, mut apart) = (0, 0);
+        for case in 0..4000 {
+            let word: Vec<Letter> = if case < 456 {
+                // Every word of up to three letters.
+                let mut k = case;
+                let mut word = Vec::new();
+                for length in 1..=3 {
+                    let count = 8usize.pow(length);
+                    if k < count {
+                        word = (0..length)
+                            .map(|d| (k / 8usize.pow(d) % 8) as Letter)
+                            .collect();
+                        break;
+                    }
+                    k -= count;
+                }
+                word
+            } else {
+                (0..4 + random(5)).map(|_| random(8) as Letter).collect()
+            };
+            let walk = quads.canonical(&word);
+            if walk.is_empty() {
+                continue;
+            }
+            // The shortest word there is, by its spokes, so that its axis stays near.
+            let short: Vec<Letter> = walk
+                .chunks(2)
+                .flat_map(|c| {
+                    let (from, to) = (c[0], c[1]);
+                    let run = (to + 8 - from) % 8;
+                    if run <= 4 {
+                        (0..run)
+                            .map(|k| relator[(from + k) % 8])
+                            .collect::<Vec<_>>()
+                    } else {
+                        (0..8 - run)
+                            .map(|k| inverse(relator[(from + 7 - k) % 8]))
+                            .collect()
+                    }
+                })
+                .collect();
+            let m = of(&short);
+            let axis = ends(&m);
+            let want = (0..short.len()).any(|i| {
+                (0..short.len()).any(|j| {
+                    ball.iter().any(|b| {
+                        let g = [&short[..i], b, &back(&short[..j])].concat();
+                        let other = ends(&times(&times(&of(&g), &m), &of(&back(&g))));
+                        let turn = core::f64::consts::TAU;
+                        let between = |x: f64| {
+                            (x - axis[0]).rem_euclid(turn) < (axis[1] - axis[0]).rem_euclid(turn)
+                        };
+                        let near = |x: f64| {
+                            axis.iter().any(|a| {
+                                let d = (x - a).rem_euclid(turn);
+                                d.min(turn - d) < 1e-5
+                            })
+                        };
+                        !near(other[0]) && !near(other[1]) && between(other[0]) != between(other[1])
+                    })
+                })
+            });
+            assert_eq!(quads.crosses(&walk, &walk), want, "{word:?}: {walk:?}");
+            let reverse = quads.canonical(&back(&word));
+            assert_eq!(
+                quads.crosses(&walk, &reverse),
+                want,
+                "{word:?}: {reverse:?}"
+            );
+            crossing += usize::from(want);
+            apart += usize::from(!want);
+        }
+        assert!(crossing > 2000 && apart > 300, "{crossing} {apart}");
     }
 }

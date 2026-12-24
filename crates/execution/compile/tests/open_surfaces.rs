@@ -494,8 +494,9 @@ fn an_unbounded_surface_is_still_refused() {
     let graph = b.finish(vec![root]).unwrap();
     assert!(matches!(
         compiler().compile_mesh(&graph, root, &options()),
-        Err(GeomError::Unsupported {
+        Err(GeomError::UnsupportedInput {
             operation: Operation::SurfaceEvaluation,
+            input: "surface",
             ..
         })
     ));

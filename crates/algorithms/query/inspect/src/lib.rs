@@ -16,6 +16,7 @@ pub mod genus;
 pub mod homotopy;
 pub mod overlap;
 pub mod planes;
+mod quads;
 pub mod sheet;
 pub mod sight;
 pub mod topology;

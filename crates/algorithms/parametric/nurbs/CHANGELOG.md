@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-23
+
+### Changed
+
+- The roots of a second field along a traced section are decided where it is flat: next to a
+  crossing, or where a contact of high order lies a little off zero. They were refused as
+  `ExactCurveRefusal::Undecided`, as were contacts of orders 7 and 8 on trigonometric fields
+  (#451, ADR 0077).
+
 ## [0.3.14] - 2026-12-23
 
 ### Fixed

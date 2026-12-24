@@ -1455,6 +1455,19 @@ fn a_needle_wall_of_mixed_mouths_states_its_widest_needle() {
 /// edges, and the needles are filled.
 #[test]
 fn the_fast_mode_on_seeded_needle_walls_keeps_its_side() {
+    assert!(seeded_needle_walls(false) <= CORNERS_428);
+}
+
+/// The same walls turned by any angle and written to a micrometre, so that their
+/// valleys lie on a line only up to that (#483).
+#[test]
+fn the_fast_mode_on_seeded_needle_walls_turned_and_rounded_keeps_its_side() {
+    let corners = seeded_needle_walls(true);
+    assert!(corners <= CORNERS_483, "{corners} corners");
+}
+
+/// The corners of all the results.
+fn seeded_needle_walls(turned: bool) -> usize {
     let mut state = 0x0428_u64;
     let mut next = || {
         state = state
@@ -1523,6 +1536,27 @@ fn the_fast_mode_on_seeded_needle_walls_keeps_its_side() {
         let radius = 0.15 + next();
         let budget = [1e-4, 1e-3, 1e-2][(next() * 3.0) as usize];
         let (erode, outer) = (next() < 0.5, next() < 0.5);
+        let (s, c) = if turned {
+            (1.0 + 6.0 * f64::from(seed as u32)).sin_cos()
+        } else {
+            (0.0, 1.0)
+        };
+        let place = |p: Point2| Point2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+        let written = |r: &Ring| Ring {
+            points: r
+                .points
+                .iter()
+                .map(|&p| (place(p) * 1e6).round() / 1e6)
+                .collect(),
+        };
+        let polygon = if turned {
+            Polygon {
+                outer: written(&polygon.outer),
+                holes: polygon.holes.iter().map(written).collect(),
+            }
+        } else {
+            polygon
+        };
         let Ok(r) = Region::new(vec![polygon], tol()) else {
             continue;
         };
@@ -1534,6 +1568,7 @@ fn the_fast_mode_on_seeded_needle_walls_keeps_its_side() {
             Point2::new(w + 2.0, h + 2.0),
             POINTS_428,
         );
+        points.iter_mut().for_each(|p| *p = place(*p));
         for edges in fast.boundary_rings() {
             let n = edges.points.len();
             for i in 0..n {
@@ -1556,9 +1591,11 @@ fn the_fast_mode_on_seeded_needle_walls_keeps_its_side() {
             .sum::<usize>();
     }
     assert!(cases > CASES_428 * 9 / 10, "{cases} valid cases");
-    assert!(corners <= CORNERS_428, "{corners} corners");
+    println!("{cases} cases, {corners} corners, turned {turned}");
+    corners
 }
 
 const CASES_428: usize = 60;
 const POINTS_428: usize = 800;
 const CORNERS_428: usize = 3_000;
+const CORNERS_483: usize = 3_000;

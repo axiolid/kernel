@@ -4546,6 +4546,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.15 - 2026-12-23
+
+### Added
+
+- `PathHomotopy::freely_homotopic`: whether two closed paths deform into each other with nothing
+  held, and `PathHomotopy::homotopic_to_simple`: whether one deforms into a cycle that does not
+  cross itself, exactly, on every two-manifold triangle mesh (#530).
+
 ### 0.3.14 - 2026-12-23
 
 ### Added
@@ -5620,6 +5628,25 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.63 - 2026-12-23
+
+### Added
+
+- A B-rep face on a ruled surface whose sides meet at an end closes there, with or without
+  pcurves, with a certified deviation: two arcs with the same ends bound a face, for one. An edge
+  into such an end was refused as running into a collapsed ruling. A ruling of no length between
+  the ends is refused as before (#502).
+- `ReferenceMeshCompiler::compile_mesh_located` and `ReferenceExactCompiler::compile_exact_located`:
+  a refusal with the node of the graph it arose at (#211, ADR 0116).
+
+### Changed
+
+- Every node either compiler does not compile is refused as `UnsupportedInput` with the name of its
+  family (`axiolid_model::NodeFamily`). The mesh compiler refused one that is no body as
+  `Unsupported`, with the operation alone, and the exact compiler named every curve or surface
+  relation alike (#212).
+- Requires `axiolid-model` 0.3.20, whose `NodeFamily` names a node.
 
 ### 0.3.62 - 2026-12-23
 
@@ -8606,6 +8633,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-model
 
+### 0.3.20 - 2026-12-23
+
+### Added
+
+- `NodeFamily`: the kind of a node, of a relation or a solid operation the kind of that, with a name
+  and `NodeFamily::ALL`; `family()` on `GeometryNode`, `CurveRelation`, `SurfaceRelation` and
+  `SolidOperation` (#212, ADR 0116).
+- `GeometryGraph::reachable`: what a set of roots is built from, each node once and after those it
+  refers to. `NodeTable`: a value per node of one graph, kept beside it, for what an importer knows
+  of a node (#211).
+
 ### 0.3.19 - 2026-11-13
 
 ### Changed
@@ -9007,6 +9045,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-nurbs
 
+### 0.3.15 - 2026-12-23
+
+### Changed
+
+- The roots of a second field along a traced section are decided where it is flat: next to a
+  crossing, or where a contact of high order lies a little off zero. They were refused as
+  `ExactCurveRefusal::Undecided`, as were contacts of orders 7 and 8 on trigonometric fields
+  (#451, ADR 0077).
+
 ### 0.3.14 - 2026-12-23
 
 ### Fixed
@@ -9370,6 +9417,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.7 - 2026-12-23
+
+### Changed
+
+- `MorphologyMode::Fast` joins needles deeper than the disc across valleys that lie off a common
+  line by up to half the budget, as on a wall turned by 30 degrees or written to a micrometre: 2,500
+  such needles leave 6 to 81 corners instead of 267 to 432, with a smaller excess (#483, ADR 0087).
 
 ### 0.4.6 - 2026-12-23
 

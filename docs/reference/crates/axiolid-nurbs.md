@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.14 (2026-12-23) |
+| Latest release | 0.3.15 (2026-12-23) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,13 +42,13 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.14 (2026-12-23):
+Latest release, 0.3.15 (2026-12-23):
 
-### Fixed
+### Changed
 
-- `invert_surface_certified` and its periodic form name a point where every box that may hold the
-  closest one lies within the parameter tolerance. A gap between such boxes was refused as
-  `Ambiguous`, though a kept box need not hold a minimizer: points beside the collapsed edge of a
-  patch were refused (#499).
+- The roots of a second field along a traced section are decided where it is flat: next to a
+  crossing, or where a contact of high order lies a little off zero. They were refused as
+  `ExactCurveRefusal::Undecided`, as were contacts of orders 7 and 8 on trigonometric fields
+  (#451, ADR 0077).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

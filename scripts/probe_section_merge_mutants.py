@@ -30,6 +30,7 @@ D = "crates/execution/dispatch/src/section_request.rs"
 TESTS = [
     ["-p", "axiolid-reference", "--test", "section_request"],
     ["-p", "axiolid-reference", "--test", "section_conformance"],
+    ["-p", "axiolid-reference", "--test", "section_grid"],
     ["-p", "axiolid-reference", "--lib", "section"],
     ["-p", "axiolid-dispatch", "--all-features", "--test", "mesh_section_contract"],
     ["-p", "axiolid-exact-arrangement"],

@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-23
+
+### Added
+
+- `NodeFamily`: the kind of a node, of a relation or a solid operation the kind of that, with a name
+  and `NodeFamily::ALL`; `family()` on `GeometryNode`, `CurveRelation`, `SurfaceRelation` and
+  `SolidOperation` (#212, ADR 0116).
+- `GeometryGraph::reachable`: what a set of roots is built from, each node once and after those it
+  refers to. `NodeTable`: a value per node of one graph, kept beside it, for what an importer knows
+  of a node (#211).
+
 ## [0.3.19] - 2026-11-13
 
 ### Changed

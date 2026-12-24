@@ -1,4 +1,4 @@
-"""Mutation probe for the homotopy of paths on a mesh (#144, ledger row D20).
+"""Mutation probe for the homotopy of paths on a mesh (#144, #530, ledger row D20).
 
 Each mutant misreads a path on the double cover, cuts the surface open wrongly, or solves the
 word problem of the wrong group. Each must turn `tests/homotopy.rs` red, whose oracle is the
@@ -8,11 +8,12 @@ Dehn's algorithm against the isometries of the hyperbolic octagon.
 import probe_lib
 
 H = "crates/algorithms/query/inspect/src/homotopy.rs"
+Q = "crates/algorithms/query/inspect/src/quads.rs"
 TESTS = ["-p", "axiolid-inspect", "--lib", "--test", "homotopy"]
 
 MUTANTS = [
     ("a lift that need not close", H,
-     "        Ok(lifted == self.over[&start] && ", "        Ok((lifted == lifted) && "),
+     "        Ok(lift.closes && ", "        Ok((lift.closes || true) && "),
     ("a second path run forward", H,
      "        let back = second.iter().rev().skip(1);", "        let back = second.iter().skip(1);"),
     ("ends that differ compared", H,
@@ -60,6 +61,43 @@ MUTANTS = [
      "            if sheet == 1 {", "            if sheet == 2 {"),
     ("a letter not cancelled", H,
      "        if out.last() == Some(&inverse(letter)) {", "        if out.is_empty() && out.last() == Some(&inverse(letter)) {"),
+    ("a boundary not capped", H,
+     "        this.capped = capped(mesh).map(|closed| Box::new(Self::cut(&closed)));\n", ""),
+    ("one lift compared", H,
+     "        let others = [space.lift(second, 0)?, space.lift(second, 1)?];",
+     "        let others = [space.lift(second, 0)?, space.lift(second, 0)?];"),
+    ("paths on two components compared", H,
+     "                    && other.component == one.component\n                    && group", "                    && group"),
+    ("a glide on the Klein bottle taken for its square", H,
+     "            Group::Commutative => space.klein_conjugate(first, second)?,",
+     "            Group::Commutative => true,"),
+    ("the Klein bottle's loops moved by none", H,
+     "                    moved = common(moved, [0, 1].map(|k| to[k] - known[k]));",
+     "                    let _ = (&mut moved, known);"),
+    ("a spur left in a walk", Q,
+     "            if let Some(i) = turns.iter().position(|&t| t == 0) {",
+     "            if let Some(i) = turns.iter().position(|&t| t == 0).filter(|&i| i + 1 < len) {"),
+    ("a stretch shortened on one side only", Q,
+     "            for [end, between] in [[1, 2], [n - 1, n - 2]] {", "            for [end, between] in [[1, 2]] {"),
+    ("a push too many round the whole walk", Q,
+     "let pushes = (row + 1).min(len - 1);", "let pushes = row + 1;"),
+    ("a row round the whole walk kept", Q,
+     "            } else if turns.iter().all(|&t| t == 2) {", "            } else if false {"),
+    ("walks compared from one start", Q,
+     "                .step_by(2)\n                .any(|k| a[k..]", "                .take(1)\n                .any(|k| a[k..]"),
+    ("a path round twice called simple", H,
+     "                !Quads::repeats(&walk)\n                    && ", "                true && "),
+    ("one lift asked for crossings", H,
+     "                    && !(turns && quads", "                    && !(turns && false && quads"),
+    ("a path that turns over asked once round", H,
+     "        let path = if once.closes { path } else { &twice };", "        let _ = (&once, &twice);"),
+    ("a line's side taken at its first parting", Q,
+     "            if d != self.turned(along, !right, m) {", "            if true {"),
+    ("the row on the wrong side", Q,
+     "        let right = way < 0;", "        let right = way > 0;"),
+    ("a row that ends in a shared point not followed", Q,
+     "                if next(p) == rung {\n                    p += way;\n                    continue 'shared;",
+     "                if next(p) == rung {\n                    return Some(false);"),
 ]
 
 probe_lib.main(MUTANTS, tests=[TESTS], timeout=600, reject_uncompiled=True, baseline=True)

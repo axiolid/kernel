@@ -33,7 +33,7 @@ G = "crates/representations/modeling/graph/src/wire.rs"
 R = "crates/execution/compile/src/ruled.rs"
 M = "crates/execution/compile/src/compiler.rs"
 F = "crates/execution/compile/src/brep/view.rs"
-E = "crates/execution/compile/src/exact.rs"
+N = "crates/representations/modeling/graph/src/family.rs"
 B = "crates/execution/compile/src/bounded.rs"
 
 RULED = ["-p", "axiolid-model", "--all-features", "--test", "ruled_surface"]
@@ -132,9 +132,9 @@ MUTANTS = [
      "        Some(GeometryNode::SurfaceRelation(node)) => relation_support(graph, node)?",
      "        Some(GeometryNode::SurfaceRelation(node)) if false => relation_support(graph, node)?",
      [SHEET]),
-    ("the exact compiler names a surface relation as a surface", E,
-     '        GeometryNode::SurfaceRelation(_) => "surface relation",',
-     '        GeometryNode::SurfaceRelation(_) => "surface",', [SHEET]),
+    ("a ruled surface is named as a surface", N,
+     "            Self::Ruled { .. } => NodeFamily::RuledSurface,",
+     "            Self::Ruled { .. } => NodeFamily::Surface,", [SHEET]),
     ("a curve-bounded basis that is a relation is a malformed graph again", B,
      "        Some(GeometryNode::SurfaceRelation(_)) => {",
      "        Some(GeometryNode::SurfaceRelation(_)) if false => {", [SHEET]),

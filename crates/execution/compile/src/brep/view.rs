@@ -25,7 +25,7 @@
 //! pcurve handles of the B-rep, so an edge shared by several uses keeps the
 //! pcurve of the smallest handle ([`super::edges`]).
 
-use super::exchange::Exchanged;
+use super::exchange::{Exchanged, Read};
 use super::support::Support;
 use crate::surface_relation::RelationSurface;
 use axiolid_brep::{Curve2Id, ExactBRep, SurfaceId};
@@ -51,8 +51,12 @@ pub(crate) struct Pcurve<'a> {
 
 /// The faces of a graph B-rep read with their parameters exchanged, for [`from_graph`].
 pub(crate) fn exchanged_in_graph(brep: &BRep<NodeId>, graph: &GeometryGraph) -> Exchanged<NodeId> {
-    let surface = |id| match graph.get(id) {
-        Some(GeometryNode::Surface(surface)) => Some(surface),
+    let surface = |id| match graph.get(id)? {
+        GeometryNode::Surface(surface) => Read::of_surface(surface),
+        // A relation that cannot be read is refused by [`from_graph`].
+        GeometryNode::SurfaceRelation(node) => {
+            Read::of_relation(relation_support(graph, node).ok()??)
+        }
         _ => None,
     };
     let pcurve = |id| match graph.get(id) {
@@ -66,7 +70,7 @@ pub(crate) fn exchanged_in_graph(brep: &BRep<NodeId>, graph: &GeometryGraph) -> 
 pub(crate) fn exchanged_in_exact(exact: &ExactBRep) -> Exchanged<SurfaceId> {
     Exchanged::of(
         exact.topology(),
-        |id| exact.surfaces().get(id.index()),
+        |id| Read::of_surface(exact.surfaces().get(id.index())?),
         |id| exact.curves2().get(id.index()),
     )
 }
@@ -132,7 +136,8 @@ pub(crate) fn from_graph<'a>(
         let other = face.surface.and_then(|id| exchanged.surface(index, id));
         view.add_face(Face {
             surface: match other {
-                Some(surface) => Some(Support::Surface(surface)),
+                Some(Read::Surface(surface)) => Some(Support::Surface(surface)),
+                Some(Read::Relation) => face_surface(graph, face)?.map(Support::exchanged),
                 None => face_surface(graph, face)?,
             },
             bounds: face.bounds.clone(),
@@ -233,8 +238,11 @@ pub(crate) fn from_exact<'a>(
         let surface = face
             .surface
             .map(|id| {
-                exchanged
-                    .surface(index, id)
+                let other = match exchanged.surface(index, id) {
+                    Some(Read::Surface(surface)) => Some(surface),
+                    _ => None,
+                };
+                other
                     .or_else(|| exact.surfaces().get(id.index()))
                     .map(Support::Surface)
                     .ok_or_else(|| missing("face surface"))
@@ -328,7 +336,11 @@ pub(crate) fn relation_support<'g>(
         SurfaceRelation::Ruled { first, second } => RelationSurface::ruled(graph, first, second)?,
         _ => return Ok(None),
     };
-    Ok(Some(Support::Relation { node, surface }))
+    Ok(Some(Support::Relation {
+        node,
+        surface,
+        exchanged: false,
+    }))
 }
 
 #[cfg(test)]
