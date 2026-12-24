@@ -126,6 +126,36 @@ pub struct SectionEdge {
     pub other_b: Surface,
 }
 
+#[cfg(feature = "form")]
+impl SectionEdge {
+    /// An edge by its curve alone, of no faces in particular, on a surface.
+    pub(crate) fn alone(
+        curve: Curve3,
+        span: Interval,
+        [start, end]: [Point3; 2],
+        surface: &Surface,
+    ) -> Self {
+        let mut none = axiolid_brep::ExactTopology::default();
+        let face = none.add_face(axiolid_topology::Face {
+            surface: None,
+            bounds: Vec::new(),
+            orientation: axiolid_topology::Orientation::Forward,
+        });
+        Self {
+            face_a: face,
+            face_b: face,
+            curve,
+            span,
+            start,
+            end,
+            along_a: false,
+            along_b: false,
+            other_a: surface.clone(),
+            other_b: surface.clone(),
+        }
+    }
+}
+
 /// Every section edge between the faces of `a` and the faces of `b`.
 ///
 /// # Errors

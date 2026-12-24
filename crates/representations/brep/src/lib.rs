@@ -119,6 +119,58 @@ impl ExactBRep {
         }
     }
 
+    /// The same B-rep with every face used by its shells as it is, or `None` where all are already.
+    ///
+    /// A shell may use a face reversed, as the shell of a cavity made from a solid does
+    /// ([`ExactBRepBuilder::append`]). The face faces the other way there than its own flag says. Here
+    /// it is the flag that is turned, so a reader of faces alone reads them right. Every handle stays. A
+    /// face two shells use, one either way, cannot be written so, and leaves the B-rep as it is.
+    pub fn with_shells_forward(&self) -> Option<ExactBRep> {
+        use axiolid_topology::{Orientation, Shell};
+        let topology = &self.topology;
+        let mut uses = vec![[false; 2]; topology.faces().len()];
+        for (face, sense) in topology.shells().iter().flat_map(|s| &s.faces) {
+            uses[face.index()][usize::from(*sense == Orientation::Reversed)] = true;
+        }
+        if !uses.iter().any(|u| u[1]) || uses.contains(&[true; 2]) {
+            return None;
+        }
+        let mut to = ExactTopology::default();
+        for vertex in topology.vertices() {
+            to.add_vertex(*vertex);
+        }
+        for edge in topology.edges() {
+            to.add_edge(edge.clone());
+        }
+        for wire in topology.loops() {
+            to.add_loop(wire.clone());
+        }
+        for (face, [_, reversed]) in topology.faces().iter().zip(&uses) {
+            let mut face = face.clone();
+            if *reversed {
+                face.orientation = match face.orientation {
+                    Orientation::Forward => Orientation::Reversed,
+                    Orientation::Reversed => Orientation::Forward,
+                };
+            }
+            to.add_face(face);
+        }
+        for shell in topology.shells() {
+            let faces = shell.faces.iter();
+            to.add_shell(Shell {
+                faces: faces.map(|(f, _)| (*f, Orientation::Forward)).collect(),
+                closed: shell.closed,
+            });
+        }
+        for solid in topology.solids() {
+            to.add_solid(solid.clone());
+        }
+        Some(Self {
+            topology: to,
+            ..self.clone()
+        })
+    }
+
     /// Each solid by itself, with the face of this B-rep each of its faces is.
     ///
     /// Curves, surfaces, intervals and names go along; what no solid uses does

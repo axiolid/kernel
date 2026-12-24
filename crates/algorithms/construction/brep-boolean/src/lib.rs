@@ -12,7 +12,8 @@
 //!   by operator and sewn into the result.
 //!
 //! With the feature `form`, `form` cuts holes and pockets and grows bosses
-//! and ribs by it, and `blend` rounds and bevels edges.
+//! and ribs by it, `blend` rounds and bevels edges, and `reshape` offsets,
+//! hollows and drafts, and `mend` sews loose faces and unites split ones.
 //!
 //! Operands may touch as well as cross: faces sharing a patch of one
 //! surface, sections running along existing edges, tangent contact, and
@@ -275,9 +276,13 @@ mod consistency;
 mod contact;
 #[cfg(feature = "form")]
 pub mod form;
+#[cfg(feature = "form")]
+pub mod mend;
 mod predicate;
 mod recentre;
 mod report;
+#[cfg(feature = "form")]
+pub mod reshape;
 mod seams;
 mod section;
 mod split;
@@ -389,6 +394,11 @@ fn cut(
     operator: BooleanOperator,
     tolerance: Tolerance,
 ) -> Result<(Cut, BooleanReport), BooleanError> {
+    // A shell may use its faces from their other side, as a cavity's does. From
+    // here on a face's own flag says how it faces.
+    let (plain_a, plain_b) = (a.with_shells_forward(), b.with_shells_forward());
+    let a = plain_a.as_ref().unwrap_or(a);
+    let b = plain_b.as_ref().unwrap_or(b);
     // The session reads the operands as given: its readings and rounding
     // floor refer to them, recentred or not.
     let session = report::open(&[a, b], tolerance);

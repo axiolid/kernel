@@ -248,6 +248,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep
 
+### 0.3.9 - 2026-12-24
+
+### Added
+
+- `ExactBRep::with_shells_forward`: the same B-rep with no face used reversed by a shell (#137).
+
 ### 0.3.8 - 2026-12-24
 
 ### Added
@@ -326,6 +332,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-audit
 
+### 0.3.5 - 2026-12-24
+
+### Fixed
+
+- The end of a pcurve with a parameter of its own is judged by its distance to the edge's end, within the
+  tolerance, and no longer by a millionth of the edge's length whatever the tolerance (#137).
+
 ### 0.3.4 - 2026-11-07
 
 ### Added
@@ -362,6 +375,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-brep-boolean
+
+### 0.1.22 - 2026-12-24
+
+### Added
+
+- Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
+  walls for a mould (#123, ADR 0120).
+- Feature `form`: `mend::sew` joins loose faces into solids within a tolerance, and `mend::unify` makes
+  one of split faces and edges (#137, ADR 0121).
+
+### Fixed
+
+- A boolean of a solid whose shells use faces reversed, as the cavity of a turned profile with a hole
+  does, gave wrong solids without a word (#137).
+- A whole circle on a cone, torus or ball could get a pcurve running the wrong way round (#123).
 
 ### 0.1.21 - 2026-12-24
 

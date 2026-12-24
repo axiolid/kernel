@@ -202,3 +202,27 @@ fn a_slab_through_a_box_with_two_cavities_leaves_two_solids_with_one_each() {
     let inside = 4.0;
     check(&hollow, &slab, va + 16.0 - inside, inside, va - inside);
 }
+
+/// A cavity whose shell uses the faces of a solid reversed, as [`ExactBRepBuilder::append`] makes it and
+/// a turned profile with a hole does: it is as hollow for a boolean as one a boolean made (#137).
+#[test]
+fn a_cavity_by_reversed_faces_is_one() {
+    use axiolid_brep::ExactBRepBuilder;
+    let outer = solid(square(-2.0, -1.5, 2.0, 1.5), 0.0, 2.0);
+    let inner = solid(square(-1.0, -0.5, 1.0, 0.5), 0.5, 1.5);
+    let mut to = ExactBRepBuilder::default();
+    let shell = to.append(&outer, false);
+    let voids = to.append(&inner, true);
+    to.topology_mut().add_solid(axiolid_topology::Solid {
+        outer: shell[0],
+        voids,
+    });
+    let hollow = to.finish().expect("a hollow block");
+    close("hollow", volume(&hollow), 22.0);
+    // A post that takes half of it, and one within the cavity.
+    let half = solid(square(0.0, -3.0, 3.0, 3.0), -1.0, 3.0);
+    check(&hollow, &half, 72.0 + 11.0, 11.0, 11.0);
+    check(&half, &hollow, 72.0 + 11.0, 11.0, 61.0);
+    let within = solid(square(-0.5, -0.25, 0.5, 0.25), 0.0, 1.0);
+    check(&hollow, &within, 22.25, 0.25, 21.75);
+}

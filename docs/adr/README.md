@@ -104,3 +104,5 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0117](./0117-triangle-meshes-are-cut-in-one-exact-arrangement.md) | Triangle meshes are cut in one exact arrangement |
 | [0118](./0118-tetrahedra-come-from-one-delaunay-triangulation.md) | Tetrahedra come from one exact Delaunay triangulation |
 | [0119](./0119-form-features-are-tools-and-checked-booleans.md) | Form features are tool solids and checked booleans |
+| [0120](./0120-offsets-and-drafts-give-a-solid-other-surfaces.md) | Offsets and drafts give a solid other surfaces |
+| [0121](./0121-mending-joins-and-unites-and-fits-nothing.md) | Mending joins and unites, and fits nothing |

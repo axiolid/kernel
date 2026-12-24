@@ -52,13 +52,6 @@ effort = "High"
 number = 122
 
 [[issue]]
-key = "offset-draft"
-title = "Solid offset, shell and thicken over curved faces, and draft angle"
-priority = "Medium"
-effort = "High"
-number = 123
-
-[[issue]]
 key = "mesh-hole-subdivision"
 title = "Mesh hole filling with fairing, and subdivision surfaces"
 priority = "Medium"
@@ -92,13 +85,6 @@ title = "Straight skeleton and mitred polygon offset"
 priority = "Medium"
 effort = "Medium"
 number = 134
-
-[[issue]]
-key = "shape-healing-brep"
-title = "B-rep shape healing: sewing, tolerance repair and small-feature removal"
-priority = "Medium"
-effort = "High"
-number = 137
 
 [[issue]]
 key = "hidden-line-drawing"
@@ -481,30 +467,28 @@ cgal = []
 id = "C12"
 area = "brep"
 name = "offset / shell / thicken"
-level = "narrow"
-summary = "Solid offset/shelling module exists (offset.rs, \"Solid offset and shelling (#78)\") but scoped to solids constructible by the same exact-extrusion/polyhedron machinery -- no evidence of general curved-face offset/thicken across arbitrary B-rep"
-evidence = ["crates/algorithms/construction/construct/src/offset.rs", "crates/algorithms/construction/construct/tests/offset.rs"]
+level = "implemented"
+summary = "reshape::offset (axiolid-brep-boolean, feature form, ADR 0120) moves every face of an exact solid of planes, cylinders, cones, spheres and tori along its normal, in or out, faces that meet smoothly too, and keeps edges sharp; reshape::shell hollows it to walls inside its faces, open at faces chosen or closed. What would lose a face or run through itself is refused, by the boolean's own search for sections. axiolid-construct offsets flat-faced polyhedra. Not covered: changes that drop faces, B-spline faces and traced edges, walls of several thicknesses, and thickening an open sheet."
+evidence = ["crates/algorithms/construction/brep-boolean/src/reshape.rs::offset", "crates/algorithms/construction/brep-boolean/tests/reshape.rs", "scripts/probe_reshape_mutants.py", "crates/algorithms/construction/construct/src/offset.rs", "crates/algorithms/construction/construct/tests/offset.rs"]
 occt = ["src/ModelingAlgorithms/TKOffset/BRepOffset", "src/ModelingAlgorithms/TKOffset/BRepOffsetAPI"]
 cgal = []
-issue = "offset-draft"
 
 [[capability]]
 id = "C13"
 area = "brep"
 name = "draft angle"
-level = "absent"
-summary = "No draft-angle code found anywhere in the workspace"
-evidence = []
+level = "implemented"
+summary = "reshape::draft leans walls along a pull by an angle about a plane that stays: flat walls, and round ones about the pull, which become cones, any choice of them, with their smooth neighbours. Not covered: walls that do not run along the pull, a plane that is not across it, and parting lines that are not flat."
+evidence = ["crates/algorithms/construction/brep-boolean/src/reshape.rs::draft", "crates/algorithms/construction/brep-boolean/tests/reshape.rs", "scripts/probe_reshape_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKOffset/Draft", "src/ModelingAlgorithms/TKOffset/BRepOffsetAPI"]
 cgal = []
-issue = "offset-draft"
 
 [[capability]]
 id = "C14"
 area = "brep"
 name = "features (holes, ribs, local ops, split)"
 level = "implemented"
-summary = "Form features on exact solids (axiolid-brep-boolean, feature form, ADR 0119): round holes through, blind, pointed or to the next wall, with counterbore or countersink; pockets, slots and bosses of any profile the exact prism takes, blind, through, to the next wall or up to the body; ribs under a polyline between faces; splitting by a plane into separate solids. Each names the faces it made and refuses what misses, starts inside the body or is not closed by it. boolean_with_sources tells the operand face every result face is a piece of. Edges are rounded and bevelled by blend_edges (C10, C11). Not covered: drafted pockets and bosses (C13), revolved bosses and grooves other than holes, ribs under curves, gluing, and splitting by a surface other than a plane."
+summary = "Form features on exact solids (axiolid-brep-boolean, feature form, ADR 0119): round holes through, blind, pointed or to the next wall, with counterbore or countersink; pockets, slots and bosses of any profile the exact prism takes, blind, through, to the next wall or up to the body; ribs under a polyline between faces; splitting by a plane into separate solids. Each names the faces it made and refuses what misses, starts inside the body or is not closed by it. boolean_with_sources tells the operand face every result face is a piece of. Edges are rounded and bevelled by blend_edges (C10, C11). Not covered: revolved bosses and grooves other than holes, ribs under curves, gluing, and splitting by a surface other than a plane."
 evidence = ["crates/algorithms/construction/brep-boolean/src/form.rs::Hole", "crates/algorithms/construction/brep-boolean/tests/form.rs", "scripts/probe_form_mutants.py", "crates/algorithms/construction/construct/src/feature.rs"]
 occt = ["src/ModelingAlgorithms/TKFeat/BRepFeat", "src/ModelingAlgorithms/TKFeat/LocOpe"]
 cgal = []
@@ -513,12 +497,11 @@ cgal = []
 id = "C15"
 area = "brep"
 name = "shape healing / fixing"
-level = "narrow"
-summary = "Healing exists for triangle MESHES (weld vertices, unify orientation, drop degenerate elements, orient outward, split T-junctions -- opt-in RepairPlan, no blanket \"fix everything\") and for B-rep it is AUDIT-only (C2): no B-rep-level repair/fixing (e.g. gap closing, edge merging on a BRep) found, only mesh repair"
-evidence = ["crates/algorithms/repair/heal/src/repair.rs::RepairAction", "crates/algorithms/repair/heal/tests/mesh.rs", "crates/algorithms/repair/heal/tests/orient_outward.rs", "crates/algorithms/repair/heal/tests/self_intersection.rs", "crates/algorithms/repair/heal/src/tjunction.rs::split_t_junctions"]
+level = "implemented"
+summary = "B-reps (axiolid-brep-boolean, feature form, ADR 0121): mend::sew joins loose faces along free edges within a tolerance, divides edges others end on, turns faces alike and shells out, drops edges and slivers below the tolerance, makes solids of what closes and counts the free edges of what does not; mend::unify makes one of faces split on one surface and of edges split on one curve. Triangle meshes (axiolid-heal): weld vertices, unify orientation, drop degenerate elements, orient outward, split T-junctions, by an opt-in RepairPlan. Not covered: gaps wider than the tolerance, missing pcurves, faces that cross themselves, removing holes or blends above the tolerance, and uniting faces that then go all the way round."
+evidence = ["crates/algorithms/construction/brep-boolean/src/mend.rs::sew", "crates/algorithms/construction/brep-boolean/src/mend.rs::unify", "crates/algorithms/construction/brep-boolean/tests/mend.rs", "scripts/probe_mend_mutants.py", "crates/algorithms/repair/heal/src/repair.rs::RepairAction", "crates/algorithms/repair/heal/tests/mesh.rs", "crates/algorithms/repair/heal/tests/orient_outward.rs", "crates/algorithms/repair/heal/tests/self_intersection.rs", "crates/algorithms/repair/heal/src/tjunction.rs::split_t_junctions"]
 occt = ["src/ModelingAlgorithms/TKShHealing/ShapeFix", "src/ModelingAlgorithms/TKShHealing/ShapeAnalysis", "src/ModelingAlgorithms/TKShHealing/ShapeUpgrade"]
 cgal = []
-issue = "shape-healing-brep"
 
 [[capability]]
 id = "C16"
