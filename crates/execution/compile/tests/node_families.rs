@@ -560,7 +560,7 @@ const NO_BODY: [NodeFamily; 32] = [
 
 /// The bodies without an exact boundary construction: open sheets, meshes and
 /// solids whose exact faces are not built.
-const NOT_EXACT: [NodeFamily; 14] = [
+const NOT_EXACT: [NodeFamily; 13] = [
     NodeFamily::CurveBoundedSurface,
     NodeFamily::RectangularTrimmedSurface,
     NodeFamily::SectionedSurface,
@@ -568,7 +568,6 @@ const NOT_EXACT: [NodeFamily; 14] = [
     NodeFamily::RuledSurface,
     NodeFamily::TaperedExtrusion,
     NodeFamily::TaperedRevolution,
-    NodeFamily::FixedReferenceSweep,
     NodeFamily::SurfaceCurveSweep,
     NodeFamily::SectionedSpine,
     NodeFamily::BRep,
