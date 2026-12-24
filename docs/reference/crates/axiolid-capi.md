@@ -37,5 +37,6 @@ Latest release, 0.4.1 (2026-12-24):
 
 - `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
   way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
+- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view (#476).
 
 Full history: [`crates/facade/axiolid-capi/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/facade/axiolid-capi/CHANGELOG.md)

@@ -184,7 +184,7 @@ pub unsafe extern "C" fn axiolid_v0_4_version(out_version: *mut AxiolidVersion) 
         let version = AxiolidVersion {
             abi_major: 0,
             abi_minor: 4,
-            abi_patch: 3,
+            abi_patch: 2,
             crate_major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap_or(0),
             crate_minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap_or(0),
             crate_patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap_or(0),

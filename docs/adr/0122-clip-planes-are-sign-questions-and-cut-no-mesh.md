@@ -39,7 +39,7 @@ vertices before anything is decided, and would give edges and faces that no inpu
 - Visible faces compare depths with the plane as with a triangle's, and list its caps as `FaceSource::ClipCap`. A
   plane seen edge-on is a line of the image, like a side of the crop box. The shared edges of caps join the
   arrangement there.
-- Several planes at once are left for #476.
+- Several planes at once are left for #566.
 
 ## Alternatives considered
 
