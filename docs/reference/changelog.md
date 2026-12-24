@@ -1121,6 +1121,8 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ### Added
 
+- `extrude_profile_exact` extrudes a hollow circle, straight or leaning; it was refused but as a member of
+  a composite (#122).
 - `swept_disk_chain::swept_disk_along_chain_exact`: the exact body of a disk swept along segments and arcs,
   open or round a loop, with a bore on request; corners between two segments are mitred (#122).
 
@@ -5796,6 +5798,9 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ### Added
 
+- `ReferenceExactCompiler` compiles fixed-reference sweeps of profiles along chains of segments and arcs
+  whose planes hold the reference or are square to it: handrails, curbs, ring beams (#122).
+- `ReferenceExactCompiler` compiles extrusions of hollow circles.
 - `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,
   angled pipes, and polylines with a fillet radius or without (#122). A corner beside an arc stays refused.
 
