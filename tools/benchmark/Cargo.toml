@@ -172,6 +172,10 @@ name = "cut_lines"
 harness = false
 
 [[bench]]
+name = "points_in_polygon"
+harness = false
+
+[[bench]]
 name = "visible_site"
 harness = false
 
