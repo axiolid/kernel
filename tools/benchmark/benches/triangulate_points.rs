@@ -33,7 +33,7 @@ use axiolid_triangulate::{triangulate, Triangulation};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 
 /// The point counts measured.
-const COUNTS: [usize; 5] = [1_000, 2_000, 4_000, 8_000, 16_000];
+const COUNTS: [usize; 6] = [1_000, 2_000, 4_000, 8_000, 16_000, 128_000];
 
 /// `count` uniform random points in the unit square, from a fixed seed.
 fn points(count: usize) -> Vec<Point2> {

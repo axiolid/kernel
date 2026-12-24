@@ -188,9 +188,9 @@
 //! leaves after them and the witness's error.
 //!
 //! A result with curved faces is bounded the same way by the mesh's feet on
-//! the exact surfaces (the `foot` module, #348), as long as every face is a
-//! plane, a cylinder, a cone, a sphere or a torus. One with an elliptical
-//! cylinder or a B-spline surface keeps the one-sided bound (#514).
+//! the exact surfaces (the `foot` module, #348, #514), as long as every face is a
+//! plane, a cylinder, round or elliptical, a cone, a sphere or a torus. One with a
+//! B-spline surface keeps the one-sided bound.
 //!
 //! A skin authored within the tolerance, which the exact compiler read away
 //! (ADR 0096 D7), is material the mesh has and the exact result lacks: it

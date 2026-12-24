@@ -393,8 +393,8 @@ fn assert_measured(
     let exact = ReferenceExactCompiler::new()
         .compile_exact(&graph, root, options)
         .expect("the exact result");
-    // Only a result whose faces are planes, cylinders, cones, spheres and tori
-    // is measured both ways (#329, #348).
+    // Only a result whose faces are planes, cylinders round or elliptical, cones,
+    // spheres and tori is measured both ways (#329, #348, #514).
     let footed = exact.topology().faces().iter().all(|face| {
         use axiolid_surface::Surface as S;
         face.surface
@@ -402,7 +402,12 @@ fn assert_measured(
             .is_some_and(|surface| {
                 matches!(
                     surface,
-                    S::Plane(_) | S::Cylinder(_) | S::Cone(_) | S::Sphere(_) | S::Torus(_)
+                    S::Plane(_)
+                        | S::Cylinder(_)
+                        | S::EllipticalCylinder(_)
+                        | S::Cone(_)
+                        | S::Sphere(_)
+                        | S::Torus(_)
                 )
             })
     });

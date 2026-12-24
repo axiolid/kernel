@@ -6,8 +6,8 @@
 //! difference between the two is far too small to search in. Here no witness
 //! is made. Each piece of a mesh triangle is bounded against an exact face by
 //! the closed-form distance to its surface, for the families that have one:
-//! planes, cylinders, cones, spheres and tori with orthonormal frames. A
-//! result with a face of another family keeps the one-sided bound.
+//! planes, cylinders, elliptical cylinders, cones, spheres and tori with
+//! orthonormal frames. A result with a B-spline face keeps the one-sided bound.
 //!
 //! # A triangle against a surface of revolution
 //!
@@ -33,6 +33,32 @@
 //! For a cylinder both ends are exact, so its sagitta is read off a triangle
 //! without a search. For the others the hull is off by a term quadratic in the
 //! triangle's size, so halving a triangle converges quadratically.
+//!
+//! # A triangle against an elliptical cylinder (#514)
+//!
+//! Along the axis nothing changes, so this is a triangle `T` in the plane against
+//! an ellipse `E(u) = (a cos u, b sin u)`, the rim of a convex set `C`.
+//!
+//! *Its distance.* The signed distance `d` to a convex set, negative inside, is a
+//! convex function, so over `T` it is largest at a corner. For the least, let `n`
+//! be any unit vector and `h(n) = |(a n_x, b n_y)|` the support of `C`: a point `q`
+//! in `C` is at least as near the tangent across `n` as it is deep, `-d(q) <= h(n) -
+//! n . q`, affine in `q` and so again largest at a corner. With `n` across a chord
+//! that is the chord's sagitta: no search is needed for it, as for a cylinder. The
+//! least over a few `n` is taken.
+//!
+//! *The feet.* `(q - E(u)) . E'(u)` is affine in `q` for a fixed `u`. Where it is
+//! positive at all three corners for `u0` and negative for `u1`, every point of `T`
+//! has a `u` between them at which it vanishes: a foot `E(u)` its offset is normal
+//! at. The corners' own feet, a little apart, are tried for `u0` and `u1`, and the
+//! signs decide.
+//!
+//! *Its foot is the nearest.* Let `R` bound how far `T` is from `E(u)` for every
+//! `u` in the range. A ball of radius `rho = min(a, b)^2 / max(a, b)`, the least
+//! radius of curvature, rolls round inside `C` (Blaschke), so a foot at most `rho`
+//! off along the inner normal is the nearest point, and one along the outer normal
+//! always is. If `R <= rho` the offset at the foot is therefore `|d|`, bounded
+//! above; otherwise it is bounded by `R`.
 //!
 //! # The foot
 //!
@@ -122,6 +148,129 @@ enum Shape {
         centre: Vec2,
         radius: Scalar,
     },
+    /// No curve in the half-plane: the section across the axis, by its semi-axes.
+    Ellipse(Ellipse),
+}
+
+/// An ellipse about the origin with its axes along the coordinates'.
+#[derive(Debug, Clone, Copy)]
+struct Ellipse {
+    axes: Vec2,
+}
+
+impl Ellipse {
+    fn new(x: Scalar, y: Scalar) -> Option<Self> {
+        let axes = Vec2::new(x, y);
+        (axes.is_finite() && axes.min_element() > 0.0).then_some(Self { axes })
+    }
+
+    fn at(&self, u: Scalar) -> Vec2 {
+        let (s, c) = u.sin_cos();
+        self.axes * Vec2::new(c, s)
+    }
+
+    fn along(&self, u: Scalar) -> Vec2 {
+        let (s, c) = u.sin_cos();
+        self.axes * Vec2::new(-s, c)
+    }
+
+    /// The parameter of the point nearest `q`, to rounding: by the root of
+    /// `(r y0 / (s + r))^2 + (y1 / (s + 1))^2 = 1` in the first quadrant (Eberly,
+    /// "Distance from a point to an ellipse"). The left side is convex and falls,
+    /// and Newton's steps start where it is above, so they only go up.
+    fn nearest(&self, q: Vec2) -> Scalar {
+        let wide = self.axes.x >= self.axes.y;
+        let turn = |p: Vec2| if wide { p } else { Vec2::new(p.y, p.x) };
+        let (e, y) = (turn(self.axes), turn(q.abs()));
+        let z = y / e;
+        let r = (e.x / e.y) * (e.x / e.y);
+        let unit = if z.y > 0.0 {
+            let mut s = z.y - 1.0;
+            for _ in 0..64 {
+                let (p, t) = (r * z.x / (s + r), z.y / (s + 1.0));
+                let over = p * p + t * t - 1.0;
+                let slope = 2.0 * (p * p / (s + r) + t * t / (s + 1.0));
+                let next = s + over / slope;
+                if next.is_nan() || next <= s {
+                    break;
+                }
+                s = next;
+            }
+            Vec2::new(r * z.x / (s + r), z.y / (s + 1.0))
+        } else {
+            // On the long axis: past the evolute's cusp the end, else a point off
+            // it, one of two.
+            let x = if r > 1.0 { r * z.x / (r - 1.0) } else { 1.0 };
+            let x = x.min(1.0);
+            Vec2::new(x, (1.0 - x * x).sqrt())
+        };
+        let unit = turn(unit);
+        unit.y.copysign(q.y).atan2(unit.x.copysign(q.x))
+    }
+
+    /// How far any point of the triangle is from its foot at most, and a range of
+    /// parameters that holds one foot of each (the module's "A triangle against
+    /// an elliptical cylinder"). `None` where the corners' feet do not bracket
+    /// one. The corners are off by `rounding` at most.
+    fn feet(&self, q: &[Vec2; 3], rounding: Scalar) -> Option<(Scalar, (Scalar, Scalar))> {
+        let (most, least) = (self.axes.max_element(), self.axes.min_element());
+        let feet = q.map(|q| self.nearest(q));
+        let near = feet.map(|u| u - ((u - feet[0]) / TAU).round() * TAU);
+        let (lo, hi) = near
+            .iter()
+            .fold((near[0], near[0]), |(lo, hi), &u| (lo.min(u), hi.max(u)));
+        // Whether every corner is on `side` of the normal at `u`.
+        let clear = |u: Scalar, side: Scalar| {
+            let (e, t) = (self.at(u), self.along(u));
+            q.iter()
+                .all(|q| side * (*q - e).dot(t) > (rounding + 8.0 * Scalar::EPSILON * most) * most)
+        };
+        let mut room = 1e-9 + 4.0 * (rounding + Scalar::EPSILON * most) * most / (least * least);
+        let mut tries = 0;
+        while !(clear(lo - room, 1.0) && clear(hi + room, -1.0)) {
+            room = 8.0 * room + 0.125 * (hi - lo);
+            tries += 1;
+            if tries > 4 || hi - lo + 2.0 * room > PI {
+                return None;
+            }
+        }
+        let range = (lo - room, hi + room);
+        // Over the range the ellipse is no farther from its middle there than half
+        // the range at the largest speed on it: the middle's, and what the second
+        // derivative, at most the longer axis, adds.
+        let (middle, half) = (0.5 * (lo + hi), 0.5 * (range.1 - range.0));
+        let speed = (self.along(middle).length() + half * most).min(most);
+        let reach = q
+            .iter()
+            .map(|q| (*q - self.at(middle)).length())
+            .fold(0.0, Scalar::max)
+            + half * speed;
+        if reach > least * least / most {
+            return Some((reach, range));
+        }
+        let outside = q
+            .iter()
+            .zip(feet)
+            .filter(|(q, _)| (**q / self.axes).length_squared() > 1.0)
+            .map(|(q, u)| (*q - self.at(u)).length())
+            .fold(0.0, Scalar::max);
+        // How deep the corners are below the tangent across `n`.
+        let below = |n: Vec2| {
+            let support = (n * self.axes).length();
+            q.iter().map(|q| support - n.dot(*q)).fold(0.0, Scalar::max)
+        };
+        // Across the ellipse at each corner's foot, which is right for the deepest
+        // corner, and across each side, which is right for a chord.
+        let inside = feet
+            .map(|u| self.along(u))
+            .into_iter()
+            .chain([q[1] - q[0], q[2] - q[1], q[0] - q[2]])
+            .map(|d| Vec2::new(d.y, -d.x))
+            .filter_map(Vec2::try_normalize)
+            .map(|n| below(if n.dot(q[0]) < 0.0 { -n } else { n }))
+            .fold(reach, Scalar::min);
+        Some((outside.max(inside) + 8.0 * Scalar::EPSILON * most, range))
+    }
 }
 
 /// An exact face with what its feet are found by.
@@ -385,6 +534,10 @@ impl<'f, 'a> Foot<'f, 'a> {
         let (frame, shape) = match face.surface {
             Surface::Plane(p) => (p.frame, Shape::Plane),
             Surface::Cylinder(c) => (c.frame, line(c.radius, 0.0)),
+            Surface::EllipticalCylinder(c) => (
+                c.frame,
+                Shape::Ellipse(Ellipse::new(c.semi_axis_x, c.semi_axis_y)?),
+            ),
             Surface::Cone(c) if c.semi_angle.abs() < 0.5 * PI => {
                 (c.frame, line(c.radius, c.semi_angle))
             }
@@ -496,6 +649,29 @@ impl<'f, 'a> Foot<'f, 'a> {
             });
         }
         let flat = x.map(|p| Vec2::new(p.x, p.y));
+        let domain = &self.face.domain;
+        let (lo, hi) = (
+            domain.lo + Point2::splat(domain.slack),
+            domain.hi - Point2::splat(domain.slack),
+        );
+        if let Shape::Ellipse(ellipse) = self.shape {
+            let (distance, range) = ellipse.feet(&flat, rounding)?;
+            let (v0, v1) = x
+                .iter()
+                .fold((x[0].z, x[0].z), |(v0, v1), p| (v0.min(p.z), v1.max(p.z)));
+            return Some(Feet {
+                distance: distance + rounding,
+                rounding,
+                hulls: wrapped(Some(range), lo.x, hi.x)?
+                    .into_iter()
+                    .map(|(u0, u1)| {
+                        [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+                            .map(Point2::from)
+                            .to_vec()
+                    })
+                    .collect(),
+            });
+        }
         let axis = separation(&flat);
         // The half-plane hull of the triangle.
         let hull: Vec<Vec2> = (0..3)
@@ -507,13 +683,8 @@ impl<'f, 'a> Foot<'f, 'a> {
                 ]
             })
             .collect();
-        let domain = &self.face.domain;
-        let (lo, hi) = (
-            domain.lo + Point2::splat(domain.slack),
-            domain.hi - Point2::splat(domain.slack),
-        );
         let (distance, v) = match self.shape {
-            Shape::Plane => return None,
+            Shape::Plane | Shape::Ellipse(_) => return None,
             Shape::Line { n, d, a, b } => {
                 let distance = hull
                     .iter()
@@ -961,8 +1132,8 @@ mod tests {
     }
 
     /// Exact booleans whose faces hold every family with a foot: a turned
-    /// wall with a round window, a box less a ball, less a cone and less a
-    /// quarter of a ring, all placed off the axes.
+    /// wall with a round window, one with a round window cut obliquely, a box less
+    /// a ball, less a cone and less a quarter of a ring, all placed off the axes.
     fn results() -> Vec<(&'static str, ExactBRep)> {
         let options = ExecutionOptions::new(Tolerance::new(1e-6, 1e-9).unwrap())
             .with_chord_error(1e-3)
@@ -970,7 +1141,7 @@ mod tests {
         let place = Transform3::from_translation(Vec3::new(4.0, -7.0, 2.0))
             * Transform3::from_rotation_z(0.7)
             * Transform3::from_rotation_x(0.3);
-        let names = ["cylinder", "sphere", "cone", "torus"];
+        let names = ["cylinder", "ellipse", "sphere", "cone", "torus"];
         names
             .into_iter()
             .map(|name| {
@@ -981,13 +1152,18 @@ mod tests {
                     block(&mut g, (2.0, 1.0), 1.5)
                 };
                 let tool = match name {
-                    "cylinder" => {
+                    "cylinder" | "ellipse" => {
                         let profile = circle(&mut g, 0.4);
+                        let direction = if name == "ellipse" {
+                            Vec3::new(0.48, 0.0, 0.8).normalize()
+                        } else {
+                            Vec3::Z
+                        };
                         let tool = node(
                             &mut g,
                             GeometryNode::SolidOperation(SolidOperation::Extrusion {
                                 profile,
-                                direction: Vec3::Z,
+                                direction,
                                 depth: 3.0,
                             }),
                         );
@@ -1241,13 +1417,122 @@ mod tests {
                 }
             }
         }
-        // A plane, a cylinder, a cone, a sphere and a torus, each bounded by its
-        // feet more often than not.
-        assert_eq!(families.len(), 5, "{families:?}");
+        // A plane, a cylinder round or not, a cone, a sphere and a torus, each
+        // bounded by its feet more often than not.
+        assert_eq!(families.len(), 6, "{families:?}");
         assert!(
             families.values().all(|&(n, m)| n > 25 && m > 10),
             "{families:?}"
         );
+    }
+
+    /// The distance from `q` to an ellipse, and the parameter it is found at, by
+    /// brute force.
+    fn to_ellipse(ellipse: &Ellipse, q: Vec2) -> (Scalar, Scalar) {
+        const N: usize = 720;
+        let at = |u: Scalar| ellipse.at(u).distance(q);
+        let first = (0..N)
+            .map(|k| TAU * k as Scalar / N as Scalar)
+            .min_by(|a, b| at(*a).total_cmp(&at(*b)))
+            .expect("samples");
+        let (mut lo, mut hi) = (first - TAU / N as Scalar, first + TAU / N as Scalar);
+        for _ in 0..100 {
+            let (m, n) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+            if at(m) < at(n) {
+                hi = n;
+            } else {
+                lo = m;
+            }
+        }
+        (at(lo), lo)
+    }
+
+    /// Against ellipses round, long and flat, triangles near and far, inside and
+    /// out: the bound covers every point of them, the range has a foot of each,
+    /// and small triangles near the ellipse are bounded closely.
+    #[test]
+    fn a_triangle_against_an_ellipse() {
+        let mut random = Random(514);
+        let (mut bounded, mut close) = (0, 0);
+        for (x, y) in [(1.0, 1.0), (0.5, 0.4), (0.4, 0.5), (3.0, 0.3), (0.2, 2.5)] {
+            let ellipse = Ellipse::new(x, y).unwrap();
+            // On the axes, where the nearest point leaves the end of the long one at
+            // the evolute's cusp.
+            for k in 0..=40 {
+                let t = Scalar::from(k) / 20.0;
+                for q in [Vec2::new(t * x, 0.0), Vec2::new(0.0, t * y)] {
+                    let (nearest, _) = to_ellipse(&ellipse, q);
+                    let found = ellipse.at(ellipse.nearest(q)).distance(q);
+                    assert!(found <= nearest + 1e-9, "{x} {y} {q}: {found} {nearest}");
+                }
+            }
+            for round in 0..1500 {
+                let size = [1.0, 0.1, 0.01, 0.0][round % 4] * x.min(y);
+                let from = ellipse.at(TAU * random.next())
+                    + random.vector().truncate() * [0.0, 0.01, 0.3, 2.0][round / 4 % 4];
+                let q = [0, 1, 2].map(|_| from + random.vector().truncate() * size);
+                for q in q {
+                    let (nearest, _) = to_ellipse(&ellipse, q);
+                    let found = ellipse.at(ellipse.nearest(q)).distance(q);
+                    assert!(found <= nearest + 1e-9, "{x} {y} {q}: {found} {nearest}");
+                }
+                let Some((bound, (u0, u1))) = ellipse.feet(&q, 1e-15) else {
+                    continue;
+                };
+                bounded += 1;
+                let mut worst: Scalar = 0.0;
+                for i in 0..=8 {
+                    for j in 0..=8 - i {
+                        let (s, t) = (Scalar::from(i) / 8.0, Scalar::from(j) / 8.0);
+                        let p = q[0] * (1.0 - s - t) + q[1] * s + q[2] * t;
+                        let (distance, _) = to_ellipse(&ellipse, p);
+                        worst = worst.max(distance);
+                        assert!(
+                            bound >= distance - 1e-9,
+                            "{x} {y} {q:?}: {bound} {distance}"
+                        );
+                        // The offset is along the normal somewhere in the range.
+                        let side = |u: Scalar| (p - ellipse.at(u)).dot(ellipse.along(u));
+                        assert!(side(u0) >= -1e-12 && side(u1) <= 1e-12, "{x} {y} {q:?}");
+                        // And the bound covers the offset there, which the overhang
+                        // past a trim is added to.
+                        let (mut lo, mut hi) = (u0, u1);
+                        for _ in 0..60 {
+                            let middle = 0.5 * (lo + hi);
+                            if side(middle) > 0.0 {
+                                lo = middle;
+                            } else {
+                                hi = middle;
+                            }
+                        }
+                        let offset = ellipse.at(lo).distance(p);
+                        assert!(bound >= offset - 1e-9, "{x} {y} {q:?}: {bound} {offset}");
+                    }
+                }
+                if size <= 0.01 * x.min(y) && worst < 0.1 * x.min(y) * x.min(y) / x.max(y) {
+                    assert!(
+                        bound <= 1.02 * worst + 1e-9,
+                        "{x} {y} {q:?}: {bound} {worst}"
+                    );
+                    close += 1;
+                }
+            }
+        }
+        assert!(bounded > 4000 && close > 800, "{bounded} {close}");
+        // A chord of it is its sagitta away, without a search.
+        let ellipse = Ellipse::new(0.5, 0.4).unwrap();
+        for u in [0.3, 1.4, 2.9, 5.0] {
+            let (p, q) = (ellipse.at(u), ellipse.at(u + 0.1));
+            let (bound, _) = ellipse.feet(&[p, q, p], 1e-15).unwrap();
+            let sagitta = (0..=1000)
+                .map(|k| to_ellipse(&ellipse, p.lerp(q, Scalar::from(k) / 1000.0)).0)
+                .fold(0.0, Scalar::max);
+            assert!(
+                (sagitta..1.001 * sagitta).contains(&bound),
+                "{bound:e} {sagitta:e}"
+            );
+        }
+        assert!(Ellipse::new(0.0, 1.0).is_none() && Ellipse::new(1.0, -1.0).is_none());
     }
 
     /// The faces of a cylinder of radius 0.4 about `z`, between `z = 0` and an

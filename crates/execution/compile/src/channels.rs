@@ -33,7 +33,7 @@ mod transform;
 
 pub(crate) use boolean::after_boolean;
 pub(crate) use merge::merge;
-pub(crate) use transform::{transform, transform_within};
+pub(crate) use transform::{moved_mesh, transform, transform_within};
 
 use axiolid_mesh::{AttributeFate, TriMesh};
 use axiolid_mesh_compile_contract::MeshClosure;
@@ -65,6 +65,9 @@ pub(crate) struct Built {
     /// to decide at the root of the chain, as a skin is (#348). `false` for
     /// every other node.
     pub pending_flush: bool,
+    /// What a boolean's mesh was cut from (#513), where a report asks; an
+    /// instance carries it along. `None` for every other node.
+    pub operands: Option<std::sync::Arc<crate::deviation::Operands>>,
 }
 
 /// A boolean's result in the frame its operands share, before the frame's
@@ -98,6 +101,7 @@ impl Built {
             local: None,
             pending_skin: None,
             pending_flush: false,
+            operands: None,
         }
     }
 

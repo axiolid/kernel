@@ -35,7 +35,9 @@
 //! Bounds are second order where the family allows: the range of `d . x`
 //! over a patch is exact for planes, cylinders, elliptical cylinders, cones,
 //! spheres and tori and for line, circle and ellipse edges, and `d` is taken
-//! along the line between centres and along each patch's normal. A face
+//! along the line between centres and along each patch's normal. Beside a flat
+//! element the gaps along three square axes count together (`square_axes`), so
+//! boxes corner to corner bound at their diagonal gap from the start. A face
 //! patch whose normals cannot point at the other element is dropped from
 //! that pair (`critical_possible`): the closest pair of two separated
 //! boundaries is critical on each face it lies inside or lies on an edge,
@@ -57,7 +59,8 @@
 //! start; what never closes is the upper bound, since patch centres line up
 //! only by chance. Such ties close on foot witnesses (`witness`): the foot,
 //! on a planar face, of the other element's witness, and the closest points
-//! of two line spans, each certified as any witness is (#318).
+//! of two line spans, each certified as any witness is (#318). Columns that
+//! *touch* along a line close at once: see the next section.
 //!
 //! # Touching and crossing boundaries
 //!
@@ -68,7 +71,8 @@
 //! with a lower bound of zero is therefore first asked for a point of each
 //! element that the two share (#273): the closest points of two line edges,
 //! or a point of a line edge and the point of a planar face at the same
-//! place, each evaluated on its own boundary as any witness is, the face's
+//! place, or the nearest points of a cylinder or a sphere and another or a plane,
+//! on the line square to both (#446), each evaluated on its own boundary as any witness is, the face's
 //! certified by the face's domain. Two such points no farther apart than
 //! the rounding margin (128 ulps of the points' magnitudes: about `6e-14`
 //! at unit scale) end the search with `[0, d']`, `d'` their distance plus
@@ -77,7 +81,7 @@
 //! converge to. Two boxes sharing a face, or crossing, stop within a few
 //! steps. A gap wider than that margin is never taken for a touch, and
 //! boundaries that are apart measure exactly as
-//! before. Curved faces and circle or ellipse edges show no touch this way
+//! before. Other curved faces and circle or ellipse edges show no touch this way
 //! and are refined as before.
 //!
 //! # Rounding (#318)
@@ -1551,7 +1555,73 @@ fn lower_bound(
         let (b_lo, b_hi) = side_b.project(b, d)?;
         best = best.max(b_lo - a_hi).max(a_lo - b_hi);
     }
+    if !plan {
+        for axes in [
+            square_axes(side_a, a, offset)?,
+            square_axes(side_b, b, offset)?,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let mut squares = 0.0;
+            for d in axes {
+                let (a_lo, a_hi) = side_a.project(a, d)?;
+                let (b_lo, b_hi) = side_b.project(b, d)?;
+                let gap = (b_lo - a_hi).max(a_lo - b_hi).max(0.0);
+                squares += gap * gap;
+            }
+            best = best.max(squares.sqrt());
+        }
+    }
     Ok(best * (1.0 - RATIO_EPSILONS * Scalar::EPSILON))
+}
+
+/// Three axes at right angles along which a flat element is thin: a planar
+/// patch's normal and sides, a line span's direction, the way to the other
+/// element square to it, and the third.
+///
+/// The gaps `g_i` two elements leave along such axes bound their distance
+/// together, `|x|^2 = sum (x . d_i)^2 >= sum g_i^2`. One axis alone cannot see
+/// that two boxes corner to corner are apart both ways, whatever the size of the
+/// patches: the bound stays at the larger gap and never closes (#446).
+///
+/// The axes are square to rounding, within `4 eps` in each product, so the sum
+/// is off by a relative `12 eps` at most: `RATIO` takes `8 eps` of the root.
+fn square_axes(
+    side: &Side<'_>,
+    element: &Element,
+    offset: Vec3,
+) -> Result<Option<[Vec3; 3]>, ExactMeasureError> {
+    let (first, toward) = match element.shape {
+        Shape::Face { face, .. } => {
+            let surface = surface_of(side.brep, side.brep.topology().faces()[face].surface)?;
+            let Surface::Plane(plane) = surface else {
+                return Ok(None);
+            };
+            (plane.frame.x.cross(plane.frame.y), plane.frame.x)
+        }
+        Shape::Edge { .. } => {
+            let Some((Curve3::Line(line), ..)) = touch::line_span(side, element)? else {
+                return Ok(None);
+            };
+            (line.direction, offset)
+        }
+    };
+    let Some(first) = first.try_normalize() else {
+        return Ok(None);
+    };
+    // Twice, so that what is left of a long offset is square to rounding.
+    let across = toward - first * first.dot(toward);
+    let Some(second) = across
+        .try_normalize()
+        .and_then(|d| (d - first * first.dot(d)).try_normalize())
+    else {
+        return Ok(None);
+    };
+    Ok(first
+        .cross(second)
+        .try_normalize()
+        .map(|third| [first, second, third]))
 }
 
 /// A lower bound on the distance from the point `p` to every point of

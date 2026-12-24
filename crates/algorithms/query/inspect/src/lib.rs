@@ -7,6 +7,7 @@
 //! kept private. It is promoted here rather than written a second time, so
 //! the boolean and the public query cannot disagree.
 
+pub mod agreement;
 pub mod cast;
 pub mod clearance;
 pub mod containment;
@@ -19,6 +20,7 @@ pub mod sight;
 pub mod topology;
 pub mod winding;
 
+pub use agreement::{boolean_agreement, AgreementError, BooleanOperand};
 pub use cast::{ray_cast, Hit};
 pub use clearance::{min_gap, surface_gap};
 pub use containment::{contains, winding_number};

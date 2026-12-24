@@ -24,10 +24,19 @@
 //! than that margin (about `6e-14` at unit scale) is never taken for a
 //! touch; it is measured by the search as before.
 //!
-//! Curved faces and circle or ellipse edges show nothing here; such a
+//! Two faces show one where one is a cylinder or a sphere and the other that or a
+//! plane (#446): the nearest points of two such surfaces lie on the line that is
+//! square to both, through the nearest points of their axes (a sphere's is its
+//! centre), a radius away from each. Where the axes run parallel, or a
+//! cylinder's along a plane, every height is as near, and the middle of the
+//! heights both patches have is taken. Two tangent columns, and a column against
+//! a wall, end there; without it every slice along the line of contact is a
+//! nearest pair of its own, and the search splits all of them.
+//!
+//! Other curved faces and circle or ellipse edges show nothing here; such a
 //! contact is still found by refinement.
 
-use axiolid_core::{Point2, Point3, Scalar};
+use axiolid_core::{Frame3, Point2, Point3, Scalar, Vec3};
 use axiolid_curve::Curve3;
 use axiolid_evaluate::evaluate3;
 use axiolid_surface::Surface;
@@ -35,6 +44,8 @@ use axiolid_surface::Surface;
 use super::witness::plane_parameters;
 use super::{point_on, surface_of, Element, Shape, Side, FLOOR_EPSILONS};
 use crate::exact::ExactMeasureError;
+
+const TAU: Scalar = core::f64::consts::TAU;
 
 /// A point of `a` and a point of `b`, on their boundaries and within
 /// rounding of each other, when the elements' families show one.
@@ -50,7 +61,7 @@ pub(super) fn touch(
         (Shape::Face { .. }, Shape::Edge { .. }) => {
             edge_face(side_b, b, side_a, a)?.map(|(on_edge, on_face)| (on_face, on_edge))
         }
-        (Shape::Face { .. }, Shape::Face { .. }) => None,
+        (Shape::Face { .. }, Shape::Face { .. }) => face_face(side_a, a, side_b, b)?,
     })
 }
 
@@ -207,6 +218,182 @@ fn edge_face(
         }
     }
     Ok(None)
+}
+
+/// A surface at a constant distance from a point or a line.
+struct Round {
+    frame: Frame3,
+    radius: Scalar,
+    /// The heights of the patch on a cylinder's axis; `None` for a sphere.
+    heights: Option<(Scalar, Scalar)>,
+}
+
+impl Round {
+    fn of(surface: &Surface, lo: Point2, hi: Point2) -> Option<Self> {
+        let (frame, radius, heights) = match surface {
+            Surface::Cylinder(c) => (c.frame, c.radius, Some((lo.y.min(hi.y), lo.y.max(hi.y)))),
+            Surface::Sphere(s) => (s.frame, s.radius, None),
+            _ => return None,
+        };
+        let square = |a: Vec3, b: Vec3, to: Scalar| (a.dot(b) - to).abs() <= 1e-12;
+        let Frame3 { x, y, z, .. } = frame;
+        (square(x, x, 1.0)
+            && square(y, y, 1.0)
+            && square(z, z, 1.0)
+            && square(x, y, 0.0)
+            && square(y, z, 0.0)
+            && square(z, x, 0.0))
+        .then_some(Self {
+            frame,
+            radius,
+            heights,
+        })
+    }
+
+    /// The point of the axis at `height`, or the centre.
+    fn on_axis(&self, height: Scalar) -> Point3 {
+        match self.heights {
+            Some(_) => self.frame.origin + self.frame.z * height,
+            None => self.frame.origin,
+        }
+    }
+
+    /// The parameters of the surface's point in direction `e` from `on_axis`.
+    fn parameters(&self, height: Scalar, e: Vec3) -> Point2 {
+        let Frame3 { x, y, z, .. } = self.frame;
+        let u = e.dot(y).atan2(e.dot(x));
+        match self.heights {
+            Some(_) => Point2::new(u, height),
+            None => Point2::new(u, e.dot(z).clamp(-1.0, 1.0).asin()),
+        }
+    }
+}
+
+/// The nearest points of two faces, a cylinder or a sphere and another or a
+/// plane, where they coincide to rounding and lie on both faces.
+fn face_face(
+    side_a: &Side<'_>,
+    a: &Element,
+    side_b: &Side<'_>,
+    b: &Element,
+) -> Result<Option<(Point3, Point3)>, ExactMeasureError> {
+    let patch = |side: &Side<'_>, element: &Element| match element.shape {
+        Shape::Face { face, lo, hi, .. } => {
+            let surface = side.brep.topology().faces()[face].surface;
+            surface_of(side.brep, surface)
+                .map(|surface| (Round::of(surface, lo, hi), surface.clone()))
+        }
+        Shape::Edge { .. } => Err(ExactMeasureError::DanglingReference),
+    };
+    let ((round_a, on_a), (round_b, on_b)) = (patch(side_a, a)?, patch(side_b, b)?);
+    let candidates = match (&round_a, &round_b, &on_a, &on_b) {
+        (Some(ra), Some(rb), ..) => round_round(ra, rb),
+        (Some(round), None, _, Surface::Plane(plane)) => round_plane(round, &plane.frame),
+        (None, Some(round), Surface::Plane(plane), _) => round_plane(round, &plane.frame)
+            .into_iter()
+            .map(|(p, q)| (q, p))
+            .collect(),
+        _ => return Ok(None),
+    };
+    for (at_a, at_b) in candidates {
+        let (Some(p), Some(q)) = (certified(side_a, a, at_a)?, certified(side_b, b, at_b)?) else {
+            continue;
+        };
+        if within_rounding(p, q) {
+            return Ok(Some((p, q)));
+        }
+    }
+    Ok(None)
+}
+
+/// Parameters of the points of two round surfaces on the line square to both,
+/// on either side of each axis.
+fn round_round(a: &Round, b: &Round) -> Vec<(Point2, Point2)> {
+    let offset = b.frame.origin - a.frame.origin;
+    let (za, zb) = (a.frame.z, b.frame.z);
+    let (ha, hb) = match (a.heights, b.heights) {
+        (None, None) => (0.0, 0.0),
+        (Some(_), None) => (offset.dot(za), 0.0),
+        (None, Some(_)) => (0.0, -offset.dot(zb)),
+        (Some((a0, a1)), Some((b0, b1))) => {
+            let turn = za.dot(zb);
+            let square = 1.0 - turn * turn;
+            if za.cross(zb).length() > 1e-9 {
+                let (s, t) = (offset.dot(za), offset.dot(zb));
+                ((s - turn * t) / square, (turn * s - t) / square)
+            } else {
+                // Parallel: the middle of the heights both have, on `a`'s axis.
+                let along = |h: Scalar| offset.dot(za) + turn * h;
+                let (c0, c1) = (along(b0).min(along(b1)), along(b0).max(along(b1)));
+                let height = 0.5 * (a0.max(c0) + a1.min(c1));
+                (height, turn * (height - offset.dot(za)))
+            }
+        }
+    };
+    let Some(e) = (b.on_axis(hb) - a.on_axis(ha)).try_normalize() else {
+        return Vec::new();
+    };
+    [(1.0, -1.0), (1.0, 1.0), (-1.0, -1.0)]
+        .into_iter()
+        .filter(|_| ha.is_finite() && hb.is_finite())
+        .map(|(i, j)| (a.parameters(ha, e * i), b.parameters(hb, e * j)))
+        .collect()
+}
+
+/// Parameters of a round surface's points nearest a plane, and of their feet.
+fn round_plane(round: &Round, plane: &Frame3) -> Vec<(Point2, Point2)> {
+    let Some(normal) = plane.x.cross(plane.y).try_normalize() else {
+        return Vec::new();
+    };
+    let height = match round.heights {
+        // A cylinder across the plane has no nearest point but on its rim.
+        Some(_) if round.frame.z.dot(normal).abs() > 1e-9 => return Vec::new(),
+        Some((h0, h1)) => 0.5 * (h0 + h1),
+        None => 0.0,
+    };
+    [normal, -normal]
+        .into_iter()
+        .filter_map(|e| {
+            let p = round.on_axis(height) + e * round.radius;
+            Some((round.parameters(height, e), plane_parameters(plane, p)?))
+        })
+        .collect()
+}
+
+/// The point of a face at `at`, where the patch or the face's domain holds it.
+/// An angle is taken in the turn nearest the patch.
+fn certified(
+    side: &Side<'_>,
+    element: &Element,
+    at: Point2,
+) -> Result<Option<Point3>, ExactMeasureError> {
+    let Shape::Face {
+        face,
+        lo,
+        hi,
+        inside,
+    } = element.shape
+    else {
+        return Ok(None);
+    };
+    let surface = surface_of(side.brep, side.brep.topology().faces()[face].surface)?;
+    let mut at = at;
+    if matches!(surface, Surface::Cylinder(_) | Surface::Sphere(_)) {
+        at.x += ((0.5 * (lo.x + hi.x) - at.x) / TAU).round() * TAU;
+    }
+    if !(at.x.is_finite() && at.y.is_finite()) {
+        return Ok(None);
+    }
+    let in_patch = at.cmpge(lo.min(hi)).all() && at.cmple(lo.max(hi)).all();
+    let on_face = (inside && in_patch)
+        || match &side.domains[face] {
+            Some(domain) => domain.contains(at)? == Some(true),
+            None => false,
+        };
+    if !on_face {
+        return Ok(None);
+    }
+    point_on(surface, at).map(Some)
 }
 
 #[cfg(test)]

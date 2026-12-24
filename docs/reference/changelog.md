@@ -4362,6 +4362,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.12 - 2026-12-23
+
+### Added
+
+- `boolean_agreement`: shows that a mesh is the boolean of others, half-spaces
+  included, except within a stated distance of their surfaces, or names a point
+  where it is not (#513).
+
 ### 0.3.11 - 2026-12-22
 
 ### Changed
@@ -4615,6 +4623,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-measure
+
+### 0.3.17 - 2026-12-23
+
+### Fixed
+
+- The exact boundary distance closes where it ran to its step budget (#446):
+  cylinders and spheres that touch each other or a plane, at a site's coordinates
+  too, end on the point their axes name, and boxes a hair apart along an edge or
+  at a corner bound at their diagonal gap.
 
 ### 0.3.16 - 2026-12-22
 
@@ -5365,6 +5382,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.56 - 2026-12-23
+
+### Added
+
+- `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
+  and the exact solid can disagree about a point. It needs no exact result, so
+  booleans the exact compiler refuses and ones with B-spline faces have it too
+  (#513).
+- `DeviationReport::two_sided` for booleans whose exact result has elliptical
+  cylinders, as a round opening extruded obliquely leaves (#514).
 
 ### 0.3.55 - 2026-12-23
 

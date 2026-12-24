@@ -9,13 +9,17 @@
 use axiolid_brep::ExactBRep;
 use axiolid_construct::boolean_exact::{boolean_arc_prisms_exact, ArcPrism};
 use axiolid_construct::extrude::extrude_profile_exact;
-use axiolid_core::{BooleanOperator, Point2, Tolerance, Vec3};
+use axiolid_construct::revolve_exact::revolve_profile_exact;
+use axiolid_core::{
+    BooleanOperator, Frame2, Interval, Point2, Point3, Tolerance, Transform3, Vec2, Vec3,
+};
+use axiolid_curve::{Circle2, Curve2, Line2};
 use axiolid_measure::{
     boundary_clearance, boundary_distance, one_sided_body_boundary_hausdorff, plan_overlap,
     BodyMeasureError, Clearance, FaceDomain, PlanOverlap,
 };
 use axiolid_overlay::ArcRing;
-use axiolid_profile::{CircleProfile, Profile};
+use axiolid_profile::{CircleProfile, Contour, ContourProfile, Profile, ProfileSegment};
 
 fn tol() -> Tolerance {
     Tolerance::METRE
@@ -249,16 +253,8 @@ fn a_torus_under_a_slab_closes_on_its_crown() {
     assert!(bounds.upper - bounds.lower <= 1e-9, "{bounds:?}");
 }
 
-#[test]
-fn a_block_over_a_hole_measures_to_the_rim_not_the_opening() {
-    // A 4 x 4 plate, z in [0, 1], with a round hole of radius 1; a 0.4 x 0.4
-    // block hovering 0.5 over the hole's centre. The opening is closer than
-    // anything on the plate and faces the block, so a witness taken inside
-    // the hole would undercut the true distance: block corner to rim.
-    use axiolid_core::{Frame2, Interval, Vec2};
-    use axiolid_curve::{Circle2, Curve2, Line2};
-    use axiolid_profile::{Contour, ContourProfile, ProfileSegment};
-
+/// A 4 x 4 plate, z in [0, 1], with a round hole of radius 1.
+fn holed_plate() -> ExactBRep {
     let quarter = std::f64::consts::FRAC_PI_2;
     let hole = Contour::new(
         (0..4)
@@ -294,7 +290,7 @@ fn a_block_over_a_hole_measures_to_the_rim_not_the_opening() {
             })
             .collect(),
     );
-    let plate = extrude_profile_exact(
+    extrude_profile_exact(
         &Profile::Contour(ContourProfile {
             outer,
             holes: vec![hole],
@@ -303,7 +299,15 @@ fn a_block_over_a_hole_measures_to_the_rim_not_the_opening() {
         1.0,
         tol(),
     )
-    .expect("a plate with a hole");
+    .expect("a plate with a hole")
+}
+
+#[test]
+fn a_block_over_a_hole_measures_to_the_rim_not_the_opening() {
+    // A 0.4 x 0.4 block hovering 0.5 over the hole's centre. The opening is closer
+    // than anything on the plate and faces the block, so a witness taken inside
+    // the hole would undercut the true distance: block corner to rim.
+    let plate = holed_plate();
     let small = block(
         &[
             Point2::new(-0.2, -0.2),
@@ -534,4 +538,247 @@ fn a_bodys_items_are_laid_out_far_from_the_origin_as_at_the_origin() {
     .expect("an L");
     let nested = [ell, block(&site_rect(1.1, 3.9, 1.1, 4.003), 0.0, 3.0)];
     one_sided_body_boundary_hausdorff(&nested, &probe, 1e-2, tol()).expect("two items apart");
+}
+
+/// Pseudo-random numbers in `[0, 1)`, the same on every run.
+fn random(seed: u64) -> impl FnMut() -> f64 {
+    let mut s = seed;
+    move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1_u64 << 53) as f64
+    }
+}
+
+fn placed(brep: &ExactBRep, transform: Transform3) -> ExactBRep {
+    brep.transformed(&transform).expect("a placed solid")
+}
+
+fn moved(brep: &ExactBRep, by: Vec3) -> ExactBRep {
+    placed(brep, Transform3::from_translation(by))
+}
+
+/// A ball about the origin, its poles on the y axis.
+fn ball(radius: f64) -> ExactBRep {
+    let half = core::f64::consts::FRAC_PI_2;
+    let segments = vec![
+        ProfileSegment {
+            curve: Curve2::Circle(Circle2 {
+                frame: Frame2 {
+                    origin: Point2::ZERO,
+                    x: Vec2::X,
+                    y: Vec2::Y,
+                },
+                radius,
+            }),
+            domain: Interval::new(-half, half),
+            same_sense: true,
+        },
+        ProfileSegment {
+            curve: Curve2::Line(Line2 {
+                origin: Point2::new(0.0, radius),
+                direction: Vec2::NEG_Y,
+            }),
+            domain: Interval::new(0.0, 2.0 * radius),
+            same_sense: true,
+        },
+    ];
+    let profile = Profile::Contour(ContourProfile {
+        outer: Contour { segments },
+        holes: Vec::new(),
+    });
+    revolve_profile_exact(
+        &profile,
+        Point3::ZERO,
+        Vec3::Y,
+        core::f64::consts::TAU,
+        tol(),
+    )
+    .expect("a ball")
+}
+
+/// Tangent round surfaces meet along a line, each slice of which is a nearest
+/// pair: they close on the point their axes name (#446). The first pair is the
+/// issue's, at `[0, 9.2e-5]` after the step budget before.
+#[test]
+fn tangent_columns_at_a_site_close() {
+    let column = |x: f64, y: f64, z: (f64, f64), r: f64| {
+        moved(&cylinder(r, z.1 - z.0), Vec3::new(x, y, z.0))
+    };
+    let a = column(
+        600_001.859_540_733_2,
+        5_600_002.652_789_114,
+        (0.2904, 2.1986),
+        0.324_476_183_741_353_45,
+    );
+    let b = column(
+        600_000.171_875_409_7,
+        5_600_003.323_438_107,
+        (0.0087, 1.1042),
+        1.491_559_045_389_294_6,
+    );
+    let bounds = boundary_distance(&a, &b, 1e-6, tol()).expect("bounded");
+    assert!(bounds.lower == 0.0 && bounds.upper <= 1e-6, "{bounds:?}");
+
+    let mut next = random(0x9e37_79b9_7f4a_7c15);
+    for case in 0..100 {
+        let (ra, rb) = (0.2 + 1.5 * next(), 0.2 + 1.5 * next());
+        let angle = 6.3 * next();
+        // Beside each other, or one inside the other's round.
+        let apart = if case % 4 == 0 && (ra - rb).abs() > 0.1 {
+            (ra - rb).abs()
+        } else {
+            ra + rb
+        };
+        let (x, y) = (600_000.0 + 3.0 * next(), 5_600_000.0 + 3.0 * next());
+        let a = column(x, y, (0.3 * next(), 1.5 + next()), ra);
+        let b = column(
+            x + apart * angle.cos(),
+            y + apart * angle.sin(),
+            (0.3 * next(), 1.5 + next()),
+            rb,
+        );
+        let bounds = boundary_distance(&a, &b, 1e-6, tol()).expect("bounded");
+        assert!(
+            bounds.lower == 0.0 && bounds.upper <= 1e-6,
+            "{case}: {bounds:?}"
+        );
+    }
+}
+
+/// The other pairs of round and flat faces: a column along a wall, crossed
+/// columns, balls against a ball, a column and a wall. A gap a hundredth of a
+/// millimetre wide is no touch.
+#[test]
+fn round_faces_that_touch_are_told_from_ones_that_do_not() {
+    let turn = Transform3::from_rotation_y(0.4) * Transform3::from_rotation_x(1.1);
+    let lying = |r: f64| {
+        placed(
+            &moved(&cylinder(r, 4.3), Vec3::new(0.0, 0.0, -1.7)),
+            Transform3::from_rotation_x(0.9),
+        )
+    };
+    let wall = block(
+        &[
+            Point2::new(0.0, -3.0),
+            Point2::new(0.4, -3.0),
+            Point2::new(0.4, 3.0),
+            Point2::new(0.0, 3.0),
+        ],
+        -3.0,
+        3.0,
+    );
+    let post = || moved(&cylinder(0.3, 3.9), Vec3::new(0.0, 0.0, -2.3));
+    // Each second solid moved along x to touch the first at `at`.
+    let pairs = [
+        ("column, wall", post(), wall.clone(), 0.3),
+        ("ball, wall", ball(0.5), wall, 0.5),
+        ("crossed columns", post(), lying(0.2), 0.5),
+        ("ball, column", ball(0.5), lying(0.2), 0.7),
+        ("balls", ball(0.5), ball(0.25), 0.75),
+        ("ball in ball", ball(0.5), ball(0.25), 0.25),
+    ];
+    for (name, first, second, at) in pairs {
+        for gap in [0.0, 1e-5] {
+            let far = Vec3::new(120.0, -340.0, 20.0);
+            let pose = |solid: &ExactBRep, by: f64| {
+                let along = Transform3::from_translation(Vec3::X * by);
+                placed(solid, Transform3::from_translation(far) * turn * along)
+            };
+            let bounds =
+                boundary_distance(&pose(&first, 0.0), &pose(&second, at + gap), 1e-6, tol())
+                    .expect("bounded");
+            // Inside, a step away from the wall on one side is one towards it on
+            // the other.
+            assert!(
+                bounds.upper >= if name == "ball in ball" { 0.0 } else { gap },
+                "{name}: {bounds:?}"
+            );
+            if gap == 0.0 {
+                // Found where the axes say it is, not closed in on.
+                assert!(
+                    bounds.lower == 0.0 && bounds.upper <= 1e-10,
+                    "{name}: {bounds:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Boxes apart by a hair both ways, along an edge and at a corner: no one
+/// direction shows it, and the faces beside the edge bound below it whatever
+/// their patches' size (#446).
+#[test]
+fn boxes_corner_to_corner_close() {
+    let unit = block(&[Point2::ZERO, Point2::X, Point2::ONE, Point2::Y], 0.0, 1.0);
+    let turn = Transform3::from_rotation_z(0.3) * Transform3::from_rotation_x(0.7);
+    for (e, accuracy) in [(1e-10, 1e-12), (1e-6, 1e-9), (0.01, 1e-9)] {
+        for pose in [Transform3::IDENTITY, turn] {
+            for (by, truth) in [
+                (Vec3::new(1.0 + e, 1.0 + e, 0.0), 2.0_f64.sqrt()),
+                (Vec3::new(1.0 + e, 1.0 + e, 0.25), 2.0_f64.sqrt()),
+                (Vec3::new(1.0 + e, 1.0 + e, 1.0 + e), 3.0_f64.sqrt()),
+            ] {
+                let a = placed(&unit, pose);
+                let b = placed(&unit, pose * Transform3::from_translation(by));
+                let bounds = boundary_distance(&a, &b, accuracy, tol()).expect("bounded");
+                assert!(
+                    bounds.upper - bounds.lower <= accuracy,
+                    "{e} {by:?}: {bounds:?}"
+                );
+                assert!(
+                    bounds.lower <= truth * e + 1e-15 && truth * e <= bounds.upper + 1e-15,
+                    "{e} {by:?}: {bounds:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Round faces whose surfaces touch beside the faces: columns end to end past
+/// each other, and a column over the edge of a wall. The distance is what the
+/// faces leave.
+#[test]
+fn a_touch_beside_the_faces_is_none() {
+    let low = cylinder(0.5, 1.0);
+    let high = moved(&cylinder(0.3, 1.0), Vec3::new(0.8, 0.0, 1.5));
+    let bounds = boundary_distance(&low, &high, 1e-4, tol()).expect("bounded");
+    contains(&bounds, 0.5);
+    assert!(bounds.upper - bounds.lower <= 1e-4, "{bounds:?}");
+    let wall = block(
+        &[
+            Point2::new(0.5, 0.25),
+            Point2::new(0.7, 0.25),
+            Point2::new(0.7, 1.0),
+            Point2::new(0.5, 1.0),
+        ],
+        0.0,
+        1.0,
+    );
+    // A ball that stands on the plate's top but for the hole under it.
+    let hovering = moved(&ball(0.4), Vec3::new(0.3, 0.1, 1.4));
+    let truth = (1.0 - 0.1_f64.sqrt()).hypot(0.4) - 0.4;
+    let bounds = boundary_distance(&holed_plate(), &hovering, 1e-5, tol()).expect("bounded");
+    contains(&bounds, truth);
+    assert!(bounds.upper - bounds.lower <= 1e-5, "{bounds:?}");
+
+    let truth = 0.5_f64.hypot(0.25) - 0.5;
+    let bounds = boundary_distance(&low, &wall, 1e-5, tol()).expect("bounded");
+    contains(&bounds, truth);
+    assert!(bounds.upper - bounds.lower <= 1e-5, "{bounds:?}");
+}
+
+/// Two balls apart close from either side: each patch's own normal counts
+/// whichever solid it is on.
+#[test]
+fn round_solids_apart_close_in_either_order() {
+    let (small, large) = (ball(0.2), ball(1.5));
+    let away = moved(&small, Vec3::new(1.2, 0.9, 1.6));
+    let truth = (1.2_f64 * 1.2 + 0.9 * 0.9 + 1.6 * 1.6).sqrt() - 1.7;
+    for (a, b) in [(&away, &large), (&large, &away)] {
+        let bounds = boundary_distance(a, b, 1e-9, tol()).expect("bounded");
+        contains(&bounds, truth);
+        assert!(bounds.upper - bounds.lower <= 1e-9, "{bounds:?}");
+    }
 }

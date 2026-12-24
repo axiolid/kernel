@@ -1209,3 +1209,69 @@ window of radius 0.4), so a search over witnesses had no room to end in.
 - **Tests and probe.** `deviation/boolean/foot.rs` holds each family's bounds to
   a brute-force distance near trims, seams, poles and an apex;
   `scripts/probe_foot_mutants.py` holds the mutants.
+
+## Amendment 2026-12-23: where a boolean's mesh can be wrong (#513)
+
+`two_sided` needs an exact result with closed-form feet. A consumer that reads
+volumes and clearances off the mesh needs less: that the mesh and the exact solid
+disagree about no point far from the operands' surfaces.
+
+- **Decision.** `DeviationReport::disagreement` is that distance. For bodies
+  `A, B`, meshes `A', B'` and any operator, `(A op B) xor (A' op B')` lies in
+  `(A xor A')` or `(B xor B')`, so the operands' own bounds carry it: the largest
+  of the leaves' (the operands that are no booleans), however deep the chain.
+- **The premise, per operand.** A leaf's mesh must be its boundary *moved* by at
+  most `d`, not merely lie within `d` of it: then a point that changes sides was
+  passed on the way. The proofs that hold both ways (#492) are of that kind, a
+  pairing at equal parameters or of a curve with its chord, so a leaf certified
+  both ways has its `d` and any other has none.
+- **The mesh boolean is checked, not trusted.** Nothing states how far the
+  provider's output is from the boolean of its inputs, and the mesh may come from
+  snapped operands, another frame or the exact referee's tessellation.
+  `axiolid_inspect::boolean_agreement` compares the result with the operands'
+  meshes: away from all their triangles neither can change sides, so it is enough
+  that the result has no surface there and that one point of each part of space
+  agrees. Space is halved into boxes with few triangles, a box less the
+  triangles' neighbourhoods is cut into convex pieces, and the sides are carried
+  from box to box by exact orientation signs. It is tried at a thirty-second of
+  the budget and, for a result tessellated anew, at twice the budget.
+- **It does not look at the exact result**, so it stands for booleans the exact
+  compiler refuses (a block less a ball) and for results with B-spline faces (#514), and it is to the boolean of the operands as given, with
+  no reading within tolerance.
+- **Not given.** An operand certified one way only (a tube along a B-spline), a
+  clip by a *bounded* half-space, whose stand-in is cut to the subject, a boolean
+  placed at a station by an inexact frame, and a comparison that finds a
+  difference or runs out of work: `None`.
+- **Rejected.** Reading the distance off `two_sided`: two surfaces can lie close
+  and bound different bodies. Trusting the provider and adding the named readings:
+  they name what was moved before the cut, not what the cut did. Sampling points:
+  it proves nothing between them.
+- **Cost.** The boxes follow the operands' edges, not their area: a plane away
+  from its rim is one surface however many triangles cut it up. The work is
+  capped, and only a report pays it.
+- **Results.** A wall with a round window and a drilled column with a collar are
+  within `1.054e-3` for a budget of `1e-3`.
+- **Tests and probe.** `crates/algorithms/query/inspect/tests/agreement.rs`
+  (defects down to the reach), `crates/execution/compile/tests/disagreement.rs`
+  (points and volumes against closed forms);
+  `scripts/probe_boolean_agreement_mutants.py`.
+
+## Amendment 2026-12-23: elliptical cylinders both ways (#514)
+
+A round opening extruded obliquely has elliptical walls, which had no foot in the
+search from the mesh to the exact result.
+
+- **Decision.** They have one now. Across the axis the search is a triangle
+  against an ellipse, the rim of a convex set, and the signed distance to a convex
+  set is convex: its largest value over the triangle is at a corner. How deep the
+  triangle lies is read against a tangent, affine and so largest at a corner too,
+  and a chord's sagitta comes out without a search, as for a round cylinder. The
+  feet's range is found from the corners' and shown by three signs.
+- **Not B-spline patches.** Their foot has no closed form and no convexity to
+  lean on: an enclosure would come from interval Newton steps on each piece, for
+  a family that meets few booleans here. Such a result keeps the one-sided bound,
+  and `disagreement` (#513), which looks at no exact result, bounds its volumes
+  and clearances.
+- **Tests and probe.** `foot.rs` holds the ellipse to a brute-force distance over
+  round, long and flat ones; the oblique slab of `tests/boolean_deviation.rs`
+  reports both directions; `scripts/probe_foot_mutants.py` has its mutants.
