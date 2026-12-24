@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-24
+
 ### Added
 
 - `CutLineSource::CapEdge`: the edge the caps in the near plane and the clip plane share inside a solid (#476).

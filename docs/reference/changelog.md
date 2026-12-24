@@ -2913,6 +2913,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.18 - 2026-12-24
+
+### Added
+
+- `register_conformant` runs the clip-plane suite on a visible-face claim, instead of refusing it (#476).
+
 ### 0.3.17 - 2026-12-24
 
 ### Added
@@ -4438,6 +4444,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-hidden-lines
+
+### 0.1.11 - 2026-12-24
+
+### Added
+
+- `cut_lines` lists the edge two caps of a solid share where a near depth and a clip plane both cut it (#476).
+- `ScalarVisibleFaces` cuts by a view's clip plane.
 
 ### 0.1.10 - 2026-12-24
 
@@ -8510,6 +8523,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-hidden-lines-contract
 
+### 0.1.12 - 2026-12-24
+
+### Added
+
+- `CutLineSource::CapEdge`: the edge the caps in the near plane and the clip plane share inside a solid (#476).
+- `FaceSource::ClipCap`: a cap in the clip plane as a visible region. `ClipConformanceSuite::run_faces`.
+
 ### 0.1.11 - 2026-12-24
 
 ### Added
@@ -9740,6 +9760,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-overlay
 
+### 0.4.10 - 2026-12-24
+
+### Added
+
+- `OverlayOptions::keeping_small_rings`: rings with edges or an area below the tolerance are used as given instead of
+  refused (#564).
+
 ### 0.4.9 - 2026-12-24
 
 ### Added
@@ -10907,6 +10934,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-project
+
+### 0.4.1 - 2026-12-24
+
+### Fixed
+
+- A mesh with triangles narrower than the tolerance in the plane, such as a round bar of 24 sides, is projected instead
+  of refused with `RepeatedVertex` (#564).
+- Triangles smaller than the tolerance squared are no longer left out: a finely divided body lost its projection, or
+  parts of it, without an error.
 
 ### 0.4.0 - 2026-11-13
 

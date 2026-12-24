@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-24
+
 ### Added
 
 - `cut_lines` lists the edge two caps of a solid share where a near depth and a clip plane both cut it (#476).

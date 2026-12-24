@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-24
+
 ### Added
 
 - `register_conformant` runs the clip-plane suite on a visible-face claim, instead of refusing it (#476).

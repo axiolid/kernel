@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
 ### Fixed
 
 - A mesh with triangles narrower than the tolerance in the plane, such as a round bar of 24 sides, is projected instead
