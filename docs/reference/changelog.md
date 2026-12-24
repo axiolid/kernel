@@ -376,6 +376,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-boolean
 
+### 0.1.24 - 2026-12-24
+
+### Fixed
+
+- A torus cut by a plane square to its axis was refused about half of the time where both were turned: a
+  tilt by rounding left slivers for the two circles they meet in, just where the torus has its seams
+  (#560). Such planes, and those along the axis, are read as what they are.
+
 ### 0.1.23 - 2026-12-24
 
 ### Fixed
@@ -1108,6 +1116,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-construct
+
+### 0.4.6 - 2026-12-24
+
+### Added
+
+- `extrude_profile_exact` extrudes a hollow circle, straight or leaning; it was refused but as a member of
+  a composite (#122).
+- `swept_disk_chain::swept_disk_along_chain_exact`: the exact body of a disk swept along segments and arcs,
+  open or round a loop, with a bore on request; corners between two segments are mitred (#122).
 
 ### 0.4.5 - 2026-12-24
 
@@ -5776,6 +5793,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.67 - 2026-12-24
+
+### Added
+
+- `ReferenceExactCompiler` compiles fixed-reference sweeps of profiles along chains of segments and arcs
+  whose planes hold the reference or are square to it: handrails, curbs, ring beams (#122).
+- `ReferenceExactCompiler` compiles extrusions of hollow circles.
+- `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,
+  angled pipes, and polylines with a fillet radius or without (#122). A corner beside an arc stays refused.
 
 ### 0.3.66 - 2026-12-24
 

@@ -1,7 +1,7 @@
 //! Whether two faces lie on one surface, whatever their frames.
 
 use axiolid_core::{Frame3, Point2, Point3, Scalar, Tolerance, Vec3};
-use axiolid_curve::{Curve3, Ellipse3};
+use axiolid_curve::{Circle3, Curve3, Ellipse3};
 use axiolid_surface::Surface;
 use core::f64::consts::TAU;
 
@@ -258,6 +258,55 @@ fn nearly_crossing(a: &Surface, b: &Surface) -> Option<([Curve3; 2], Scalar)> {
     };
     let off = apart.abs().max((a.radius - b.radius).abs());
     Some(([ellipse(u + v), ellipse(u - v)], off))
+}
+
+/// The two circles in which a torus meets a plane square to its axis or along it, if the plane is one but
+/// for rounding (#560). Tilted by that alone, the plane would cut the torus in slivers no number tells
+/// from a touch, just where its seams are.
+pub(crate) fn torus_circles(a: &Surface, b: &Surface) -> Option<[Curve3; 2]> {
+    let (Surface::Torus(t), Surface::Plane(p)) = (a, b) else {
+        return match (a, b) {
+            (Surface::Plane(_), Surface::Torus(_)) => torus_circles(b, a),
+            _ => None,
+        };
+    };
+    let residue = hair_of(a, b);
+    let (axis, normal) = (t.frame.z.normalize(), p.frame.z.normalize());
+    let reach = t.major_radius + t.minor_radius;
+    // How far the plane is from the torus's centre, along its own normal.
+    let off = (p.frame.origin - t.frame.origin).dot(normal);
+    let circle = |origin: Point3, x: Vec3, y: Vec3, radius: Scalar| {
+        let z = x.cross(y);
+        Curve3::Circle(Circle3 {
+            frame: Frame3 { origin, x, y, z },
+            radius,
+        })
+    };
+    if normal.cross(axis).length() * reach <= residue {
+        let up = off * normal.dot(axis).signum();
+        let half = (t.minor_radius - up) * (t.minor_radius + up);
+        // Within the tube, and not where it only touches ([`grazes`]).
+        if half <= 0.0 {
+            return None;
+        }
+        let centre = t.frame.origin + axis * up;
+        let ring = |radius| circle(centre, t.frame.x, t.frame.y, radius);
+        let half = half.sqrt();
+        return Some([ring(t.major_radius + half), ring(t.major_radius - half)]);
+    }
+    if normal.dot(axis).abs() * reach <= residue && off.abs() <= residue {
+        let out = axis.cross(normal).normalize();
+        let tube = |out: Vec3| {
+            circle(
+                t.frame.origin + out * t.major_radius,
+                out,
+                axis,
+                t.minor_radius,
+            )
+        };
+        return Some([tube(out), tube(-out)]);
+    }
+    None
 }
 
 /// Whether a torus or sphere touches a plane, or a cylinder or cone about one axis with it, to within

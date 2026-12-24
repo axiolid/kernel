@@ -321,11 +321,11 @@ fn a_scaled_instance_is_refused_by_name() {
 #[test]
 fn a_swept_disk_the_exact_path_cannot_follow_is_refused_by_name() {
     let mut graph = Graph::new();
-    let bent = graph.push(GeometryNode::Curve3(Curve3::Polyline(Polyline3 {
-        points: vec![Point3::ZERO, Point3::X, Point3::new(1.0, 1.0, 0.0)],
+    let back = graph.push(GeometryNode::Curve3(Curve3::Polyline(Polyline3 {
+        points: vec![Point3::ZERO, Point3::X, Point3::new(0.5, 0.0, 0.0)],
         closed: false,
     })));
-    let cornered = graph.swept_disk(bent, 0.1, None, None);
+    let reversing = graph.swept_disk(back, 0.1, None, None);
     let line = graph.push(GeometryNode::Curve3(Curve3::Line(Line3 {
         origin: Point3::ZERO,
         direction: Vec3::X,
@@ -333,8 +333,8 @@ fn a_swept_disk_the_exact_path_cannot_follow_is_refused_by_name() {
     let unbounded = graph.swept_disk(line, 0.1, None, None);
     let circle = graph.push(GeometryNode::Curve3(Curve3::Circle(vertical_arc(0.1))));
     let fat = graph.swept_disk(circle, 0.2, None, None);
-    let graph = graph.finish(vec![cornered, unbounded, fat]);
-    for root in [cornered, unbounded, fat] {
+    let graph = graph.finish(vec![reversing, unbounded, fat]);
+    for root in [reversing, unbounded, fat] {
         let error = compile(&graph, &[root]).unwrap_err();
         assert!(
             matches!(error, GeomError::UnsupportedInput { .. }),

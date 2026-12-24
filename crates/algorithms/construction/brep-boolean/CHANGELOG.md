@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-24
+
+### Fixed
+
+- A torus cut by a plane square to its axis was refused about half of the time where both were turned: a
+  tilt by rounding left slivers for the two circles they meet in, just where the torus has its seams
+  (#560). Such planes, and those along the axis, are read as what they are.
+
 ## [0.1.23] - 2026-12-24
 
 ### Fixed

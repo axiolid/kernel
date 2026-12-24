@@ -58,10 +58,10 @@
       "description": "General exact B-rep booleans over analytic faces (ADR 0075)",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/brep-boolean",
-      "released": "0.1.23",
+      "released": "0.1.24",
       "released_date": "2026-12-24",
       "role": "algorithm.construction",
-      "version": "0.1.23"
+      "version": "0.1.24"
     },
     "axiolid-capi": {
       "description": "Versioned, memory-safe C ABI for the Axiolid application facade.",
@@ -94,10 +94,10 @@
       "description": "Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/construct",
-      "released": "0.4.5",
+      "released": "0.4.6",
       "released_date": "2026-12-24",
       "role": "algorithm.construction",
-      "version": "0.4.5"
+      "version": "0.4.6"
     },
     "axiolid-contracts": {
       "description": "Common backend-neutral execution and diagnostic contracts",
@@ -346,10 +346,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.66",
+      "released": "0.3.67",
       "released_date": "2026-12-24",
       "role": "execution.orchestration",
-      "version": "0.3.66"
+      "version": "0.3.67"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",

@@ -117,14 +117,6 @@ pub fn swept_disk_along_line_exact(
     let z = along / length;
     let x = perpendicular(z);
     let y = z.cross(x);
-    // A hollow disk extrudes through the composite path, which builds the
-    // bore as an inner wall; the dedicated circle path takes a full disk.
-    let profile = match profile {
-        hollow @ Profile::Circle(CircleProfile {
-            thickness: Some(_), ..
-        }) => Profile::Composite(vec![hollow]),
-        full => full,
-    };
     let local = extrude_profile_exact(&profile, Vec3::Z, length, tolerance)?;
     place(
         &local,

@@ -257,42 +257,52 @@ pub(crate) fn sections_and_contacts(
             } else {
                 None
             };
-            // Two B-splines are traced below, in the faces' own boxes.
-            let closed_form = if splines || rulings.is_some() || ellipses.is_some() {
-                None
+            // A torus cut square to its axis or along it, but for rounding (#560).
+            let circles = if reads {
+                crate::support::torus_circles(sa, sb)
             } else {
-                let known = closed_forms
-                    .iter()
-                    .find(|(a, b, _)| a == sa && b == sb)
-                    .map(|(_, _, r)| r.clone());
-                let result = known.unwrap_or_else(|| {
-                    let r = exact_surface_intersection(&cleaned(sa), &cleaned(sb));
-                    closed_forms.push((sa.clone(), sb.clone(), r.clone()));
-                    r
-                });
-                match result {
-                    Ok(curve) => {
-                        let conic = curve.branches.iter().zip(&curve.spans).all(|(b, s)| {
-                            matches!(
-                                (b, s),
-                                (Curve3::Line(_), _)
-                                    | (Curve3::Circle(_) | Curve3::Ellipse(_), None)
-                            )
-                        });
-                        conic.then_some(curve)
-                    }
-                    // Apart, or touching without crossing: no section.
-                    Err(
-                        ExactIntersectionRefusal::Disjoint
-                        | ExactIntersectionRefusal::NotRegularCurve,
-                    ) => continue,
-                    Err(_) => None,
-                }
+                None
             };
+            // Two B-splines are traced below, in the faces' own boxes.
+            let closed_form =
+                if splines || rulings.is_some() || ellipses.is_some() || circles.is_some() {
+                    None
+                } else {
+                    let known = closed_forms
+                        .iter()
+                        .find(|(a, b, _)| a == sa && b == sb)
+                        .map(|(_, _, r)| r.clone());
+                    let result = known.unwrap_or_else(|| {
+                        let r = exact_surface_intersection(&cleaned(sa), &cleaned(sb));
+                        closed_forms.push((sa.clone(), sb.clone(), r.clone()));
+                        r
+                    });
+                    match result {
+                        Ok(curve) => {
+                            let conic = curve.branches.iter().zip(&curve.spans).all(|(b, s)| {
+                                matches!(
+                                    (b, s),
+                                    (Curve3::Line(_), _)
+                                        | (Curve3::Circle(_) | Curve3::Ellipse(_), None)
+                                )
+                            });
+                            conic.then_some(curve)
+                        }
+                        // Apart, or touching without crossing: no section.
+                        Err(
+                            ExactIntersectionRefusal::Disjoint
+                            | ExactIntersectionRefusal::NotRegularCurve,
+                        ) => continue,
+                        Err(_) => None,
+                    }
+                };
             let mut crossing = ellipses.is_some();
             let branches: Vec<(Curve3, Option<Interval>)> = match (rulings, closed_form) {
                 (None, None) if ellipses.is_some() => {
                     ellipses.into_iter().flatten().map(|e| (e, None)).collect()
+                }
+                (None, None) if circles.is_some() => {
+                    circles.into_iter().flatten().map(|c| (c, None)).collect()
                 }
                 (Some(lines), _) => lines.into_iter().map(|line| (line, None)).collect(),
                 (None, Some(curve)) => curve.branches.into_iter().zip(curve.spans).collect(),

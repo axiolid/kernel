@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.23 (2026-12-24) |
+| Latest release | 0.1.24 (2026-12-24) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -62,11 +62,12 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.1.23 (2026-12-24):
+Latest release, 0.1.24 (2026-12-24):
 
 ### Fixed
 
-- A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that
-  cannot be evaluated: the cut's rulings could end a rounding past the apex (#559).
+- A torus cut by a plane square to its axis was refused about half of the time where both were turned: a
+  tilt by rounding left slivers for the two circles they meet in, just where the torus has its seams
+  (#560). Such planes, and those along the axis, are read as what they are.
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

@@ -3,7 +3,7 @@ use axiolid_core::{Tolerance, Vec3};
 use axiolid_exact_compile_contract::ExactCompiler;
 use axiolid_mesh_compile::ReferenceExactCompiler;
 use axiolid_model::{GeometryGraphBuilder, GeometryNode, SolidOperation};
-use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
+use axiolid_profile::{CircleProfile, EllipseProfile, Profile, RectangleProfile};
 use axiolid_surface::Surface;
 use axiolid_topology::audit_brep;
 
@@ -108,24 +108,24 @@ fn exact_batch_preserves_order_and_duplicate_results() {
 #[test]
 fn constructor_refusal_is_owned_by_graph_compilation() {
     let (graph, root) = extrusion_graph(
-        Profile::Circle(CircleProfile {
-            radius: 1.0,
-            thickness: Some(0.2),
+        Profile::Ellipse(EllipseProfile {
+            semi_axis_x: 2.0,
+            semi_axis_y: 1.0,
         }),
-        Vec3::Z,
+        Vec3::new(1.0, 0.0, 1.0),
         1.0,
     );
 
     let error = ReferenceExactCompiler::new()
         .compile_exact(&graph, root, &options())
-        .expect_err("annular exact extrusion is not implemented");
+        .expect_err("an ellipse extrudes along its normal alone");
 
     assert!(matches!(
         error,
         GeomError::UnsupportedInput {
             backend,
             operation: Operation::GraphCompilation,
-            input: "annular circle extrusion",
+            input: "oblique ellipse extrusion",
         } if backend == ReferenceExactCompiler::ID
     ));
 }

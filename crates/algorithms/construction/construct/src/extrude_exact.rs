@@ -129,6 +129,10 @@ fn mirror_in_profile_plane(forward: &ExactBRep) -> GeomResult<ExactBRep> {
 fn extrude_forward(profile: &Profile, offset: Vec3, tolerance: Tolerance) -> GeomResult<ExactBRep> {
     match profile {
         Profile::Rectangle(rectangle) => extrude_rectangle(rectangle, offset, tolerance),
+        // A ring's bore is a wall like any other hole's.
+        Profile::Circle(circle) if circle.thickness.is_some() => {
+            extrude_composite(core::slice::from_ref(profile), offset, tolerance)
+        }
         Profile::Circle(circle) => extrude_circle(circle, offset),
         Profile::Ellipse(ellipse) => extrude_ellipse(ellipse, offset),
         Profile::Section(section) => {
@@ -592,9 +596,6 @@ fn add_planar_side(
 }
 
 fn extrude_circle(circle: &CircleProfile, offset: Vec3) -> GeomResult<ExactBRep> {
-    if circle.thickness.is_some() {
-        return Err(unsupported("annular circle extrusion"));
-    }
     if !circle.radius.is_finite() || circle.radius <= 0.0 {
         return Err(GeomError::InvalidInput(format!(
             "exact circle profile radius must be positive and finite, got {}",
@@ -819,6 +820,42 @@ pub(crate) fn finish_closed(
     builder.topology_mut().add_solid(Solid {
         outer: shell,
         voids: Vec::new(),
+    });
+    let exact = builder
+        .finish()
+        .map_err(|error| GeomError::BackendContractViolation {
+            backend: BACKEND_ID,
+            detail: format!("exact extrusion assembly failed: {error}"),
+        })?;
+    let health = audit_brep(exact.topology());
+    if !health.is_closed_manifold() {
+        return Err(GeomError::BackendContractViolation {
+            backend: BACKEND_ID,
+            detail: format!("exact extrusion is not a closed manifold: {health:?}"),
+        });
+    }
+    Ok(exact)
+}
+
+/// [`finish_closed`] with a cavity.
+pub(crate) fn finish_with_void(
+    mut builder: ExactBRepBuilder,
+    faces: Vec<FaceId>,
+    inner: Vec<FaceId>,
+) -> GeomResult<ExactBRep> {
+    let mut shell = |faces: Vec<FaceId>| {
+        builder.topology_mut().add_shell(Shell {
+            faces: faces
+                .into_iter()
+                .map(|face| (face, Orientation::Forward))
+                .collect(),
+            closed: true,
+        })
+    };
+    let (shell, void) = (shell(faces), shell(inner));
+    builder.topology_mut().add_solid(Solid {
+        outer: shell,
+        voids: vec![void],
     });
     let exact = builder
         .finish()

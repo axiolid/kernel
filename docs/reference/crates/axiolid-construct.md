@@ -8,7 +8,7 @@ Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.5 (2026-12-24) |
+| Latest release | 0.4.6 (2026-12-24) |
 | crates.io | [`axiolid-construct`](https://crates.io/crates/axiolid-construct) |
 | Facade | [`axiolid`](./axiolid) feature `generate` |
 | Layer | algorithms (`algorithm.construction`) |
@@ -73,14 +73,13 @@ dependencies, so the allowlist in `Cargo.toml` is what keeps it out.
 
 ## Changes
 
-Latest release, 0.4.5 (2026-12-24):
+Latest release, 0.4.6 (2026-12-24):
 
-### Fixed
+### Added
 
-- A centre-line profile's ring turns counter-clockwise, so its extrusion closes and faces out. The
-  sides faced inwards and the solid was reported open (#543).
-- A straight centre line of two points is a bar; it was refused as a contour of too few (#543).
-- A centre line back to its start is refused as the annulus it denotes, as the exact path does. Its
-  last stretch was dropped without a word (#543).
+- `extrude_profile_exact` extrudes a hollow circle, straight or leaning; it was refused but as a member of
+  a composite (#122).
+- `swept_disk_chain::swept_disk_along_chain_exact`: the exact body of a disk swept along segments and arcs,
+  open or round a loop, with a bore on request; corners between two segments are mitred (#122).
 
 Full history: [`crates/algorithms/construction/construct/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/construct/CHANGELOG.md)

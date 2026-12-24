@@ -18,7 +18,6 @@
 
 use axiolid_contracts::{ExecutionOptions, GeomError, Operation};
 use axiolid_core::{Point3, Tolerance, Vec3};
-use axiolid_curve::{Curve3, Polyline3};
 use axiolid_exact_compile_contract::ExactCompiler;
 use axiolid_mesh_compile::ReferenceExactCompiler;
 use axiolid_model::{GeometryGraphBuilder, GeometryNode, SolidOperation};
@@ -94,20 +93,15 @@ fn a_revolution_survives_a_round_trip_through_the_model() {
 #[test]
 fn executing_an_unsupported_family_refuses_by_name() {
     let mut builder = GeometryGraphBuilder::new();
-    let profile = builder.push(GeometryNode::Profile(rect())).unwrap();
-    let directrix = builder
-        .push_value(Curve3::Polyline(Polyline3 {
-            points: vec![Point3::ZERO, Point3::new(0.0, 0.0, 3.0)],
-            closed: false,
-        }))
-        .unwrap();
+    let start_profile = builder.push(GeometryNode::Profile(rect())).unwrap();
+    let end_profile = builder.push(GeometryNode::Profile(rect())).unwrap();
     let solid = builder
         .push(GeometryNode::SolidOperation(
-            SolidOperation::FixedReferenceSweep {
-                profile,
-                directrix,
-                reference_direction: Vec3::X,
-                parameter_range: None,
+            SolidOperation::TaperedExtrusion {
+                start_profile,
+                end_profile,
+                direction: Vec3::Z,
+                depth: 3.0,
             },
         ))
         .unwrap();
@@ -115,14 +109,14 @@ fn executing_an_unsupported_family_refuses_by_name() {
 
     let error = ReferenceExactCompiler::new()
         .compile_exact(&graph, solid, &options())
-        .expect_err("the exact compiler has no sweep provider wired yet");
+        .expect_err("the exact compiler builds no tapered extrusion");
 
     assert!(
         matches!(
             error,
             GeomError::UnsupportedInput {
                 operation: Operation::GraphCompilation,
-                input: "fixed-reference sweep",
+                input: "tapered extrusion",
                 ..
             }
         ),
@@ -158,21 +152,16 @@ fn different_unsupported_families_are_named_differently() {
             }),
         ),
         (
-            "fixed-reference sweep",
+            "tapered extrusion",
             Box::new(|b: &mut GeometryGraphBuilder| {
-                let profile = b.push(GeometryNode::Profile(rect())).unwrap();
-                let directrix = b
-                    .push_value(Curve3::Polyline(Polyline3 {
-                        points: vec![Point3::ZERO, Point3::new(0.0, 0.0, 3.0)],
-                        closed: false,
-                    }))
-                    .unwrap();
+                let start_profile = b.push(GeometryNode::Profile(rect())).unwrap();
+                let end_profile = b.push(GeometryNode::Profile(rect())).unwrap();
                 b.push(GeometryNode::SolidOperation(
-                    SolidOperation::FixedReferenceSweep {
-                        profile,
-                        directrix,
-                        reference_direction: Vec3::X,
-                        parameter_range: None,
+                    SolidOperation::TaperedExtrusion {
+                        start_profile,
+                        end_profile,
+                        direction: Vec3::Z,
+                        depth: 3.0,
                     },
                 ))
                 .unwrap()
