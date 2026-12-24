@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-tetrahedralize"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "axiolid-core",
  "axiolid-exact",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-triangulate"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "axiolid-core",
  "axiolid-guarantees",

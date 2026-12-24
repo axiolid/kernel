@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
 ### Added
 
 - `surface_mesh`: the surface where a function is zero as a closed mesh, its triangles bounded in

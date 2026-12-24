@@ -8,7 +8,7 @@ Exact 3D Delaunay tetrahedralization with symbolic perturbation.
 
 | | |
 | --- | --- |
-| Latest release | 0.1.4 (2026-12-24) |
+| Latest release | 0.1.5 (2026-12-24) |
 | crates.io | [`axiolid-tetrahedralize`](https://crates.io/crates/axiolid-tetrahedralize) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_tetrahedralize/index.html) · [docs.rs](https://docs.rs/axiolid-tetrahedralize) |
@@ -36,13 +36,11 @@ are not recovered.
 
 ## Changes
 
-Latest release, 0.1.4 (2026-12-24):
+Latest release, 0.1.5 (2026-12-24):
 
 ### Added
 
-- `alpha_wrap`: a closed two-manifold round any triangles, however broken, at an offset from them and
-  closed over holes narrower than a ball of a radius given (#128).
-- `tetrahedral_mesh`: the inside of a closed surface as tetrahedra of bounded size, evenness and
-  angle, with those over a bound listed (#127, ADR 0118).
+- `surface_mesh`: the surface where a function is zero as a closed mesh, its triangles bounded in
+  size, angle and deviation from the surface (#153).
 
 Full history: [`crates/algorithms/discrete/tetrahedralize/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/tetrahedralize/CHANGELOG.md)
