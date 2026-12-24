@@ -7,7 +7,8 @@ use axiolid_core::{Frame2, Interval, Point2, Tolerance, Vec2, Vec3};
 use axiolid_curve::{Circle2, Curve2, Line2, Polyline2};
 use axiolid_evaluate::{evaluate2, evaluate3};
 use axiolid_profile::{
-    CircleProfile, Contour, ContourProfile, Profile, ProfileSegment, RectangleProfile,
+    CircleProfile, Contour, ContourProfile, EllipseProfile, Profile, ProfileSegment,
+    RectangleProfile,
 };
 use axiolid_surface::Surface;
 use axiolid_topology::{audit_brep, Orientation};
@@ -173,15 +174,16 @@ fn axial_circle_extrusion_preserves_cylinder_and_distinct_seam_charts() {
 fn exact_extrusion_refuses_families_whose_supports_are_not_populated() {
     // A rounded rectangle used to sit in this list. It now extrudes exactly
     // through the contour path (kernel#111); see tests/rounded_rectangle.rs.
-    let annulus = Profile::Circle(CircleProfile {
-        radius: 1.0,
-        thickness: Some(0.2),
+    let ellipse = Profile::Ellipse(EllipseProfile {
+        semi_axis_x: 2.0,
+        semi_axis_y: 1.0,
     });
     // A list rather than one case: every family that still refuses belongs
     // here, and a list keeps adding the next one a one-line change.
-    let cases = vec![(annulus, "annular circle extrusion")];
+    let cases = vec![(ellipse, "oblique ellipse extrusion")];
     for (profile, family) in cases {
-        let error = extrude_profile_exact(&profile, Vec3::Z, 1.0, Tolerance::METRE)
+        let leaning = Vec3::new(1.0, 0.0, 1.0);
+        let error = extrude_profile_exact(&profile, leaning, 1.0, Tolerance::METRE)
             .expect_err("unsupported exact family must refuse");
         assert!(matches!(
             error,
@@ -191,6 +193,35 @@ fn exact_extrusion_refuses_families_whose_supports_are_not_populated() {
                 ..
             } if input == family
         ));
+    }
+}
+
+/// A hollow circle is a tube, straight or leaning, and none where its wall fills it or is no wall.
+#[test]
+fn a_hollow_circle_extrudes_into_a_tube() {
+    let ring = |thickness| {
+        Profile::Circle(CircleProfile {
+            radius: 1.0,
+            thickness: Some(thickness),
+        })
+    };
+    let area = std::f64::consts::PI * (1.0 - 0.64);
+    for (direction, depth, want) in [
+        (Vec3::Z, 3.0, 3.0 * area),
+        (-Vec3::Z, 3.0, 3.0 * area),
+        (Vec3::new(0.6, 0.0, 0.8), 5.0, 4.0 * area),
+    ] {
+        let tube =
+            extrude_profile_exact(&ring(0.2), direction, depth, Tolerance::METRE).expect("a tube");
+        assert_complete_and_closed(&tube);
+        let got = axiolid_measure::exact_properties(&tube, Tolerance::METRE)
+            .expect("measured")
+            .signed_volume;
+        assert!((got - want).abs() < 1e-9, "{direction}: {got} {want}");
+    }
+    for thickness in [0.0, -0.1, 1.0, 1.5, f64::NAN] {
+        let refused = extrude_profile_exact(&ring(thickness), Vec3::Z, 1.0, Tolerance::METRE);
+        assert!(refused.is_err(), "{thickness}");
     }
 }
 

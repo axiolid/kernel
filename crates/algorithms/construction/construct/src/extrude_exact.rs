@@ -129,6 +129,10 @@ fn mirror_in_profile_plane(forward: &ExactBRep) -> GeomResult<ExactBRep> {
 fn extrude_forward(profile: &Profile, offset: Vec3, tolerance: Tolerance) -> GeomResult<ExactBRep> {
     match profile {
         Profile::Rectangle(rectangle) => extrude_rectangle(rectangle, offset, tolerance),
+        // A ring's bore is a wall like any other hole's.
+        Profile::Circle(circle) if circle.thickness.is_some() => {
+            extrude_composite(core::slice::from_ref(profile), offset, tolerance)
+        }
         Profile::Circle(circle) => extrude_circle(circle, offset),
         Profile::Ellipse(ellipse) => extrude_ellipse(ellipse, offset),
         Profile::Section(section) => {
@@ -592,9 +596,6 @@ fn add_planar_side(
 }
 
 fn extrude_circle(circle: &CircleProfile, offset: Vec3) -> GeomResult<ExactBRep> {
-    if circle.thickness.is_some() {
-        return Err(unsupported("annular circle extrusion"));
-    }
     if !circle.radius.is_finite() || circle.radius <= 0.0 {
         return Err(GeomError::InvalidInput(format!(
             "exact circle profile radius must be positive and finite, got {}",

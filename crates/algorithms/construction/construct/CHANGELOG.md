@@ -13,6 +13,8 @@ caret rule for `0.x` versions.
 
 ### Added
 
+- `extrude_profile_exact` extrudes a hollow circle, straight or leaning; it was refused but as a member of
+  a composite (#122).
 - `swept_disk_chain::swept_disk_along_chain_exact`: the exact body of a disk swept along segments and arcs,
   open or round a loop, with a bore on request; corners between two segments are mitred (#122).
 

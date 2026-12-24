@@ -26,7 +26,7 @@ axiolid-mesh-boolean-contract.workspace = true
 axiolid-mesh-compile-contract.workspace = true
 axiolid-exact-compile-contract.workspace = true
 axiolid-brep.workspace = true
-axiolid-brep-boolean.workspace = true
+axiolid-brep-boolean = { workspace = true, features = ["form"] }
 axiolid-reference.workspace = true
 axiolid-surface.workspace = true
 axiolid-nurbs.workspace = true

@@ -18,7 +18,7 @@
 //! the profile normal, #275), revolutions,
 //! booleans of sharp rectangle prisms along +z, booleans of placed
 //! extrusions, revolutions and booleans ([`boolean`], #228, #378), clips of those by half-spaces and
-//! intersections of half-spaces ([`clip`], #234, #326), disks swept along chains of segments and arcs (#122), runs of sections at
+//! intersections of half-spaces ([`clip`], #234, #326), disks swept along chains of segments and arcs and profiles swept along them with a fixed reference (#122), runs of sections at
 //! stations with a closed form (#247: a constant section along a line or a
 //! horizontal circle, a linear taper along a line; `crate::station`), and
 //! instances of any of these under a rigid transform are compiled
@@ -67,6 +67,7 @@ use axiolid_model::{GeometryGraph, GeometryNode, NodeId, SolidOperation};
 
 mod boolean;
 mod clip;
+mod fixed_reference;
 pub(crate) mod polyhedral;
 mod primitive;
 
@@ -622,6 +623,44 @@ impl<'a> ExactCompilation<'a> {
                     Err(error) => return Err(error),
                 };
                 solid.map(Body::new).map_err(remap_construction_error)
+            }
+            GeometryNode::SolidOperation(SolidOperation::FixedReferenceSweep {
+                profile,
+                directrix,
+                reference_direction,
+                parameter_range,
+            }) => {
+                let Some(GeometryNode::Profile(profile)) = self.graph.get(*profile) else {
+                    return Err(unsupported("sweep profile reference"));
+                };
+                let path = crate::directrix::fixed_reference_pieces(
+                    self.graph,
+                    *directrix,
+                    *parameter_range,
+                    self.options,
+                )?;
+                let path = path.ok_or_else(|| {
+                    unsupported("exact fixed-reference sweep along other than segments and arcs")
+                })?;
+                let tolerance = self.options.tolerance();
+                // Rings within a chord of the profile reach as far but for it.
+                let chord = self.options.chord_error().unwrap_or(tolerance.linear());
+                let rings = axiolid_construct::profile::profile_rings(profile, chord, tolerance)
+                    .map_err(remap_construction_error)?;
+                let reach = axiolid_construct::pipe::ring_reach(&rings) + chord;
+                let (solid, moved) = fixed_reference::compile(
+                    profile,
+                    reach,
+                    &path,
+                    *reference_direction,
+                    tolerance,
+                )?;
+                if moved > 0.0 {
+                    let joints = ToleranceDecisionKind::MergedPoints;
+                    let reading = BooleanReport::of_reading(joints, moved, 0.0);
+                    self.set_report(root, reading);
+                }
+                Ok(Body::new(solid))
             }
             GeometryNode::SolidOperation(SolidOperation::Boolean {
                 left,
