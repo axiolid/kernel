@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `coons_surface`, `gordon_surface` and `Plate`: surfaces in a boundary of two to four curves, over a
+  network of curves, and as a thin plate through points and with slopes at its sides (#124).
+- `compatible_curves3` gives curves one degree and one knot vector without changing them, and
+  `loft_sections` lofts sections of unlike degrees and knots, rational ones too (#124).
+
+### Fixed
+
+- `loft_surface` took the first section's knots for all: with others of the same number the surface
+  missed those sections. It refuses them now, and `loft_sections` lofts them (#124).
+
 ## [0.3.17] - 2026-12-24
 
 ### Added

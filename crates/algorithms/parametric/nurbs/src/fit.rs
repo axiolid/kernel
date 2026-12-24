@@ -78,7 +78,7 @@ pub(crate) fn chord_parameters(points: &[Point3]) -> GeomResult<Vec<Scalar>> {
 /// Three points cannot define a cubic, so the degree drops rather than the
 /// call failing: an interpolant through two or three points is still a useful
 /// answer, and padding with invented points would fabricate shape.
-fn degree_for(count: usize) -> u16 {
+pub(crate) fn degree_for(count: usize) -> u16 {
     match count {
         0 | 1 => 0,
         2 => 1,
@@ -92,7 +92,7 @@ fn degree_for(count: usize) -> u16 {
 /// Averaging is what keeps the system well-conditioned: it guarantees every
 /// basis function has a parameter inside its support, so the matrix is
 /// non-singular.
-fn averaged_knots(parameters: &[Scalar], degree: usize) -> Vec<Scalar> {
+pub(crate) fn averaged_knots(parameters: &[Scalar], degree: usize) -> Vec<Scalar> {
     let n = parameters.len() - 1;
     let mut knots = vec![0.0; degree + 1];
     for j in 1..=n.saturating_sub(degree) {
@@ -287,6 +287,12 @@ pub fn loft_surface(sections: &[BSplineCurve3]) -> GeomResult<BSplineSurface> {
                 "section {index} has {} control points but section 0 has {width}; \
                  sections must share a control net width",
                 section.control_points.len()
+            )));
+        }
+        if section.knots != first.knots || section.multiplicities != first.multiplicities {
+            return Err(GeomError::InvalidInput(format!(
+                "section {index} has other knots than section 0; make them compatible, or loft with \
+                 `loft_sections`"
             )));
         }
         if section.weights.is_some() {
