@@ -8,6 +8,7 @@ import probe_lib
 F = "crates/algorithms/parametric/nurbs/src/fair.rs"
 A = "crates/algorithms/parametric/evaluate/src/arc_length.rs"
 TESTS = ["-p", "axiolid-nurbs", "--test", "fair"]
+R = "crates/algorithms/parametric/evaluate/src/frenet.rs"
 PIECES = ["-p", "axiolid-evaluate", "--test", "many_pieces"]
 
 MUTANTS = [
@@ -23,6 +24,9 @@ MUTANTS = [
     ("the way between nodes read wrongly", F, "(4.0 * b - 3.0 * a - c) / long", "(c - a) / long", TESTS),
     ("the heading not carried to the next piece", A, "heading = travel(piece, end - start, heading, at)?;", "heading = 0.0 * heading + travel(piece, end - start, 0.0, at)?;", PIECES),
     ("pieces not cut at the end", A, ".unwrap_or(span).min(span)", ".unwrap_or(span)", PIECES),
+    ("the bend's pieces not followed", R, "            bend += 1;", "            break;", PIECES),
+    ("the twist's pieces not followed", R, "            twist += 1;", "            break;", PIECES),
+    ("pieces within pieces misplaced", R, "leaves(piece, from + start, out);", "leaves(piece, start, out);", PIECES),
 ]
 
 probe_lib.main(MUTANTS, timeout=120, reject_uncompiled=True, baseline=True)

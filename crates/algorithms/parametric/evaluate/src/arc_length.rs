@@ -115,7 +115,7 @@ fn panel_count(curve: &Intrinsic2, lo: Scalar, hi: Scalar) -> GeomResult<usize> 
     Ok(wanted as usize)
 }
 
-/// The phase the harmonic terms of a law run through on `[lo, hi]`, summed.
+/// The phase the harmonic terms of a law not in pieces run through on `[lo, hi]`, summed.
 pub(crate) fn harmonic_phase(law: &CurvatureLaw, lo: Scalar, hi: Scalar) -> Scalar {
     let span = hi - lo;
     let swept = |amplitude: Scalar, frequency: Scalar| {
@@ -136,22 +136,8 @@ pub(crate) fn harmonic_phase(law: &CurvatureLaw, lo: Scalar, hi: Scalar) -> Scal
             .iter()
             .map(|h| swept(h.amplitude, h.angular_frequency))
             .sum(),
-        CurvatureLaw::Piecewise { breaks, laws } => laws
-            .iter()
-            .enumerate()
-            .map(|(index, piece)| {
-                let start = index.checked_sub(1).map_or(0.0, |before| {
-                    breaks.get(before).copied().unwrap_or(Scalar::INFINITY)
-                });
-                let end = breaks.get(index).copied().unwrap_or(Scalar::INFINITY);
-                let (from, to) = (lo.max(start), hi.min(end));
-                if from < to {
-                    harmonic_phase(piece, from - start, to - start)
-                } else {
-                    0.0
-                }
-            })
-            .sum(),
+        // Panels are counted piece by piece, so this one is empty and turns nothing.
+        CurvatureLaw::Piecewise { .. } => 0.0,
         // A law this crate cannot resolve is refused by the panel limit.
         _ => Scalar::INFINITY,
     }

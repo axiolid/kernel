@@ -12,7 +12,7 @@ caret rule for `0.x` versions.
 ### Changed
 
 - `intrinsic_point` integrates each piece of a law by the piece's own turning, and carries the heading
-  over. A point on a law of thousands of pieces took time by their cube, minutes and more (#151).
+  over. A point on a law of thousands of pieces took time by their cube, minutes and more (#151). `frenet_frame` and `frenet_point` do the same in space (#551).
 
 ## [0.3.29] - 2026-12-23
 
