@@ -301,19 +301,19 @@
       "description": "Metric properties: area, volume, centroid, moments of inertia.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/measure",
-      "released": "0.3.20",
-      "released_date": "2026-12-23",
+      "released": "0.3.21",
+      "released_date": "2026-12-24",
       "role": "algorithm.query",
-      "version": "0.3.20"
+      "version": "0.3.21"
     },
     "axiolid-mesh": {
       "description": "Triangle meshes: the discrete representation every backend consumes.",
       "layer": "representations",
       "path": "crates/representations/discrete/mesh",
-      "released": "0.3.7",
-      "released_date": "2026-12-23",
+      "released": "0.3.8",
+      "released_date": "2026-12-24",
       "role": "representation.discrete",
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "axiolid-mesh-arrangement": {
       "description": "Exact arrangements of triangle meshes: split, clip and combine meshes along the curves where they meet",

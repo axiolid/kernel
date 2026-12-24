@@ -122,6 +122,43 @@ fn a_t_junction_is_refused_until_both_faces_meet_at_its_vertex() {
     assert!((volume.centroid - Point3::new(0.5, 0.5, 0.5)).length() < 1e-12);
 }
 
+/// The long edge closed by the triangle without area that exporters write there (#545): its three
+/// edges are what the two faces miss, and it adds nothing.
+#[test]
+fn a_collinear_triangle_closes_a_t_junction() {
+    let mut mesh = t_junction(false);
+    let open = mesh.indices.clone();
+    mesh.indices.extend([5, 4, 8]);
+    let volume = cycle_volume_properties(&mesh, TOL).expect("every edge balances");
+    assert!((volume.signed_volume - 1.0).abs() < 1e-15);
+    assert!((volume.centroid - Point3::splat(0.5)).length() < 1e-15);
+    // Turned the other way it closes nothing, and neither does one that is not needed.
+    for (mut indices, extra) in [(open, [4, 5, 8]), (mesh.indices.clone(), [5, 4, 8])] {
+        indices.extend(extra);
+        let wrong = TriMesh::new(mesh.positions.clone(), indices);
+        let refused = cycle_volume_properties(&wrong, TOL);
+        assert!(matches!(
+            refused,
+            Err(CycleVolumeError::NotClosedOrientedCycle(_))
+        ));
+    }
+    // A corner named twice cancels itself.
+    mesh.indices.extend([4, 5, 5, 6, 6, 6]);
+    assert_eq!(cycle_volume_properties(&mesh, TOL).ok(), Some(volume));
+}
+
+/// All that is left is flat: closed, and no volume.
+#[test]
+fn triangles_without_area_alone_are_refused() {
+    let positions = [[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]].map(Point3::from);
+    let flat = TriMesh::new(positions.to_vec(), vec![0, 1, 2, 0, 2, 1]);
+    let refused = cycle_volume_properties(&flat, TOL);
+    assert!(matches!(
+        refused,
+        Err(CycleVolumeError::NotClosedOrientedCycle(_))
+    ));
+}
+
 #[test]
 fn a_box_without_top_and_bottom_is_refused() {
     // Its vector area vanishes, so a translation-invariance test alone

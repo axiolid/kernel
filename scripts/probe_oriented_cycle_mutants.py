@@ -2,7 +2,7 @@
 
 Each mutant breaks one rule of the oriented-cycle audit, of the volume
 measure built on it, or of the T-junction split that feeds it, and must turn
-a test of its crate red. All 21 are killed.
+a test of its crate red. All are killed.
 """
 import probe_lib
 
@@ -22,8 +22,12 @@ MUTANTS = [
     ('first unbalanced edge replaced by the last', A, 'summary.first_unbalanced.get_or_insert(key);', 'summary.first_unbalanced = Some(key);', MESH),
     ('cycle predicate drops the degenerate check', A, '            && self.health.degenerate_triangles == 0\n            && self.unbalanced_edges == 0', '            && self.unbalanced_edges == 0', MESH),
     ('cycle predicate drops the usable check', A, '        self.health.is_surface_usable()\n            && self.health.degenerate_triangles == 0\n            && self.unbalanced_edges == 0', '        self.health.degenerate_triangles == 0\n            && self.unbalanced_edges == 0', MESH),
-    ('measure gates on two-manifold', M, '    if !audit.is_closed_oriented_cycle() {', '    if !audit.health.is_closed_two_manifold() {', MEASURE),
-    ('measure does not gate at all', M, '    if !audit.is_closed_oriented_cycle() {', '    if false && !audit.is_closed_oriented_cycle() {', MEASURE),
+    ('measure gates on two-manifold', M, '    if !audit.is_closed_oriented_cycle_with_degenerate() {', '    if !audit.health.is_closed_two_manifold() {', MEASURE),
+    ('measure does not gate at all', M, '    if !audit.is_closed_oriented_cycle_with_degenerate() {', '    if false && !audit.is_closed_oriented_cycle_with_degenerate() {', MEASURE),
+    ('triangles without area not gone over', A, '    let unbalanced_edges_with_degenerate = if degenerate_triangles == 0 {', '    let unbalanced_edges_with_degenerate = if degenerate_triangles < 99 {', MESH),
+    ('the first pass kept for the second', A, '        edges.clear();\n        for triangle_index', '        for triangle_index', MESH),
+    ('a corner named twice makes an edge', A, '                if left != right {', '                if left != right || true {', MESH),
+    ('measure refuses triangles without area', M, '    if !audit.is_closed_oriented_cycle_with_degenerate() {', '    if !audit.is_closed_oriented_cycle() {', MEASURE),
     ('helper sums about the world origin', M, '    let base = mesh.position(0);\n    let (mut volume, mut weighted)', '    let base = Point3::ZERO;\n    let (mut volume, mut weighted)', MEASURE),
     ('centroid divides by three', M, 'weighted += (a + b + c) * (tetra / 4.0);', 'weighted += (a + b + c) * (tetra / 3.0);', MEASURE),
     ('split never fires', T, '                    && distance <= linear', '                    && distance < 0.0', HEAL),

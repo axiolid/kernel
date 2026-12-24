@@ -23,7 +23,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-field`](./crates/axiolid-field) | `representation.sampled` | 0.3.4 | Frame-neutral layered spatial-field values and validated sampling configuration. |
 | [`axiolid-fixtures`](./crates/axiolid-fixtures) | `representation.fixtures` | 0.3.3 | Shared adversarial and degenerate geometry fixtures with provenance |
 | [`axiolid-linear`](./crates/axiolid-linear) | `representation.atomic` | 0.3.5 | Format-neutral line, ray, segment, and polyline representations |
-| [`axiolid-mesh`](./crates/axiolid-mesh) | `representation.discrete` | 0.3.7 | Triangle meshes: the discrete representation every backend consumes. |
+| [`axiolid-mesh`](./crates/axiolid-mesh) | `representation.discrete` | 0.3.8 | Triangle meshes: the discrete representation every backend consumes. |
 | [`axiolid-model`](./crates/axiolid-model) | `representation.graph` | 0.3.20 | Format-neutral geometry item tree. The currency between a format reader and a kernel. |
 | [`axiolid-pointcloud`](./crates/axiolid-pointcloud) | `representation.discrete` | 0.3.4 | Portable point-sampled geometry values with optional per-point channels. |
 | [`axiolid-primitive`](./crates/axiolid-primitive) | `representation.atomic` | 0.3.5 | Exact parametric primitive solids used as CSG leaves |
@@ -69,7 +69,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-inspect`](./crates/axiolid-inspect) | `algorithm.query` | 0.3.15 | Mesh queries: clearance, containment, ray casting, and genus |
 | [`axiolid-levelset`](./crates/axiolid-levelset) | `algorithm.sampled` | 0.3.3 | Level-set extraction: a closed manifold mesh from a sampled scalar field |
 | [`axiolid-linear-intersection`](./crates/axiolid-linear-intersection) | `algorithm.query` | 0.3.3 | Portable, deterministic intersections for linear geometry |
-| [`axiolid-measure`](./crates/axiolid-measure) | `algorithm.query` | 0.3.20 | Metric properties: area, volume, centroid, moments of inertia. |
+| [`axiolid-measure`](./crates/axiolid-measure) | `algorithm.query` | 0.3.21 | Metric properties: area, volume, centroid, moments of inertia. |
 | [`axiolid-mesh-arrangement`](./crates/axiolid-mesh-arrangement) | `algorithm.discrete` | 0.1.0 | Exact arrangements of triangle meshes: split, clip and combine meshes along the curves where they meet |
 | [`axiolid-minkowski`](./crates/axiolid-minkowski) | `algorithm.discrete` | 0.3.4 | Minkowski sum and difference of planar-faced solids |
 | [`axiolid-numeric`](./crates/axiolid-numeric) | `algorithm.numeric` | 0.1.5 | Numeric substrate: bracketed and polynomial root finding, adaptive quadrature, dense least squares, and minimisation, each with error estimates |

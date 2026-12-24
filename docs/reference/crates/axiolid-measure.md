@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.20 (2026-12-23) |
+| Latest release | 0.3.21 (2026-12-24) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,11 +42,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.20 (2026-12-23):
+Latest release, 0.3.21 (2026-12-24):
 
 ### Changed
 
-- `FaceDomain` decides points beside the edge of a plane trimmed by straight lines to within the
-  rounding of its coordinates, where it was undecided within a billionth of the face's size (#457).
+- `cycle_volume_properties` measures a mesh that is closed by triangles without area, as exporters
+  close a straight edge with a vertex in it. It refused them. Requires `axiolid-mesh` 0.3.8 (#545).
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

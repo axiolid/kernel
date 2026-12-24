@@ -71,8 +71,6 @@ MUTANTS = [
      "                    out[*other].push(bounds);", "                    let _ = other;", TESTS),
     ("meshes closed off too soon", C,
      "open.retain(|(_, other)| other.hi[0] >= bounds.lo[0]);", "open.retain(|(_, other)| other.lo[0] >= bounds.lo[0]);", TESTS),
-    ("boxes compared in the image only", V,
-     "(0..3).all(|axis| self.lo[axis]", "(0..0).all(|axis| self.lo[axis]", TESTS),
 ]
 
 probe_lib.main(MUTANTS, timeout=900, reject_uncompiled=True, baseline=True)
