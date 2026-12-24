@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-24
+
 ### Added
 
 - `FairingOrder::Triharmonic`: fairing that continues the curvature of the surroundings. A cap cut from a

@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.22 (2026-12-24) |
+| Latest release | 0.1.23 (2026-12-24) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -62,19 +62,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.1.22 (2026-12-24):
-
-### Added
-
-- Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
-  walls for a mould (#123, ADR 0120).
-- Feature `form`: `mend::sew` joins loose faces into solids within a tolerance, and `mend::unify` makes
-  one of split faces and edges (#137, ADR 0121).
+Latest release, 0.1.23 (2026-12-24):
 
 ### Fixed
 
-- A boolean of a solid whose shells use faces reversed, as the cavity of a turned profile with a hole
-  does, gave wrong solids without a word (#137).
-- A whole circle on a cone, torus or ball could get a pcurve running the wrong way round (#123).
+- A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that
+  cannot be evaluated: the cut's rulings could end a rounding past the apex (#559).
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

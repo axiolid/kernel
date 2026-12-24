@@ -376,6 +376,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-boolean
 
+### 0.1.23 - 2026-12-24
+
+### Fixed
+
+- A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that
+  cannot be evaluated: the cut's rulings could end a rounding past the apex (#559).
+
 ### 0.1.22 - 2026-12-24
 
 ### Added
@@ -5770,6 +5777,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-compile
 
+### 0.3.66 - 2026-12-24
+
+### Added
+
+- `ReferenceExactCompiler` compiles primitives: block, cylinder, cone, sphere, torus, pyramid and wedge,
+  alone, under rigid placements and as operands of booleans (#559).
+
+### Changed
+
+- The deviation report of a mesh cut from primitives is measured against their exact boolean, as for
+  extruded and revolved operands, where it had no bound. That takes time where faces are doubly curved:
+  a block less a sphere of 0.6 m took 13 s within a millimetre, for a mesh made in 35 ms. Meshes without
+  a report cost what they did.
+
 ### 0.3.65 - 2026-12-24
 
 ### Changed
@@ -9647,6 +9668,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-overlay
 
+### 0.4.9 - 2026-12-24
+
+### Added
+
+- `straight_skeleton`: the straight skeleton of a polygon with holes, with the face each edge sweeps and
+  the height of each node, which is the hipped roof over it (#134).
+- `mitred_offset`: a polygon with holes moved inwards or outwards with its corners left sharp (#134).
+
 ### 0.4.8 - 2026-12-24
 
 ### Added
@@ -11161,6 +11190,30 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-refine
+
+### 0.3.6 - 2026-12-24
+
+### Added
+
+- `FairingOrder::Triharmonic`: fairing that continues the curvature of the surroundings. A cap cut from a
+  ball comes out 4 to 26 times nearer to the ball than by the biharmonic order (#129).
+- `HoleFillError::Crossing`, `WHOLE_LOOP`.
+- `RemeshOptions::with_curvature_sizing`: edges shorter where the surface bends more, by the deviation
+  aimed at (#149).
+- `RemeshOptions::with_relaxed_features`: vertices of curved feature lines, such as the rim of a cylinder,
+  slide and merge along them (#149).
+
+### Changed
+
+- `fill_hole` checks its patch, exactly, against itself and the mesh around it, and refuses one that
+  crosses; before, it was returned (#129).
+- `fill_hole` fills loops that overlap themselves seen along their mean normal, such as a slot round most
+  of a cylinder. `SelfIntersectingBoundary` now says that the patch of such a loop crosses.
+- `fill_hole` takes loops of up to 5000 boundary vertices by default, 200 before; those over 200 are
+  divided first.
+- `fair` stops where rounding of the system's own terms leaves more than the tolerance asked for, and
+  reports the residual; fine patches were refused as not converged.
+- Needs `axiolid-heal`.
 
 ### 0.3.5 - 2026-12-24
 

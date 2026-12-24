@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-24
+
 ### Fixed
 
 - A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that

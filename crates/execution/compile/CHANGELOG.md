@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.66] - 2026-12-24
+
 ### Added
 
 - `ReferenceExactCompiler` compiles primitives: block, cylinder, cone, sphere, torus, pyramid and wedge,
