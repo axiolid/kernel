@@ -55,6 +55,7 @@ mod rectangle;
 mod region;
 mod segment_sweep;
 mod settle;
+mod skeleton;
 mod term_union;
 mod visibility;
 
@@ -96,6 +97,7 @@ pub use segment_sweep::{
     segment_intersections, ExactPoint2, Incidence, IntersectionPoint, SegmentIntersections,
     SegmentLocation, SegmentOverlap, SegmentSweepError, SweepEvidence,
 };
+pub use skeleton::{mitred_offset, straight_skeleton, Skeleton, SkeletonArc, SkeletonError};
 pub use visibility::VisibilityError;
 
 use std::borrow::Cow;

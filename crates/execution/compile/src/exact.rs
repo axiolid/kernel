@@ -14,7 +14,7 @@
 //! `GeomError::Degenerate` giving the reason: an empty `ExactBRep` would
 //! change the representation for a value no consumer has asked for.
 //!
-//! It never falls back to mesh compilation. Extrusions (either way along
+//! It never falls back to mesh compilation. Primitives (#559), extrusions (either way along
 //! the profile normal, #275), revolutions,
 //! booleans of sharp rectangle prisms along +z, booleans of placed
 //! extrusions, revolutions and booleans ([`boolean`], #228, #378), clips of those by half-spaces and
@@ -66,6 +66,7 @@ use axiolid_model::{GeometryGraph, GeometryNode, NodeId, SolidOperation};
 mod boolean;
 mod clip;
 pub(crate) mod polyhedral;
+mod primitive;
 
 /// Scalar reference implementation of the exact-compilation capability.
 #[derive(Debug, Clone, Copy, Default)]
@@ -496,6 +497,9 @@ impl<'a> ExactCompilation<'a> {
                 let kind = ToleranceDecisionKind::RevolutionAxis;
                 self.set_report(root, BooleanReport::of_reading(kind, moved, 0.0));
                 Ok(Body::new(solid))
+            }
+            GeometryNode::Primitive(primitive) => {
+                primitive::compile(primitive, self.options.tolerance()).map(Body::new)
             }
             GeometryNode::Instance(instance) => {
                 let instance = *instance;

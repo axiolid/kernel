@@ -560,13 +560,12 @@ const NO_BODY: [NodeFamily; 32] = [
 
 /// The bodies without an exact boundary construction: open sheets, meshes and
 /// solids whose exact faces are not built.
-const NOT_EXACT: [NodeFamily; 15] = [
+const NOT_EXACT: [NodeFamily; 14] = [
     NodeFamily::CurveBoundedSurface,
     NodeFamily::RectangularTrimmedSurface,
     NodeFamily::SectionedSurface,
     NodeFamily::OpenSectionsAtStations,
     NodeFamily::RuledSurface,
-    NodeFamily::Primitive,
     NodeFamily::TaperedExtrusion,
     NodeFamily::TaperedRevolution,
     NodeFamily::FixedReferenceSweep,
@@ -609,10 +608,10 @@ fn a_refusal_names_the_node_an_importer_knows() {
     let placed = |source| {
         GeometryNode::Instance(Instance {
             source,
-            transform: Transform3::IDENTITY,
+            transform: Transform3::from_scale(Vec3::splat(2.0)),
         })
     };
-    let sphere = GeometryNode::Primitive(Primitive::Sphere { radius: 0.3 });
+    let sphere = GeometryNode::Primitive(Primitive::Sphere { radius: 0.15 });
     let sphere = push(&mut scene.b, "#7 a sphere", sphere);
     let moved = push(&mut scene.b, "#8 its placement", placed(sphere));
     let cut = GeometryNode::SolidOperation(SolidOperation::Boolean {
@@ -642,12 +641,12 @@ fn a_refusal_names_the_node_an_importer_knows() {
     assert_eq!(plain.unwrap_err(), refusal.error);
     assert_eq!(refusal.to_string(), format!("{axis}: {}", refusal.error));
 
-    // The cut meshes; exactly, the sphere it takes is what it is refused for.
+    // The cut meshes; exactly, the scale its sphere is placed at is what it is refused for.
     let compiler = ReferenceExactCompiler::new();
     let refusal = compiler
         .compile_exact_located(&graph, cut, &options())
-        .expect_err("a sphere primitive has no exact boundary");
-    assert_eq!(sources.get(refusal.node), Some(&"#7 a sphere"));
+        .expect_err("no exact boundary is placed at a scale");
+    assert_eq!(sources.get(refusal.node), Some(&"#8 its placement"));
     let plain = compiler.compile_exact_with_report(&graph, cut, &options());
     assert_eq!(plain.unwrap_err(), refusal.error);
     assert!(compiler

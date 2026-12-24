@@ -8,7 +8,8 @@
 //! vanishes, with every other vertex held fixed. The biharmonic solution
 //! also matches the fixed surface's first derivatives across the border,
 //! which is what makes a filled hole continue its surroundings tangentially
-//! instead of meeting them at a crease. This is the fairing step of Liepa
+//! instead of meeting them at a crease. The triharmonic one continues their
+//! curvature as well. This is the fairing step of Liepa
 //! (2003) and of CGAL's `Polygon_mesh_processing::fair`.
 //!
 //! # The system
@@ -42,6 +43,8 @@
 //! reproduced: fixed vertices that all lie in one plane keep the free ones in
 //! it, up to the solver tolerance, and in an axis-aligned plane exactly.
 
+use std::collections::{BTreeMap, HashMap};
+
 use axiolid_core::{Point3, Scalar, Vec3};
 use axiolid_mesh::halfedge::{FaceId, HalfedgeMesh, VertexId};
 use axiolid_numeric::{conjugate_gradient, ConjugateGradientOptions, NumericError, SparseMatrix};
@@ -69,6 +72,12 @@ pub enum FairingOrder {
     /// border's (G1).
     #[default]
     Biharmonic,
+    /// `L M^-1 L M^-1 L x = 0`: the curvature continues the border's too
+    /// (G2). It reads the fixed surface two rings of faces out, and its
+    /// system is worse conditioned by far. The weights are those of the
+    /// surface as it lies, so give it one already near: fair biharmonically
+    /// first, as [`crate::fill_hole`] does.
+    Triharmonic,
 }
 
 /// Options of [`fair`].
@@ -76,10 +85,12 @@ pub enum FairingOrder {
 pub struct FairOptions {
     /// Edge weights.
     pub weights: FairingWeights,
-    /// Harmonic or biharmonic.
+    /// Which derivative vanishes.
     pub order: FairingOrder,
     /// Conjugate-gradient stopping rule: relative residual of each
-    /// coordinate's system.
+    /// coordinate's system. Where rounding of the system's own terms leaves
+    /// more than that, as on fine patches, the solve stops there, and
+    /// [`FairReport::relative_residual`] says how much it is.
     pub relative_tolerance: Scalar,
     /// Conjugate-gradient iteration budget per coordinate; `None` uses the
     /// solver's default (`10 n + 100` for `n` free vertices).
@@ -158,6 +169,9 @@ pub enum FairError {
     #[error("fairing solve refused: {0}")]
     Numeric(NumericError),
 }
+
+/// Units of rounding a row's terms may leave between them.
+const ROUNDING: Scalar = 8.0;
 
 /// Smallest `|sin|` of a corner angle accepted for a cotangent.
 const MIN_SINE: Scalar = 1e-12;
@@ -277,17 +291,73 @@ pub fn fair(
                 }
             }
         }
+        FairingOrder::Triharmonic => {
+            // The energy is the sum over edges of `w (y_u - y_v)^2` with
+            // `y = M^-1 L x`. Only edges at a row that sees a free vertex
+            // change with it.
+            let mut seen: HashMap<VertexId, (Vec<(usize, Scalar)>, Vec3)> = HashMap::new();
+            let mut row = |k: VertexId| -> Result<(Vec<(usize, Scalar)>, Vec3), FairError> {
+                if let Some(row) = seen.get(&k) {
+                    return Ok(row.clone());
+                }
+                let (diagonal, neighbours) = laplacian_row(mesh, k, options.weights)?;
+                let mass = vertex_mass(mesh, k, options.weights)?;
+                let (mut on_free, mut fixed) = (Vec::new(), Vec3::ZERO);
+                for (u, w) in core::iter::once((k, diagonal)).chain(neighbours) {
+                    match unknown[u.index()] {
+                        usize::MAX => fixed += w / mass * local(u),
+                        b => on_free.push((b, w / mass)),
+                    }
+                }
+                seen.insert(k, (on_free.clone(), fixed));
+                Ok((on_free, fixed))
+            };
+            // One half of the matrix, so that rounding leaves it symmetric.
+            let mut half: BTreeMap<(usize, usize), Scalar> = BTreeMap::new();
+            for &k in &rows {
+                let (own, own_fixed) = row(k)?;
+                for (u, w) in laplacian_row(mesh, k, options.weights)?.1 {
+                    // An edge between two of the rows is met from both ends.
+                    if in_rows[u.index()] && u < k {
+                        continue;
+                    }
+                    let (other, other_fixed) = row(u)?;
+                    let fixed = own_fixed - other_fixed;
+                    let mut across = own.clone();
+                    across.extend(other.iter().map(|&(b, v)| (b, -v)));
+                    for &(a, va) in &across {
+                        for &(b, vb) in &across {
+                            if a <= b {
+                                *half.entry((a, b)).or_default() += w * va * vb;
+                            }
+                        }
+                        for (axis, r) in rhs.iter_mut().enumerate() {
+                            r[a] -= w * va * fixed[axis];
+                        }
+                    }
+                }
+            }
+            for (&(a, b), &v) in &half {
+                triplets.push((a, b, v));
+                if a != b {
+                    triplets.push((b, a, v));
+                }
+            }
+        }
     }
     let matrix = SparseMatrix::from_triplets(n, n, &triplets).map_err(FairError::Numeric)?;
-    let cg = ConjugateGradientOptions {
-        relative_tolerance: options.relative_tolerance,
-        max_iterations: options.max_iterations,
-    };
+    let reach: Vec<Scalar> = free.iter().map(|&v| local(v).length()).collect();
     let mut solved = [vec![], vec![], vec![]];
     let mut iterations = [0usize; 3];
     let mut relative_residual: Scalar = 0.0;
     for axis in 0..3 {
         let initial: Vec<Scalar> = free.iter().map(|&v| local(v)[axis]).collect();
+        let cg = ConjugateGradientOptions {
+            relative_tolerance: options
+                .relative_tolerance
+                .max(rounding_floor(&matrix, &reach, &rhs[axis])),
+            max_iterations: options.max_iterations,
+        };
         let solution = conjugate_gradient(&matrix, &rhs[axis], Some(&initial), cg)
             .map_err(FairError::Numeric)?;
         if solution.status != axiolid_numeric::Status::Converged {
@@ -309,6 +379,24 @@ pub fn fair(
         iterations,
         relative_residual,
     })
+}
+
+/// The relative residual that rounding alone leaves of a solution that lies
+/// as far out as `x`: a row's terms cancel to its right side, and on a fine patch they are
+/// larger than it by many orders. No solver gets below it.
+fn rounding_floor(matrix: &SparseMatrix, x: &[Scalar], right: &[Scalar]) -> Scalar {
+    let norm = |v: &mut dyn Iterator<Item = Scalar>| v.map(|v| v * v).sum::<Scalar>().sqrt();
+    let terms = norm(&mut (0..matrix.rows()).map(|i| {
+        let (columns, values) = matrix.row(i);
+        let sizes = columns.iter().zip(values).map(|(&j, v)| (v * x[j]).abs());
+        sizes.sum::<Scalar>()
+    }));
+    let right = norm(&mut right.iter().copied());
+    if right > 0.0 {
+        ROUNDING * Scalar::EPSILON * terms / right
+    } else {
+        0.0
+    }
 }
 
 /// Refuse a group of free vertices that no fixed vertex touches.

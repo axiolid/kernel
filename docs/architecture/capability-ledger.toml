@@ -52,25 +52,11 @@ effort = "High"
 number = 122
 
 [[issue]]
-key = "mesh-hole-subdivision"
-title = "Mesh hole filling with fairing, and subdivision surfaces"
-priority = "Medium"
-effort = "Medium"
-number = 129
-
-[[issue]]
 key = "mesh-segmentation-shape"
 title = "Mesh segmentation, skeletonisation and shape detection (planes, cylinders)"
 priority = "Low"
 effort = "High"
 number = 131
-
-[[issue]]
-key = "straight-skeleton"
-title = "Straight skeleton and mitred polygon offset"
-priority = "Medium"
-effort = "Medium"
-number = 134
 
 [[issue]]
 key = "hidden-line-drawing"
@@ -92,13 +78,6 @@ title = "Discrete and continuous Frechet distance between polylines"
 priority = "Low"
 effort = "Low"
 number = 147
-
-[[issue]]
-key = "isotropic-remeshing"
-title = "Isotropic remeshing: split, collapse, flip and tangential relaxation"
-priority = "Medium"
-effort = "Medium"
-number = 149
 
 [[issue]]
 key = "curved-arrangement-2d"
@@ -362,7 +341,7 @@ area = "brep"
 name = "primitives (box,cyl,cone,sphere,torus,wedge)"
 level = "implemented"
 summary = "Primitive covers Block, Sphere, Cylinder, Cone, Pyramid, Torus (ring tori only; horn and spindle tori refused by name, as they bound no two-manifold solid) and Wedge (OCCT MakeWedge's general form, dx dy dz with the top's x and z ranges, height read as local z; a top collapsed to a ridge or an apex is still a closed solid). Primitives are exact values; the reference path tessellates each to a closed, outward-wound mesh at the chord budget, the torus as a grid of planar trapezoids whose volume and area have closed forms of their own. The sphere and the torus give each of their two directions half the budget, so every point of the exact surface lies within the budget of the mesh, not only its vertices (#231); the cylinder and the cone, curved one way, give their ring the whole budget, caps included (#232); a budget beyond 4096 segments is refused for all four."
-evidence = ["crates/representations/analytic/primitive/src/solid.rs::Primitive", "crates/algorithms/reference/src/primitive.rs::tessellate_primitive", "crates/algorithms/reference/tests/primitive.rs", "crates/algorithms/reference/tests/torus_wedge.rs", "crates/representations/analytic/primitive/tests/values.rs", "scripts/probe_torus_wedge_mutants.py", "crates/execution/compile/tests/surface_deviation.rs", "scripts/probe_surface_deviation_mutants.py"]
+evidence = ["crates/execution/compile/tests/exact_primitive.rs", "crates/representations/analytic/primitive/src/solid.rs::Primitive", "crates/algorithms/reference/src/primitive.rs::tessellate_primitive", "crates/algorithms/reference/tests/primitive.rs", "crates/algorithms/reference/tests/torus_wedge.rs", "crates/representations/analytic/primitive/tests/values.rs", "scripts/probe_torus_wedge_mutants.py", "crates/execution/compile/tests/surface_deviation.rs", "scripts/probe_surface_deviation_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKPrim/BRepPrim", "src/ModelingAlgorithms/TKPrim/BRepPrimAPI"]
 cgal = []
 
@@ -595,21 +574,19 @@ scope_rationale = "Each repair is an opt-in RepairAction that reports what it ch
 id = "D6"
 area = "mesh"
 name = "hole filling / fairing"
-level = "narrow"
-summary = "refine::fill_hole closes one boundary loop of a HalfedgeMesh by Liepa's method (CGAL triangulate_refine_and_fair_hole): a triangulation whose largest dihedral angle is the exact minimum over all triangulations avoiding degenerate triangles and existing edges (O(n^4) parent-aware DP; Liepa's/CGAL's O(n^3) recurrence only approximates it; checked by brute force), area breaking ties, centroid refinement to the surrounding edge density with Delaunay flips, then refine::fair (harmonic or biharmonic, cotangent or uniform weights, sparse CG from axiolid-numeric). Planar holes fill planar; a 0.6 rad spherical cap refills within 0.018 of the sphere (continuum thin-plate overshoot 0.019). Refused by name with the mesh unchanged: loops whose projection onto their Newell plane is not simple (so strongly curved holes wrapping round a cylinder are refused), loops over max_boundary_vertices (default 200; no Delaunay-restricted search for large holes as CGAL has), loops with no area, holes with no valid triangulation, refinement over budget, non-convergent fairing. Patch-versus-mesh self-intersection is not checked; no triharmonic (C2) fairing."
-evidence = ["crates/algorithms/discrete/refine/src/hole.rs::fill_hole", "crates/algorithms/discrete/refine/src/fair.rs::fair", "crates/algorithms/discrete/refine/tests/hole.rs::a_hole_cut_from_a_sphere_is_refilled_close_to_the_sphere", "crates/algorithms/discrete/refine/tests/hole.rs::a_planar_hole_fills_planar_exactly_and_consistently_wound", "crates/algorithms/discrete/refine/tests/hole.rs::refuses_a_boundary_that_overlaps_itself_in_projection", "crates/algorithms/discrete/refine/tests/hole.rs::the_triangulation_minimises_the_largest_dihedral_angle", "crates/algorithms/numeric/src/sparse.rs::conjugate_gradient", "scripts/probe_hole_subdivision_mutants.py"]
+level = "implemented"
+summary = "refine::fill_hole closes one boundary loop of a HalfedgeMesh by Liepa's method (CGAL triangulate_refine_and_fair_hole): a triangulation whose largest dihedral angle is the exact minimum over all triangulations avoiding degenerate triangles and existing edges (O(n^4) parent-aware DP; Liepa's/CGAL's O(n^3) recurrence only approximates it; checked by brute force), area breaking ties, centroid refinement to the surrounding edge density with Delaunay flips, then refine::fair (harmonic or biharmonic, cotangent or uniform weights, sparse CG from axiolid-numeric). Planar holes fill planar; a 0.6 rad spherical cap refills within 0.018 of the sphere (continuum thin-plate overshoot 0.019). The patch is checked exactly against itself and the mesh around it. Loops over 200 vertices are divided by short diagonals and each part solved (so near the minimum, not at it), up to 5000 by default. Triharmonic fairing continues the curvature (a 0.6 rad cap within 0.0005 of the sphere on a fine mesh). Refused by name with the mesh unchanged: patches that cross, loops with no area, holes with no valid triangulation, refinement over budget, non-convergent fairing. Not told: faces that share a vertex and fold over each other."
+evidence = ["crates/algorithms/discrete/refine/src/hole.rs::fill_hole", "crates/algorithms/discrete/refine/src/fair.rs::fair", "crates/algorithms/discrete/refine/tests/hole.rs::a_hole_cut_from_a_sphere_is_refilled_close_to_the_sphere", "crates/algorithms/discrete/refine/tests/hole.rs::a_planar_hole_fills_planar_exactly_and_consistently_wound", "crates/algorithms/discrete/refine/tests/hole.rs::a_slot_round_a_tube_is_filled_round_it", "crates/algorithms/discrete/refine/tests/hole.rs::the_triangulation_minimises_the_largest_dihedral_angle", "crates/algorithms/numeric/src/sparse.rs::conjugate_gradient", "scripts/probe_hole_subdivision_mutants.py"]
 occt = []
 cgal = ["PMP_Mesh_repair"]
-issue = "mesh-hole-subdivision"
 
 [[capability]]
 id = "D7"
 area = "mesh"
 name = "isotropic remeshing / refinement / smoothing"
-issue = "isotropic-remeshing"
-level = "narrow"
-summary = "Isotropic remeshing (axiolid-refine `remesh`, #149) in the Botsch-Kobbelt scheme of CGAL's isotropic_remeshing, on the halfedge mesh: split above 4/3 L, collapse below 4/5 L where no edge above 4/3 L results, valence-improving flips, area-weighted tangential relaxation, projection onto the closest point of the vertex's own input patch (BVH per patch). Boundary edges and edges sharper than a dihedral threshold (default 60 degrees) are protected: never flipped, split on their own segment, collapsed only where the feature line runs straight, so corners stay bit-identical; Euler characteristic, boundary loops and orientation are kept. Collapses, flips and moves that would turn a normal by 90 degrees or more or leave a triangle flatter than 1e-3 are skipped, as are collapses and flips that would lower the smallest angle below 15 degrees. Deterministic. The report measures edges within [4/5 L, 4/3 L] (0.98 to 0.999 on the sphere, torus, plane patch and box tests; lower where feature lines between fixed vertices stay short), valence deviation before and after, the smallest angle (above 21 degrees in those tests) and the largest vertex distance from the input (below 1e-12); two-sided Hausdorff to the input stays within the two meshes' chord errors (sphere 0.014 against a 0.036 bound, torus 0.026 against 0.055). Refused by name: non-manifold, inconsistently wound, ragged or out-of-range input, non-finite positions, degenerate triangles, a non-positive target, a feature angle outside [0, pi], an output over the triangle budget. Also: uniform/edge-length 4-way refinement with optional placement on a known B-rep surface, and boundary-fixed Laplacian smoothing. Not built: curvature-adaptive sizing fields, relaxation of vertices along feature lines (feature vertices stay put, so feature edges between non-collinear input vertices keep their input length), planar-patch remeshing and ACVD clustering remeshing."
-evidence = ["crates/algorithms/discrete/refine/src/remesh.rs::remesh", "crates/algorithms/discrete/refine/tests/remesh.rs::sphere_converges_to_the_target_and_stays_on_the_sphere", "crates/algorithms/discrete/refine/tests/remesh.rs::sharp_box_keeps_its_corners_and_edges", "crates/algorithms/discrete/refine/tests/remesh.rs::non_manifold_input_is_refused_by_name", "crates/algorithms/discrete/refine/src/lib.rs::refine", "crates/algorithms/discrete/refine/tests/refine.rs", "crates/algorithms/discrete/refine/src/smooth.rs::smooth"]
+level = "implemented"
+summary = "Isotropic remeshing (axiolid-refine `remesh`, #149) in the Botsch-Kobbelt scheme of CGAL's isotropic_remeshing, on the halfedge mesh: split above 4/3 L, collapse below 4/5 L where no edge above 4/3 L results, valence-improving flips, area-weighted tangential relaxation, projection onto the closest point of the vertex's own input patch (BVH per patch). Boundary edges and edges sharper than a dihedral threshold (default 60 degrees) are protected: never flipped, split on their own segment, collapsed only where the feature line runs straight, so corners stay bit-identical; Euler characteristic, boundary loops and orientation are kept. Collapses, flips and moves that would turn a normal by 90 degrees or more or leave a triangle flatter than 1e-3 are skipped, as are collapses and flips that would lower the smallest angle below 15 degrees. Deterministic. The report measures edges within [4/5 L, 4/3 L] (0.98 to 0.999 on the sphere, torus, plane patch and box tests; lower where feature lines between fixed vertices stay short), valence deviation before and after, the smallest angle (above 21 degrees in those tests) and the largest vertex distance from the input (below 1e-12); two-sided Hausdorff to the input stays within the two meshes' chord errors (sphere 0.014 against a 0.036 bound, torus 0.026 against 0.055). Refused by name: non-manifold, inconsistently wound, ragged or out-of-range input, non-finite positions, degenerate triangles, a non-positive target, a feature angle outside [0, pi], an output over the triangle budget. Also: uniform/edge-length 4-way refinement with optional placement on a known B-rep surface, and boundary-fixed Laplacian smoothing. On request edges follow the curvature of the input for a deviation aimed at (within 5 percent of the closed form on an egg), graded to change by at most half of the way, and vertices of curved feature lines slide and merge along them, turns over 45 degrees kept. Not covered: planar-patch remeshing, ACVD clustering remeshing, and sizing fields given by the caller."
+evidence = ["crates/algorithms/discrete/refine/tests/remesh.rs::edges_are_shorter_where_the_surface_bends_more", "crates/algorithms/discrete/refine/tests/remesh.rs::rims_relax_where_asked_to", "crates/algorithms/discrete/refine/src/remesh.rs::remesh", "crates/algorithms/discrete/refine/tests/remesh.rs::sphere_converges_to_the_target_and_stays_on_the_sphere", "crates/algorithms/discrete/refine/tests/remesh.rs::sharp_box_keeps_its_corners_and_edges", "crates/algorithms/discrete/refine/tests/remesh.rs::non_manifold_input_is_refused_by_name", "crates/algorithms/discrete/refine/src/lib.rs::refine", "crates/algorithms/discrete/refine/tests/refine.rs", "crates/algorithms/discrete/refine/src/smooth.rs::smooth"]
 occt = []
 cgal = ["PMP_Remeshing", "Tetrahedral_remeshing"]
 
@@ -862,23 +839,21 @@ cgal = ["Boolean_set_operations_2", "Nef_2"]
 id = "F2"
 area = "planar"
 name = "polygon offset (straight/rounded)"
-level = "narrow"
-summary = "offset_polygons/stroke_polyline in overlay crate, and Region::dilate/Region::erode (disc-expansion form, unstated side), with Region::dilate_inner/dilate_outer/erode_inner/erode_outer bracketing the exact disc morphology on a stated side (inscribed and circumscribed 64-gons with a rounding margin; Region::bound gives the side and deviation). No standalone straight-skeleton-based offset (see F3, ABSENT) — offset here is the Minkowski-disc form (rounded corners only by construction; no mitred/beveled straight-skeleton offset variant). MorphologyMode::Fast fills the notches of toothed and needle walls, needles deeper than the disc included (#428), with a stated excess in the deviation (ADR 0087)."
-evidence = ["crates/algorithms/planar/overlay/src/offset.rs::offset_polygons", "crates/algorithms/planar/overlay/src/region.rs::dilate", "crates/algorithms/planar/overlay/src/minkowski.rs::erode_inner", "crates/algorithms/planar/overlay/tests/minkowski.rs"]
+level = "implemented"
+summary = "offset_polygons/stroke_polyline in overlay crate, and Region::dilate/Region::erode (disc-expansion form, unstated side), with Region::dilate_inner/dilate_outer/erode_inner/erode_outer bracketing the exact disc morphology on a stated side (inscribed and circumscribed 64-gons with a rounding margin; Region::bound gives the side and deviation). mitred_offset moves the edges in or out with sharp corners, by the straight skeleton's own rule (F3). MorphologyMode::Fast fills the notches of toothed and needle walls, needles deeper than the disc included (#428), with a stated excess in the deviation (ADR 0087)."
+evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::mitred_offset", "crates/algorithms/planar/overlay/src/offset.rs::offset_polygons", "crates/algorithms/planar/overlay/src/region.rs::dilate", "crates/algorithms/planar/overlay/src/minkowski.rs::erode_inner", "crates/algorithms/planar/overlay/tests/minkowski.rs"]
 occt = ["src/ModelingAlgorithms/TKOffset/BRepOffsetAPI"]
 cgal = ["Straight_skeleton_2", "Minkowski_sum_2"]
-issue = "straight-skeleton"
 
 [[capability]]
 id = "F3"
 area = "planar"
 name = "straight skeleton"
-level = "absent"
-summary = "No straight-skeleton implementation found anywhere in the workspace (searched directly, 0 hits)."
-evidence = []
+level = "implemented"
+summary = "axiolid-overlay straight_skeleton: a polygon with holes, every edge as fast, in f64: nodes with heights, arcs, and per edge the face it sweeps (a hipped roof). Events at one time are settled together; what rounding would decide is refused. Not covered: edges of unlike speed (roofs of several pitches, gables), the skeleton outside a polygon as a structure (mitred_offset goes outwards), exact arithmetic, and more than some thousand corners in reasonable time."
+evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::straight_skeleton", "crates/algorithms/planar/overlay/tests/skeleton.rs", "scripts/probe_straight_skeleton_mutants.py"]
 occt = []
 cgal = ["Straight_skeleton_2"]
-issue = "straight-skeleton"
 
 [[capability]]
 id = "F4"

@@ -1256,7 +1256,13 @@ fn an_instance_scales_the_bound_and_a_boolean_is_unbounded() {
                 }))
                 .unwrap();
             let b = g
-                .push(GeometryNode::Primitive(Primitive::Sphere { radius: 0.6 }))
+                .push(GeometryNode::Primitive(Primitive::Sphere { radius: 0.3 }))
+                .unwrap();
+            let b = g
+                .push(GeometryNode::Instance(Instance {
+                    source: b,
+                    transform: Transform3::from_scale(Vec3::splat(2.0)),
+                }))
                 .unwrap();
             g.push(GeometryNode::SolidOperation(SolidOperation::Boolean {
                 left: a,
@@ -1272,6 +1278,6 @@ fn an_instance_scales_the_bound_and_a_boolean_is_unbounded() {
     // No exact result to measure against (#235): named by the refusal.
     assert_eq!(
         report.contributions[0].bound,
-        DeviationBound::Unbounded("primitive")
+        DeviationBound::Unbounded("exact instance under a scaled or sheared transform")
     );
 }

@@ -1,7 +1,7 @@
 [package]
 name = "axiolid-refine"
 description = "Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdivision surfaces"
-version = "0.3.5"
+version = "0.3.6"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ readme = "README.md"
 [dependencies]
 ahash.workspace = true
 axiolid-core.workspace = true
+axiolid-heal.workspace = true
 axiolid-mesh.workspace = true
 axiolid-surface.workspace = true
 axiolid-evaluate.workspace = true
@@ -22,7 +23,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 axiolid-measure.workspace = true
-axiolid-heal.workspace = true
 
 [package.metadata.axiolid]
 architecture-version = 1

@@ -8,10 +8,11 @@ subdividing the facets. Smoothing keeps boundary vertices bit-identical by
 default. Isotropic remeshing (`remesh`) splits, collapses, flips and relaxes
 towards one target edge length on a halfedge mesh, keeping boundary and
 sharp feature lines exactly and projecting every free vertex back onto the
-input; its report measures how close the result came. Remeshing sizes edges
-uniformly, not by curvature. On a `HalfedgeMesh` the crate also fills holes
+input; its report measures how close the result came. Edges have one length,
+or on request one that follows the curvature. On a `HalfedgeMesh` the crate also fills holes
 (a minimum-dihedral triangulation, refined to the surrounding density and
-faired with a biharmonic solve), fairs chosen vertices, and subdivides with
+faired so that it continues the slope or the curvature around it, and refused
+where it would cross the mesh), fairs chosen vertices, and subdivides with
 the Loop and Catmull-Clark schemes, including their limit positions. `deform` moves some
 vertices of a triangle mesh and lets the rest follow as rigidly as possible. `flatten` lays a disc of triangles
 in the plane, one to one onto a disc or as near to its shape as it can. It does

@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-24
+
+### Added
+
+- `straight_skeleton`: the straight skeleton of a polygon with holes, with the face each edge sweeps and
+  the height of each node, which is the hipped roof over it (#134).
+- `mitred_offset`: a polygon with holes moved inwards or outwards with its corners left sharp (#134).
+
 ## [0.4.8] - 2026-12-24
 
 ### Added

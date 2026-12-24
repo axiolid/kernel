@@ -818,3 +818,195 @@ fn attribute_channels_are_reported_dropped() {
         axiolid_mesh::AttributeFate::Dropped(_)
     ));
 }
+
+// ---- sizing by curvature, and feature lines that relax --------------------
+
+/// An egg: a ball stretched to `long` along z, whose tips bend more than its waist.
+fn egg(long: Scalar) -> TriMesh {
+    let mut mesh = uv_sphere(1.0, 96, 128);
+    mesh.positions.iter_mut().for_each(|p| p.z *= long);
+    mesh
+}
+
+/// About how far a point is from the egg: its level there over the level's slope.
+fn off_egg(long: Scalar, p: Point3) -> Scalar {
+    let level = Point3::new(p.x, p.y, p.z / long).length();
+    let slope = Point3::new(p.x, p.y, p.z / (long * long)).length() / level;
+    ((level - 1.0) / slope).abs()
+}
+
+/// Edges come out short at the tips of an egg and long at its waist, each triangle about as far from
+/// it as asked for; as many equal ones are farther.
+#[test]
+fn edges_are_shorter_where_the_surface_bends_more() {
+    let (long, deviation) = (3.0, 0.004);
+    let input = egg(long);
+    let options = RemeshOptions::new(1.0).with_curvature_sizing(deviation, 0.01);
+    let (out, report) = remesh_checked(&input, options);
+    // The least radius: 1 / long at the tips, and 1 round the waist.
+    let side = |radius: Scalar| (6.0 * deviation * radius - 3.0 * deviation * deviation).sqrt();
+    let mean = |mesh: &TriMesh, inside: &dyn Fn(Scalar) -> bool| {
+        let mut found = Vec::new();
+        for t in mesh.triangles() {
+            for k in 0..3 {
+                let [p, q] = [t[k], t[(k + 1) % 3]].map(|v| mesh.positions[v as usize]);
+                if inside(p.z.abs().min(q.z.abs()) / long) {
+                    found.push((p - q).length());
+                }
+            }
+        }
+        assert!(found.len() > 20, "{}", found.len());
+        found.iter().sum::<Scalar>() / found.len() as Scalar
+    };
+    let (waist, tips) = (mean(&out, &|z| z < 0.1), mean(&out, &|z| z > 0.985));
+    for (got, radius) in [(waist, 1.0), (tips, 1.0 / long)] {
+        assert!(
+            (got / side(radius) - 1.0).abs() < 0.05,
+            "{got} {}",
+            side(radius)
+        );
+    }
+    let worst = |mesh: &TriMesh| {
+        let off = mesh.triangles().map(|t| off_egg(long, centroid(mesh, t)));
+        off.fold(0.0, Scalar::max)
+    };
+    // As many triangles of one size.
+    let mut same = 0.08;
+    let (mut even, mut count) = (out.clone(), usize::MAX);
+    while count > out.triangle_count() {
+        same *= 1.05;
+        even = remesh(&input, RemeshOptions::new(same))
+            .expect("remeshable")
+            .0;
+        count = even.triangle_count();
+    }
+    // Edges are up to a third longer than asked for, and the egg bends most at its very tips.
+    assert!(worst(&out) < 16.0 / 9.0 * deviation, "{}", worst(&out));
+    assert!(
+        worst(&even) > 1.5 * worst(&out),
+        "{} {}",
+        worst(&even),
+        worst(&out)
+    );
+    assert!(
+        report.edges_in_band > 0.8 && report.min_angle > 0.25,
+        "{report:?}"
+    );
+    assert!(report.max_vertex_deviation < 1e-12);
+    // The least length wins over the curvature.
+    let least = RemeshOptions::new(0.5).with_curvature_sizing(1e-9, 0.12);
+    let (out, _) = remesh(&input, least).expect("remeshable");
+    assert!(band_fraction(&out, 0.12) > 0.9);
+}
+
+/// What is flat asks for the target, right up to its sharp edges.
+#[test]
+fn flat_faces_keep_the_target() {
+    let input = box_mesh(1.0, 2.0, 3.0);
+    let even = remesh(&input, RemeshOptions::new(0.25))
+        .expect("remeshable")
+        .1;
+    let sized = RemeshOptions::new(0.25).with_curvature_sizing(1e-4, 1e-3);
+    let (out, sized) = remesh(&input, sized).expect("remeshable");
+    let (one, two) = (
+        even.output_triangles as Scalar,
+        sized.output_triangles as Scalar,
+    );
+    assert!((one / two - 1.0).abs() < 0.03, "{one} {two}");
+    assert!(sized.edges_in_band > even.edges_in_band - 0.03, "{sized:?}");
+    assert_on_axis_faces(&input, &out);
+}
+
+/// Rims of a cylinder far finer than asked for lose vertices, and what is left lies on them.
+#[test]
+fn rims_relax_where_asked_to() {
+    let input = capped_cylinder(1.0, 2.0, 200);
+    let options = RemeshOptions::new(0.3);
+    let (_, stiff) = remesh_checked(&input, options);
+    let (out, report) = remesh_checked(&input, options.with_relaxed_features(true));
+    assert_eq!(stiff.protected_edges, 400);
+    // 21 edges of 0.3 go round each rim.
+    assert!((34..=50).contains(&report.protected_edges), "{report:?}");
+    assert!(report.edges_in_band > 0.95 && stiff.edges_in_band < 0.6);
+    assert!(report.min_angle > 0.4 && report.max_vertex_deviation < 1e-12);
+    let on_rim = |p: &&Point3| (p.z == 0.0 || p.z == 2.0) && p.x.hypot(p.y) > 0.999;
+    assert_eq!(
+        out.positions.iter().filter(on_rim).count(),
+        report.protected_edges
+    );
+    // However long the edges asked for, a round rim stays one: no turn over 45 degrees.
+    let coarse = RemeshOptions::new(5.0).with_relaxed_features(true);
+    let (_, coarse) = remesh_checked(&input, coarse);
+    assert!(coarse.protected_edges >= 16, "{coarse:?}");
+    // A box has only corners and straight edges: they stay.
+    let cube = box_mesh(1.0, 1.0, 1.0);
+    let (out, _) = remesh_checked(&cube, RemeshOptions::new(0.3).with_relaxed_features(true));
+    for corner in &cube.positions {
+        assert!(out.positions.contains(corner), "{corner}");
+    }
+    assert_on_axis_faces(&cube, &out);
+}
+
+#[test]
+fn sizing_by_no_length_is_refused() {
+    let bad = [
+        (0.0, 0.1),
+        (0.1, -1.0),
+        (Scalar::NAN, 0.1),
+        (0.1, Scalar::INFINITY),
+    ];
+    for (deviation, least) in bad {
+        let options = RemeshOptions::new(1.0).with_curvature_sizing(deviation, least);
+        let error = remesh(&triangle_pair(), options).expect_err("refused");
+        assert!(
+            matches!(error, RemeshError::InvalidSizing { .. }),
+            "{error}"
+        );
+    }
+    // The size of the output is told beforehand by the lengths asked for.
+    let options = RemeshOptions::new(1.0).with_curvature_sizing(1e-12, 1e-9);
+    let error = remesh(&uv_sphere(1.0, 12, 24), options).expect_err("refused");
+    assert!(
+        matches!(error, RemeshError::BudgetExceeded { .. }),
+        "{error}"
+    );
+}
+
+/// Vertices of a rim that lie unevenly, but none too near or too far, are spread by sliding.
+#[test]
+fn rims_are_spread_evenly() {
+    let segments = 24_u32;
+    let mut input = capped_cylinder(1.0, 1.0, segments);
+    let step = TAU / Scalar::from(segments);
+    for (j, p) in input.positions[..2 * segments as usize]
+        .iter_mut()
+        .enumerate()
+    {
+        let j = j as u32 % segments;
+        let shift = if j.is_multiple_of(2) { 0.1 } else { -0.1 };
+        let phi = step * (Scalar::from(j) + shift);
+        (p.x, p.y) = (phi.cos(), phi.sin());
+    }
+    // How far the longest edge of the rims is from the shortest.
+    let spread = |mesh: &TriMesh| {
+        let rim = |p: Point3| (p.z == 0.0 || p.z == 1.0) && p.x.hypot(p.y) > 0.9;
+        let mut lengths = Vec::new();
+        for t in mesh.triangles() {
+            for k in 0..3 {
+                let [p, q] = [t[k], t[(k + 1) % 3]].map(|v| mesh.positions[v as usize]);
+                let (gap, round) = ((p - q).length(), p.midpoint(q));
+                if rim(p) && rim(q) && p.z == q.z && round.x.hypot(round.y) > 0.98 {
+                    lengths.push(gap);
+                }
+            }
+        }
+        lengths.sort_by(Scalar::total_cmp);
+        (lengths[lengths.len() - 1] / lengths[0], lengths.len())
+    };
+    let options = RemeshOptions::new(step).with_iterations(10);
+    let (stiff, _) = remesh_checked(&input, options);
+    let (out, _) = remesh_checked(&input, options.with_relaxed_features(true));
+    assert!(spread(&stiff).0 > 1.4, "{:?}", spread(&stiff));
+    let (even, count) = spread(&out);
+    assert!(even < 1.1 && count == spread(&input).1, "{even} {count}");
+}

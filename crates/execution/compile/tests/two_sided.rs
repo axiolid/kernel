@@ -298,7 +298,15 @@ fn an_unbounded_part_leaves_neither_bound() {
         );
         let ball = push(
             g,
-            GeometryNode::Primitive(Primitive::Sphere { radius: 0.6 }),
+            GeometryNode::Primitive(Primitive::Sphere { radius: 0.3 }),
+        );
+        // No exact boundary is placed at a scale.
+        let ball = push(
+            g,
+            GeometryNode::Instance(Instance {
+                source: ball,
+                transform: Transform3::from_scale(Vec3::splat(2.0)),
+            }),
         );
         difference(g, block, ball)
     });
