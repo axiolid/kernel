@@ -262,25 +262,47 @@ fn swapping_surfaces_preserves_trace_and_swaps_parameter_ownership() {
     }
 }
 
+/// A plate folded along a crease at `u = 11`, written once or with the crease's points twice, cut
+/// by an upright plane across it: one trace either side, which share their end on the crease.
 #[test]
-fn full_multiplicity_internal_axis_is_unsupported() {
+fn a_folded_plate_is_traced_piece_by_piece() {
+    let edge = |x: f64, z: f64| vec![Point3::new(x, -1.0, z), Point3::new(x, 1.0, z)];
     let mut first = xy_plane();
-    first.control_points = vec![
-        vec![Point3::new(-1.0, -1.0, 0.0), Point3::new(-1.0, 1.0, 0.0)],
-        vec![Point3::new(0.0, -1.0, 0.0), Point3::new(0.0, 1.0, 0.0)],
-        vec![Point3::new(0.0, -1.0, 0.0), Point3::new(0.0, 1.0, 0.0)],
-        vec![Point3::new(1.0, -1.0, 0.0), Point3::new(1.0, 1.0, 0.0)],
-    ];
     first.u_knots = vec![10.0, 11.0, 12.0];
-    first.u_multiplicities = vec![2, 2, 2];
+    for twice in [false, true] {
+        first.control_points = vec![edge(-1.0, 0.0), edge(0.0, 0.5), edge(1.0, 0.0)];
+        first.u_multiplicities = vec![2, 1, 2];
+        if twice {
+            first.control_points.insert(1, edge(0.0, 0.5));
+            first.u_multiplicities = vec![2, 2, 2];
+        }
+        let result = intersect_surface_surface_certified(
+            &first,
+            &xz_plane(),
+            CertifiedSurfaceSurfaceIntersectionOptions::default(),
+        )
+        .expect("a folded plate");
+        let CertifiedSurfaceSurfaceIntersection3::Complete { traces, .. } = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(traces.len(), 2);
+        for (trace, x) in traces.iter().zip([-0.5, 0.5]) {
+            let ends = [trace.start.point, trace.end.point];
+            for end in [Point3::new(x, 0.0, 0.25), Point3::new(0.0, 0.0, 0.5)] {
+                assert!(ends.iter().any(|p| p.distance(end) < 1e-6), "{ends:?}");
+            }
+        }
+    }
+    // Pulled apart at the crease.
+    first.control_points[2][0].z = 0.75;
     let error = intersect_surface_surface_certified(
         &first,
         &xz_plane(),
         CertifiedSurfaceSurfaceIntersectionOptions::default(),
     )
-    .expect_err("full-multiplicity internal knot is outside the certified domain");
-    assert!(matches!(
-        error,
-        axiolid_contracts::GeomError::InvalidInput(_)
-    ));
+    .expect_err("a gap is no crease");
+    assert!(
+        error.to_string().contains("a surface without gaps"),
+        "{error}"
+    );
 }

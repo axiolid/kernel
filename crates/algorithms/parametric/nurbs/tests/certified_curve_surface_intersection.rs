@@ -165,7 +165,7 @@ fn options_and_shared_work_budget_are_bounded() {
 }
 
 #[test]
-fn full_multiplicity_internal_surface_knot_is_unsupported() {
+fn a_surface_with_a_gap_at_a_knot_is_refused() {
     let mut surface = rational_plane();
     surface.control_points = vec![
         vec![Point3::new(-1.0, -1.0, 0.0), Point3::new(-1.0, 1.0, 0.0)],
@@ -181,7 +181,7 @@ fn full_multiplicity_internal_surface_knot_is_unsupported() {
         &surface,
         CertifiedCurveSurfaceIntersectionOptions::default(),
     )
-    .expect_err("full-multiplicity internal knot must be unsupported by this query");
+    .expect_err("the pieces do not meet at the knot");
     assert!(matches!(
         error,
         axiolid_contracts::GeomError::InvalidInput(_)

@@ -13,14 +13,20 @@
 //! | a root of `f` between two points of opposite sign | [`find_root`] |
 //! | every real root of a polynomial in an interval | [`Polynomial::real_roots`] |
 //! | `integral f` with an error estimate | [`integrate`] |
+//! | the same where `f` is singular at an end | [`integrate_to_ends`] |
 //! | fixed Gauss rule for an integrand of known degree | [`GaussLegendre`] |
 //! | square system | [`Lu`] |
 //! | symmetric positive definite system | [`Cholesky`] |
 //! | large sparse symmetric positive definite system | [`conjugate_gradient`] on a [`SparseMatrix`] |
 //! | linear least squares, rank | [`Qr`], [`least_squares`] |
 //! | least squares with equality constraints | [`constrained_least_squares`] |
+//! | least squares of any rank, nearest matrix of a rank | [`Svd`] |
+//! | eigenvalues of a symmetric matrix | [`SymmetricEigen`] |
 //! | nonlinear least squares, nonlinear equations | [`levenberg_marquardt`] |
 //! | minimum of `f` on an interval | [`minimize_scalar`] |
+//! | minimum of a smooth function of several variables | [`minimize`] |
+//! | convex quadratic under linear constraints | [`quadratic_program`] |
+//! | linear function under linear constraints | [`linear_program`] |
 //!
 //! # Contract
 //!
@@ -41,25 +47,29 @@
 //! `f64` slices, a small row-major [`Matrix`] and a compressed-row
 //! [`SparseMatrix`].
 
+pub mod eigen;
 pub mod error;
 pub mod linalg;
 pub mod optimize;
 pub mod poly;
+pub mod program;
 pub mod quad;
 pub mod root;
 pub mod sparse;
 
+pub use eigen::{Svd, SymmetricEigen};
 pub use error::{NumericError, NumericResult, Status};
 pub use linalg::{
     constrained_least_squares, least_squares, Cholesky, ConstrainedSolution, LeastSquaresSolution,
     LinearSolution, Lu, Matrix, Qr,
 };
 pub use optimize::{
-    levenberg_marquardt, minimize_scalar, LeastSquaresMinimum, LevenbergMarquardtOptions,
-    Residuals, ScalarMinimum, Termination,
+    levenberg_marquardt, minimize, minimize_scalar, LeastSquaresMinimum, LevenbergMarquardtOptions,
+    Minimum, Objective, Residuals, ScalarMinimum, Termination,
 };
 pub use poly::{Polynomial, PolynomialRoot, RootKind};
-pub use quad::{integrate, GaussLegendre, Integral, IntegrationOptions};
+pub use program::{linear_program, quadratic_program, LinearConstraints, ProgramMinimum};
+pub use quad::{integrate, integrate_to_ends, GaussLegendre, Integral, IntegrationOptions};
 pub use root::{find_root, Root};
 pub use sparse::{
     conjugate_gradient, ConjugateGradientOptions, ConjugateGradientSolution, SparseMatrix,

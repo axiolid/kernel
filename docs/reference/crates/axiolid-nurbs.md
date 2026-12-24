@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.15 (2026-12-23) |
+| Latest release | 0.3.16 (2026-12-24) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,13 +42,19 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.15 (2026-12-23):
+Latest release, 0.3.16 (2026-12-24):
 
 ### Changed
 
-- The roots of a second field along a traced section are decided where it is flat: next to a
-  crossing, or where a contact of high order lies a little off zero. They were refused as
-  `ExactCurveRefusal::Undecided`, as were contacts of orders 7 and 8 on trigonometric fields
-  (#451, ADR 0077).
+- The certified queries of curves and surfaces take an internal knot whose multiplicity is the degree
+  and one more, as composite profiles have, where the pieces meet there. They refused it (#209).
+- `intersect_curve_surface_certified` certifies a root where a corner of the curve or a crease of the
+  surface runs through it, once, and left it unresolved before. `intersect_surface_surface_certified`
+  traces folded surfaces piece by piece (#209, ADR 0027).
+
+### Fixed
+
+- `intersect_curve_surface_certified` could certify a point off the surface as a root on its edge, and
+  drop other roots of the box about a root on the edge (#209).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

@@ -20,6 +20,7 @@ mod certified_curve_distance;
 mod certified_curve_intersection;
 mod certified_curve_projection;
 mod certified_curve_surface_intersection;
+mod certified_joint_roots;
 mod certified_projection;
 mod certified_refinement;
 mod certified_surface_arcs;

@@ -83,3 +83,11 @@ take the points and answer in their indices.
   `src/hint.rs`; `tests/alpha.rs`.
 - `crates/algorithms/query/spatial/src/thin.rs`.
 - `scripts/probe_point_outline_mutants.py`.
+
+## Amendment: polylines and a count (#135)
+
+`simplify_chains` takes polylines beside the rings, whose ends stay, and stops at a count of points
+where one is given. A polyline is a ring that is not closed, so the same two rules hold: the
+distance both ways, and no point of any chain swept. `simplify_rings` is the case of rings, with
+the same result as before. The count is not a promise: a tolerance or a neighbour in the way can
+leave more, and the function returns how many are left.

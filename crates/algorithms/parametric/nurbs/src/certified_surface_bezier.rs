@@ -6,7 +6,7 @@ use axiolid_surface::BSplineSurface;
 
 use crate::{
     certified_bezier::{Cell, HomogeneousPoint, Interval},
-    certified_refinement::{insert_homogeneous_once, RefinementBudget},
+    certified_refinement::{insert_homogeneous_once, joints, RefinementBudget},
     periodic_surface::{exact_scalar_add, exact_scalar_subtract},
 };
 
@@ -38,10 +38,7 @@ impl AxisPlan {
         }
         let multiplicity = usize::try_from(multiplicity).map_err(|_| allocation_error())?;
         if multiplicity > self.degree {
-            if !self.periodic
-                && (knot == self.domain.0 || knot == self.domain.1)
-                && multiplicity == self.degree + 1
-            {
+            if !self.periodic && multiplicity == self.degree + 1 {
                 return Ok(0);
             }
             return Err(GeomError::InvalidInput(
@@ -131,15 +128,6 @@ fn axis_plan(
             "B-spline surface {name} multiplicity is outside 1..={order}"
         )));
     }
-    if !periodic
-        && multiplicities[1..multiplicities.len() - 1]
-            .iter()
-            .any(|&m| usize::try_from(m).map_or(true, |m| m > degree))
-    {
-        return Err(GeomError::InvalidInput(format!(
-            "certified surface refinement does not support a full-multiplicity internal {name} knot; internal multiplicity must be between one and the degree"
-        )));
-    }
     let expanded = multiplicities
         .iter()
         .try_fold(0_usize, |sum, &value| sum.checked_add(value as usize));
@@ -181,7 +169,7 @@ fn axis_plan(
         })?;
         let missing = if multiplicity <= degree {
             degree - multiplicity
-        } else if !periodic && (knot == domain.0 || knot == domain.1) && multiplicity == order {
+        } else if !periodic && multiplicity == order {
             0
         } else {
             return Err(GeomError::InvalidInput(format!(
@@ -300,7 +288,29 @@ fn validate_surface(
         v_periodic,
         "v",
     )?;
+    let meets = |a: (usize, usize), b: (usize, usize), base: [(usize, usize); 2]| {
+        let weight = |(u, v): (usize, usize)| surface.weights.as_ref().map_or(1.0, |w| w[u][v]);
+        surface.control_points[a.0][a.1] == surface.control_points[b.0][b.1]
+            && same_product(weight(a), weight(base[1]), weight(b), weight(base[0]))
+    };
+    let along_u = joints(&surface.u_multiplicities, u.degree)
+        .all(|(_, r)| (0..cols).all(|c| meets((r, c), (r + 1, c), [(r, 0), (r + 1, 0)])));
+    let along_v = joints(&surface.v_multiplicities, v.degree)
+        .all(|(_, c)| (0..rows).all(|r| meets((r, c), (r, c + 1), [(0, c), (0, c + 1)])));
+    if !(u_periodic || along_u) || !(v_periodic || along_v) {
+        return Err(GeomError::InvalidInput(
+            "certified queries require a surface without gaps: its pieces do not meet along a \
+             knot whose multiplicity exceeds the degree"
+                .to_owned(),
+        ));
+    }
     Ok((rows, cols, u, v))
+}
+
+/// Whether `a b = c d`, exactly: the rounded products and what each rounding left.
+fn same_product(a: Scalar, b: Scalar, c: Scalar, d: Scalar) -> bool {
+    let (p, q) = (a * b, c * d);
+    p == q && a.mul_add(b, -p) == c.mul_add(d, -q)
 }
 
 fn homogeneous_control(

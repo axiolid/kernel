@@ -42,27 +42,28 @@ pub const HOT_POINT_SCRATCH_BYTES: usize = 256;
 /// Bytes charged for one routed fragment: the segment and its path entry.
 pub const FRAGMENT_SCRATCH_BYTES: usize = 64;
 
-fn exact(value: f64) -> GeomResult<Dyadic> {
+pub(crate) fn exact(value: f64) -> GeomResult<Dyadic> {
     Dyadic::try_from_f64(value).ok_or_else(|| GeomError::Degenerate("a cell is not finite".into()))
 }
 
 /// The cell of one centre: per axis its exact bounds, whether it owns them,
 /// and the extents used for the displacement bound and for pruning.
 #[derive(Debug, Clone)]
-struct Cell {
-    center: Point2,
+pub(crate) struct Cell {
+    pub(crate) center: Point2,
     /// `[x, y]` lower bounds: the midpoints to the previous binary64 number.
-    lo: [Dyadic; 2],
+    pub(crate) lo: [Dyadic; 2],
     /// `[x, y]` upper bounds.
-    hi: [Dyadic; 2],
-    /// Per axis, whether the cell owns its bounds (an even centre).
-    closed: [bool; 2],
+    pub(crate) hi: [Dyadic; 2],
+    /// Per axis, whether the cell owns its lower and its upper bound: both of an
+    /// even binary64 centre, the lower one of a pixel.
+    pub(crate) closed: [[bool; 2]; 2],
     /// The largest distance from the centre to a point of the cell, per
     /// coordinate, over both axes.
-    half_width: f64,
+    pub(crate) half_width: f64,
     /// `[x_lo, y_lo, x_hi, y_hi]` from the previous to the next binary64
     /// number; contains the cell. Only prunes.
-    reach: [f64; 4],
+    pub(crate) reach: [f64; 4],
 }
 
 /// The gaps from a finite `value` down and up to its neighbours; at the
@@ -81,7 +82,7 @@ fn cell(center: Point2) -> GeomResult<Cell> {
     let half = exact(0.5)?;
     let mut lo = [Dyadic::zero(), Dyadic::zero()];
     let mut hi = [Dyadic::zero(), Dyadic::zero()];
-    let mut closed = [false; 2];
+    let mut closed = [[false; 2]; 2];
     let mut reach = [0.0; 4];
     for axis in 0..2 {
         let c = if axis == 0 { center.x } else { center.y };
@@ -89,7 +90,7 @@ fn cell(center: Point2) -> GeomResult<Cell> {
         let c_exact = exact(c)?;
         lo[axis] = c_exact.sub(&exact(down)?.mul(&half));
         hi[axis] = c_exact.add(&exact(up)?.mul(&half));
-        closed[axis] = c.abs().to_bits() & 1 == 0;
+        closed[axis] = [c.abs().to_bits() & 1 == 0; 2];
         reach[axis] = c - down;
         reach[axis + 2] = c + up;
     }
@@ -123,7 +124,7 @@ pub fn rounding_displacement(center: Point2) -> f64 {
 /// A parameter `num / den` along an edge (`den > 0`), open when the edge
 /// meets the cell only after it.
 #[derive(Debug, Clone)]
-struct Param {
+pub(crate) struct Param {
     num: Dyadic,
     den: Dyadic,
     open: bool,
@@ -144,14 +145,18 @@ fn compare_values(a: &Param, b: &Param) -> GeomResult<Ordering> {
 }
 
 /// Order by value, a closed parameter before an open one of equal value.
-fn compare_params(a: &Param, b: &Param) -> GeomResult<Ordering> {
+pub(crate) fn compare_params(a: &Param, b: &Param) -> GeomResult<Ordering> {
     Ok(compare_values(a, b)?.then(a.open.cmp(&b.open)))
 }
 
 /// Where the closed exact segment `from`-`to` (homogeneous, `w > 0`) first
 /// meets `cell`: the lower end of the parameter interval of the meeting, or
 /// `None` when it does not meet it.
-fn meets(from: &[Dyadic; 3], to: &[Dyadic; 3], cell: &Cell) -> GeomResult<Option<Param>> {
+pub(crate) fn meets(
+    from: &[Dyadic; 3],
+    to: &[Dyadic; 3],
+    cell: &Cell,
+) -> GeomResult<Option<Param>> {
     let mut lower = Param {
         num: Dyadic::zero(),
         den: exact(1.0)?,
@@ -163,10 +168,10 @@ fn meets(from: &[Dyadic; 3], to: &[Dyadic; 3], cell: &Cell) -> GeomResult<Option
         open: false,
     };
     for axis in 0..2 {
-        let open = !cell.closed[axis];
         // `sigma * (P_axis - bound * P_w)` is at least zero on the cell's
         // side of the bound; it is linear along the segment.
         for (bound, negate) in [(&cell.lo[axis], false), (&cell.hi[axis], true)] {
+            let open = !cell.closed[axis][usize::from(negate)];
             let at = |p: &[Dyadic; 3]| {
                 let value = p[axis].sub(&bound.mul(&p[2]));
                 if negate {
@@ -537,7 +542,7 @@ mod tests {
             "upper half-width"
         );
         assert_eq!(c.half_width, 2f64.powi(-53));
-        assert!(c.closed[0], "1.0 has an even significand");
+        assert!(c.closed[0][0], "1.0 has an even significand");
     }
 
     #[test]
@@ -547,11 +552,11 @@ mod tests {
         assert_eq!(zero.center.y.to_bits(), 0, "-0.0 is +0.0");
         assert_eq!(zero.hi[0], exact(tiny).unwrap().mul(&exact(0.5).unwrap()));
         assert_eq!(zero.lo[0], zero.hi[0].neg());
-        assert!(zero.closed[0]);
+        assert!(zero.closed[0][1]);
         assert_eq!(zero.half_width, tiny, "halving underflows");
 
         let small = cell(flat(tiny, tiny)).unwrap();
-        assert!(!small.closed[0], "the smallest subnormal is odd");
+        assert!(!small.closed[0][0], "the smallest subnormal is odd");
         assert_eq!(small.lo[0], zero.hi[0]);
 
         let big = cell(flat(f64::MAX, -f64::MAX)).unwrap();

@@ -181,7 +181,15 @@ def build(target: str, profile: str, target_dir: Path) -> Path:
         # preference. Raising it to fit our own artifact would weaken a
         # security control to avoid an unnecessary 70 MB of debug records.
         # `compress_debug_sections` keeps the staged Linux archive within it.
+        #
+        # Compressed records help Linux only, and the macOS archive outgrew the
+        # budget next: 135.1 MB. The workspace's `opt-level = 1` inlines, and
+        # each inlined call is one more record; `s` inlines less and drops more
+        # of what is left. Measured on Linux before compression: 149.8 MB at 1,
+        # 116.5 MB at `s`, 169.4 MB at 0. Debug assertions and overflow checks
+        # stay as they are.
         env["CARGO_PROFILE_DEV_DEBUG"] = "line-tables-only"
+        env["CARGO_PROFILE_DEV_OPT_LEVEL"] = "s"
         env["CARGO_PROFILE_DEV_CODEGEN_UNITS"] = "1"
         env["CARGO_PROFILE_DEV_INCREMENTAL"] = "false"
     run(*command, env=env)
@@ -422,7 +430,7 @@ def assert_within_verification_budget(archive: Path) -> None:
                 f"{archive.name}: member {name} is "
                 f"{size / 1e6:.1f} MB, over the "
                 f"{max_member / 1e6:.0f} MB verification budget. "
-                "Debug builds use line-tables-only, one codegen unit and (on Linux) "
+                "Debug builds use line-tables-only, opt-level s, one codegen unit and (on Linux) "
                 "compressed debug sections for this reason; check that all still apply."
             )
     if total > max_total:

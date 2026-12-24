@@ -49,7 +49,8 @@ fn refinement_work<P>(curve: &BSplineCurve<P>) -> Option<u128> {
     let insertions = curve.multiplicities[1..curve.multiplicities.len() - 1]
         .iter()
         .try_fold(0_u128, |total, &present| {
-            let missing = degree.checked_sub(u128::from(present))?;
+            // A joint, of the degree and one more, needs none.
+            let missing = degree.saturating_sub(u128::from(present));
             total.checked_add(missing)
         })?;
     let triangular = insertions
@@ -72,6 +73,26 @@ fn refinement_work<P>(curve: &BSplineCurve<P>) -> Option<u128> {
         .checked_add(segments)
 }
 
+/// The joints of a clamped axis: per internal knot whose multiplicity is one more than
+/// the degree, its place among the knots and the last control point before it, which the
+/// next one repeats where the pieces meet.
+pub(crate) fn joints(
+    multiplicities: &[u32],
+    degree: usize,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let mut before = 0usize;
+    let last = multiplicities.len().saturating_sub(1);
+    multiplicities
+        .iter()
+        .enumerate()
+        .filter_map(move |(k, &m)| {
+            let controls = before;
+            let m = usize::try_from(m).unwrap_or(usize::MAX);
+            before = before.saturating_add(m);
+            (k > 0 && k < last && m == degree + 1).then(|| (k, controls - 1))
+        })
+}
+
 pub(crate) fn piecewise_bezier_cells<P>(
     curve: &BSplineCurve<P>,
     coordinates: impl Fn(&P) -> [Scalar; 3],
@@ -79,6 +100,16 @@ pub(crate) fn piecewise_bezier_cells<P>(
 ) -> GeomResult<Vec<Cell>> {
     let degree = usize::from(curve.degree);
     validate_clamped_axis(curve, degree)?;
+    for (_, last) in joints(&curve.multiplicities, degree) {
+        let points = &curve.control_points[last..last + 2];
+        if coordinates(&points[0]) != coordinates(&points[1]) {
+            return Err(GeomError::InvalidInput(
+                "certified queries require a curve without gaps: its pieces do not meet at a knot \
+                 whose multiplicity exceeds the degree"
+                    .to_owned(),
+            ));
+        }
+    }
     budget.charge(refinement_work(curve))?;
 
     let mut controls = homogeneous_controls(curve, coordinates)?;
@@ -94,9 +125,17 @@ pub(crate) fn piecewise_bezier_cells<P>(
     }
 
     let segment_count = curve.knots.len() - 1;
+    // Across a joint the point is written twice, once for either piece.
+    let joints: Vec<usize> = curve.multiplicities[1..segment_count]
+        .iter()
+        .scan(0, |joints, &m| {
+            *joints += usize::from(usize::try_from(m).is_ok_and(|m| m > degree));
+            Some(*joints)
+        })
+        .collect();
     let expected_controls = segment_count
         .checked_mul(degree)
-        .and_then(|value| value.checked_add(1))
+        .and_then(|value| value.checked_add(1 + joints.last().unwrap_or(&0)))
         .ok_or_else(|| GeomError::InvalidInput("Bézier control count overflows".to_owned()))?;
     if controls.len() != expected_controls {
         return Err(GeomError::Degenerate(format!(
@@ -111,7 +150,8 @@ pub(crate) fn piecewise_bezier_cells<P>(
         resource: "certified NURBS refinement allocation",
     })?;
     for segment in 0..segment_count {
-        let first = segment * degree;
+        let before = segment.checked_sub(1).map_or(0, |at| joints[at]);
+        let first = segment * degree + before;
         let mut cell_controls = Vec::new();
         reserve_refinement(&mut cell_controls, controls_per_cell)?;
         cell_controls.extend_from_slice(&controls[first..=first + degree]);
@@ -136,13 +176,12 @@ fn validate_clamped_axis<P>(curve: &BSplineCurve<P>, degree: usize) -> GeomResul
         || curve.multiplicities.last() != Some(&end_multiplicity)
         || curve.multiplicities[1..curve.multiplicities.len() - 1]
             .iter()
-            .any(|&multiplicity| multiplicity == 0 || multiplicity > u32::from(curve.degree))
+            .any(|&multiplicity| multiplicity == 0 || multiplicity > end_multiplicity)
         || curve.knots.iter().any(|knot| !knot.is_finite())
         || curve.knots.windows(2).any(|pair| pair[1] <= pair[0])
     {
         return Err(GeomError::InvalidInput(
-            "certified projection requires finite increasing clamped knots with continuous internal spans"
-                .to_owned(),
+            "certified projection requires finite increasing clamped knots".to_owned(),
         ));
     }
     if curve.control_points.len() <= degree {

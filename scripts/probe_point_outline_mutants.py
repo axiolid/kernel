@@ -46,7 +46,7 @@ MUTANTS = [
     ("a triangle that holds another point is swept", S,
      "            inside((p, q, r), turn, x)\n", "            inside((p, q, r), turn, x) && false\n", OUTLINE),
     ("a ring is worn down to nothing", S,
-     "        if self.left[self.ring[node]] <= 3 {\n            return false;\n",
+     "        if !self.spare(node) {\n            return false;\n",
      "        if self.left[self.ring[node]] <= 1 {\n            return false;\n", OUTLINE),
     ("points far off a line count as on it", S,
      "&& decided(orient2d(a, b, p)) == Sign::Zero\n", "&& (true || decided(orient2d(a, b, p)) == Sign::Zero)\n", OUTLINE),

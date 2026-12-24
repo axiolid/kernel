@@ -520,3 +520,235 @@ pub fn levenberg_marquardt<R: Residuals>(
         status,
     })
 }
+
+/// A function to [`minimize`] and its gradient.
+pub trait Objective {
+    /// The value at `x`.
+    fn value(&mut self, x: &[f64]) -> f64;
+
+    /// The gradient at `x`, into `out` of the same length.
+    fn gradient(&mut self, x: &[f64], out: &mut [f64]);
+}
+
+/// A minimum of a function of several variables.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Minimum {
+    /// Where the search ended.
+    pub x: Vec<f64>,
+    /// The function's value there, the least it met.
+    pub value: f64,
+    /// The largest entry of the gradient there.
+    pub gradient_norm: f64,
+    /// Steps taken.
+    pub iterations: usize,
+    /// Values asked for.
+    pub evaluations: usize,
+    /// How the search stopped.
+    pub status: Status,
+}
+
+impl Minimum {
+    /// This minimum, or [`NumericError::NotConverged`] where the gradient's tolerance was not met.
+    ///
+    /// # Errors
+    ///
+    /// Every status but [`Status::Converged`].
+    pub fn converged(self) -> NumericResult<Self> {
+        if self.status == Status::Converged {
+            Ok(self)
+        } else {
+            Err(NumericError::NotConverged {
+                name: "minimum",
+                error_estimate: self.gradient_norm,
+            })
+        }
+    }
+}
+
+/// Minimise a smooth function of several variables from `start`, by the method of Broyden,
+/// Fletcher, Goldfarb and Shanno with a line search for the strong Wolfe conditions (Nocedal and
+/// Wright, *Numerical Optimization*, algorithms 6.1, 3.5 and 3.6; OCCT `math_BFGS`).
+///
+/// It ends where no entry of the gradient exceeds `gradient_tolerance`: a stationary point below
+/// the start, which near a minimum is that one. It finds *a* minimum, not the least of several.
+///
+/// ```
+/// use axiolid_numeric::{minimize, Objective};
+///
+/// /// Rosenbrock's valley, least at `(1, 1)`.
+/// struct Valley;
+/// impl Objective for Valley {
+///     fn value(&mut self, x: &[f64]) -> f64 {
+///         (1.0 - x[0]).powi(2) + 100.0 * (x[1] - x[0] * x[0]).powi(2)
+///     }
+///     fn gradient(&mut self, x: &[f64], out: &mut [f64]) {
+///         let across = x[1] - x[0] * x[0];
+///         out[0] = -2.0 * (1.0 - x[0]) - 400.0 * x[0] * across;
+///         out[1] = 200.0 * across;
+///     }
+/// }
+/// let found = minimize(&mut Valley, &[-1.2, 1.0], 1e-10, 200)?.converged()?;
+/// assert!((found.x[0] - 1.0).abs() < 1e-9 && (found.x[1] - 1.0).abs() < 1e-9);
+/// # Ok::<(), axiolid_numeric::NumericError>(())
+/// ```
+///
+/// # Errors
+///
+/// Refuses an empty or non-finite start, an invalid tolerance, and a value or gradient that is
+/// not finite at the start. A step to where the function is not finite is shortened.
+pub fn minimize<O: Objective>(
+    objective: &mut O,
+    start: &[f64],
+    gradient_tolerance: f64,
+    max_iterations: usize,
+) -> NumericResult<Minimum> {
+    let n = start.len();
+    if n == 0 {
+        return Err(NumericError::InvalidArgument {
+            name: "start",
+            reason: "must have an unknown",
+        });
+    }
+    all_finite(start, "start")?;
+    tolerance(gradient_tolerance, "gradient tolerance")?;
+    let refused = |name| Err(NumericError::NonFiniteEvaluation { name, at: None });
+    let mut evaluations = 1;
+    let mut x = start.to_vec();
+    let mut value = objective.value(&x);
+    let mut gradient = vec![0.0; n];
+    objective.gradient(&x, &mut gradient);
+    if !value.is_finite() {
+        return refused("objective");
+    }
+    if gradient.iter().any(|g| !g.is_finite()) {
+        return refused("gradient");
+    }
+    let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    let largest = |v: &[f64]| v.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    // The inverse of the second derivative, as far as the steps have shown it.
+    let mut inverse: Option<Matrix> = None;
+    let mut iterations = 0;
+    let status = loop {
+        if largest(&gradient) <= gradient_tolerance {
+            break Status::Converged;
+        }
+        if iterations >= max_iterations {
+            break Status::BudgetExhausted;
+        }
+        let mut direction: Vec<f64> = match &inverse {
+            Some(h) => h.mul_vec(&gradient)?.iter().map(|d| -d).collect(),
+            None => {
+                let length = 1.0_f64.min(1.0 / largest(&gradient));
+                gradient.iter().map(|g| -length * g).collect()
+            }
+        };
+        let mut slope = dot(&direction, &gradient);
+        if slope.is_nan() || slope >= 0.0 {
+            // Rounding has spoilt what was learnt: start over, downhill.
+            if inverse.take().is_none() {
+                break Status::RoundoffLimited;
+            }
+            direction = gradient.iter().map(|g| -g / largest(&gradient)).collect();
+            slope = dot(&direction, &gradient);
+        }
+        let step = wolfe(objective, (&x, value, &direction, slope), &mut evaluations);
+        let Some((next, below, turned)) = step else {
+            if inverse.take().is_none() {
+                break Status::RoundoffLimited;
+            }
+            continue;
+        };
+        iterations += 1;
+        let moved: Vec<f64> = next.iter().zip(&x).map(|(a, b)| a - b).collect();
+        let change: Vec<f64> = turned.iter().zip(&gradient).map(|(a, b)| a - b).collect();
+        let along = dot(&moved, &change);
+        if along > 1e-14 * dot(&change, &change).sqrt() * dot(&moved, &moved).sqrt() {
+            let h = inverse.take().unwrap_or_else(|| {
+                let scale = along / dot(&change, &change);
+                Matrix::from_fn(n, n, |i, j| if i == j { scale } else { 0.0 })
+            });
+            let bent = h.mul_vec(&change)?;
+            let more = (1.0 + dot(&change, &bent) / along) / along;
+            inverse = Some(Matrix::from_fn(n, n, |i, j| {
+                h[(i, j)] + more * moved[i] * moved[j]
+                    - (bent[i] * moved[j] + moved[i] * bent[j]) / along
+            }));
+        }
+        (x, value, gradient) = (next, below, turned);
+    };
+    Ok(Minimum {
+        gradient_norm: largest(&gradient),
+        x,
+        value,
+        iterations,
+        evaluations,
+        status,
+    })
+}
+
+/// The point, value and gradient a step along `direction` that lowers the function enough and
+/// flattens it enough; `None` where rounding leaves none.
+#[allow(clippy::type_complexity)]
+fn wolfe<O: Objective>(
+    objective: &mut O,
+    (x, value, direction, slope): (&[f64], f64, &[f64], f64),
+    evaluations: &mut usize,
+) -> Option<(Vec<f64>, f64, Vec<f64>)> {
+    let (enough, flat) = (1e-4, 0.9);
+    let mut gradient = vec![0.0; x.len()];
+    let mut at = |step: f64| {
+        let point: Vec<f64> = x.iter().zip(direction).map(|(x, d)| x + step * d).collect();
+        *evaluations += 1;
+        let found = objective.value(&point);
+        objective.gradient(&point, &mut gradient);
+        let along: f64 = gradient.iter().zip(direction).map(|(g, d)| g * d).sum();
+        (point, found, gradient.clone(), along)
+    };
+    // `low` is the best step that lowers the function enough, `high` one with a better between.
+    let (mut low, mut low_value, mut low_slope) = (0.0_f64, value, slope);
+    let mut high: Option<f64> = None;
+    let mut step = 1.0;
+    let mut best = None;
+    for _ in 0..60 {
+        let (point, found, turned, along) = at(step);
+        let finite = found.is_finite() && along.is_finite();
+        if !finite || found > value + enough * step * slope || (low > 0.0 && found >= low_value) {
+            high = Some(step);
+        } else {
+            let done = along.abs() <= -flat * slope;
+            if along * (high.unwrap_or(f64::INFINITY) - low) >= 0.0 {
+                high = Some(low);
+            }
+            (low, low_value, low_slope) = (step, found, along);
+            best = Some((point, found, turned));
+            if done {
+                return best;
+            }
+        }
+        let next = match high {
+            None => 2.0 * step,
+            Some(high) => {
+                // Where the parabola through `low` and its slope and `high` is least, kept off
+                // both ends; the middle where that says nothing.
+                let width = high - low;
+                let there = if finite && step == high {
+                    found
+                } else {
+                    f64::NAN
+                };
+                let bow = (there - low_value) / width - low_slope;
+                let inside = -0.5 * low_slope / bow;
+                if inside > 0.1 && inside < 0.9 {
+                    low + inside * width
+                } else {
+                    low + 0.5 * width
+                }
+            }
+        };
+        if next == step || (next - low).abs() <= 1e-16 * low.abs() {
+            break;
+        }
+        step = next;
+    }
+    best
+}

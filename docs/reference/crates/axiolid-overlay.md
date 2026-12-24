@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.7 (2026-12-23) |
+| Latest release | 0.4.8 (2026-12-24) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -109,12 +109,16 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.7 (2026-12-23):
+Latest release, 0.4.8 (2026-12-24):
+
+### Added
+
+- `Region::convex_parts`: a region cut into convex pieces of its own vertices, at most four times
+  the fewest, with the tiling certified (#135).
 
 ### Changed
 
-- `MorphologyMode::Fast` joins needles deeper than the disc across valleys that lie off a common
-  line by up to half the budget, as on a wall turned by 30 degrees or written to a micrometre: 2,500
-  such needles leave 6 to 81 corners instead of 267 to 432, with a smaller excess (#483, ADR 0087).
+- The Minkowski sum of a region whose holes touch its outer ring or each other finds its convex
+  pieces, where it took the slower route by pairs of edges (#135).
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

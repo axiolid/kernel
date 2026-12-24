@@ -123,32 +123,11 @@ effort = "Medium"
 number = 132
 
 [[issue]]
-key = "pointset-processing"
-title = "Point-set processing: normals, outliers, smoothing, simplification and plane fitting"
-priority = "Medium"
-effort = "Medium"
-number = 133
-
-[[issue]]
 key = "straight-skeleton"
 title = "Straight skeleton and mitred polygon offset"
 priority = "Medium"
 effort = "Medium"
 number = 134
-
-[[issue]]
-key = "polygon-partition-simplify"
-title = "Polygon partition, polyline simplification and snap rounding"
-priority = "Low"
-effort = "Medium"
-number = 135
-
-[[issue]]
-key = "numeric-substrate"
-title = "Shared numeric substrate: root finding, quadrature, least squares and optimisation"
-priority = "Medium"
-effort = "Medium"
-number = 136
 
 [[issue]]
 key = "shape-healing-brep"
@@ -215,25 +194,11 @@ number = 153
 blocked_by = ["delaunay-3d"]
 
 [[issue]]
-key = "mesh-mesh-clip"
-title = "Clip and split a triangle mesh by another mesh"
-priority = "Medium"
-effort = "Medium"
-number = 156
-
-[[issue]]
 key = "curved-arrangement-2d"
 title = "2D arrangements of circular arcs and conic curves"
 priority = "Low"
 effort = "High"
 number = 157
-
-[[issue]]
-key = "minkowski-3d-nonconvex"
-title = "3D Minkowski sum and difference for non-convex solids"
-priority = "Low"
-effort = "High"
-number = 158
 
 [[issue]]
 key = "apollonius-constructions"
@@ -286,12 +251,11 @@ cgal = ["Kernel_23", "Bounding_volumes"]
 id = "A5"
 area = "foundations"
 name = "linear algebra / root finding / optimisation / integration"
-level = "narrow"
-summary = "axiolid-numeric (no dependencies, plain f64) exposes: Brent root finding on a sign-change bracket, returning the final bracket as a proven bound; every real root of a power-basis polynomial in an interval, isolated by derivative roots with rigorous Horner rounding bounds, multiple roots and inseparable clusters reported as unresolved regions with the most roots they can hold; adaptive Gauss-Kronrod G7/K15 quadrature with QUADPACK's error estimate (endpoint singularities by refinement) and fixed Gauss-Legendre rules up to 512 points; LU with partial pivoting, Cholesky, column-pivoted Householder QR with numerical rank, linear least squares and equality-constrained least squares (null-space method), each with a Hager-Higham condition estimate and a forward error estimate; Levenberg-Marquardt (More scaling, augmented QR steps, analytic or forward-difference Jacobian) for nonlinear least squares and square equation systems; and Brent's bounded scalar minimiser. Iterative routines report a status and keep their best value and estimate when a budget runs out. Refused by name: non-finite input or function values, unbracketed roots, the zero polynomial, singular, rank-deficient, asymmetric and indefinite matrices, redundant constraints. Not built: eigenvalue and singular value decompositions, linear and quadratic programming (CGAL QP_solver), multivariate gradient and global minimisers (BFGS, Powell, PSO), double-exponential and multidimensional quadrature, and all-roots search for non-polynomial functions. Older inline routines (bisection and an 8-point Gauss rule in axiolid-evaluate, the interpolation solve in axiolid-nurbs) are unchanged."
-evidence = ["crates/algorithms/numeric/src/root.rs::find_root", "crates/algorithms/numeric/src/poly.rs::real_roots", "crates/algorithms/numeric/src/quad.rs::integrate", "crates/algorithms/numeric/src/quad.rs::GaussLegendre", "crates/algorithms/numeric/src/linalg.rs::Lu", "crates/algorithms/numeric/src/linalg.rs::Cholesky", "crates/algorithms/numeric/src/linalg.rs::Qr", "crates/algorithms/numeric/src/linalg.rs::constrained_least_squares", "crates/algorithms/numeric/src/optimize.rs::levenberg_marquardt", "crates/algorithms/numeric/src/optimize.rs::minimize_scalar", "crates/algorithms/numeric/tests/root.rs", "crates/algorithms/numeric/tests/poly.rs", "crates/algorithms/numeric/tests/quad.rs", "crates/algorithms/numeric/tests/linalg.rs", "crates/algorithms/numeric/tests/optimize.rs", "scripts/probe_numeric_mutants.py"]
+level = "implemented"
+summary = "axiolid-numeric (no dependencies, plain f64) exposes: Brent root finding on a sign-change bracket, returning the final bracket as a proven bound; every real root of a power-basis polynomial in an interval, isolated by derivative roots with rigorous Horner rounding bounds, multiple roots and inseparable clusters reported as unresolved regions with the most roots they can hold; adaptive Gauss-Kronrod G7/K15 quadrature with QUADPACK's error estimate (endpoint singularities by refinement) and fixed Gauss-Legendre rules up to 512 points; LU with partial pivoting, Cholesky, column-pivoted Householder QR with numerical rank, linear least squares and equality-constrained least squares (null-space method), each with a Hager-Higham condition estimate and a forward error estimate; Levenberg-Marquardt (More scaling, augmented QR steps, analytic or forward-difference Jacobian) for nonlinear least squares and square equation systems; and Brent's bounded scalar minimiser. Iterative routines report a status and keep their best value and estimate when a budget runs out. Refused by name: non-finite input or function values, unbracketed roots, the zero polynomial, singular, rank-deficient, asymmetric and indefinite matrices, redundant constraints. Also eigenvalues and eigenvectors of symmetric matrices and singular values by Jacobi rotations; strictly convex quadratic programs (dual active set) and linear programs (simplex) with multipliers and measured violation; BFGS minimisation of smooth functions of several variables; and the double exponential rule, given the distance to the nearer end (#136). Left out by choice: global minimisers (PSO), multidimensional quadrature, exact number types in the programs, and all-roots search for non-polynomial functions, which needs bounds on them the caller has (axiolid-nurbs isolates roots so). Older inline routines (bisection and an 8-point Gauss rule in axiolid-evaluate, the interpolation solve in axiolid-nurbs) are unchanged."
+evidence = ["crates/algorithms/numeric/src/root.rs::find_root", "crates/algorithms/numeric/src/poly.rs::real_roots", "crates/algorithms/numeric/src/quad.rs::integrate", "crates/algorithms/numeric/src/quad.rs::GaussLegendre", "crates/algorithms/numeric/src/linalg.rs::Lu", "crates/algorithms/numeric/src/linalg.rs::Cholesky", "crates/algorithms/numeric/src/linalg.rs::Qr", "crates/algorithms/numeric/src/linalg.rs::constrained_least_squares", "crates/algorithms/numeric/src/optimize.rs::levenberg_marquardt", "crates/algorithms/numeric/src/optimize.rs::minimize_scalar", "crates/algorithms/numeric/src/optimize.rs::minimize", "crates/algorithms/numeric/src/eigen.rs::SymmetricEigen", "crates/algorithms/numeric/src/eigen.rs::Svd", "crates/algorithms/numeric/src/program.rs::quadratic_program", "crates/algorithms/numeric/src/program.rs::linear_program", "crates/algorithms/numeric/src/quad.rs::integrate_to_ends", "crates/algorithms/numeric/tests/eigen.rs", "crates/algorithms/numeric/tests/program.rs", "crates/algorithms/numeric/tests/root.rs", "crates/algorithms/numeric/tests/poly.rs", "crates/algorithms/numeric/tests/quad.rs", "crates/algorithms/numeric/tests/linalg.rs", "crates/algorithms/numeric/tests/optimize.rs", "scripts/probe_numeric_mutants.py"]
 occt = ["src/FoundationClasses/TKMath/math", "src/FoundationClasses/TKMath/MathRoot", "src/FoundationClasses/TKMath/MathOpt", "src/FoundationClasses/TKMath/MathInteg", "src/FoundationClasses/TKMath/PLib"]
 cgal = ["QP_solver"]
-issue = "numeric-substrate"
 
 [[capability]]
 id = "B1"
@@ -849,10 +813,9 @@ cgal = ["PMP_Boolean_operations"]
 id = "D17"
 area = "mesh"
 name = "mesh clipping/splitting by plane or mesh"
-issue = "mesh-mesh-clip"
-level = "narrow"
-summary = "Plane-splitting exists via convex-decomposition's clip-and-cap machinery (D18) and via the exact-B-rep offset/solid path; general clip/split of an arbitrary mesh by an arbitrary cutting *mesh* (not just a plane) is not a standalone general operation — relies on the boolean provider (D2) for ..."
-evidence = ["crates/algorithms/discrete/decompose/src/lib.rs"]
+level = "implemented"
+summary = "axiolid-mesh-arrangement cuts any number of open or closed triangle meshes where they meet themselves and each other, every decision exact, each made corner rounded once (ADR 0117). split takes a mesh apart along an open or closed cutter; clip keeps the part of an open or closed mesh inside or outside a closed one; half_space makes a plane a cutter; solid closes the cut by a rule on winding numbers over any number of solids. Not covered: repeated rounding until no cell folds, so a result may cross itself within a few units in the last place."
+evidence = ["crates/algorithms/discrete/arrange/src/extract.rs::split", "crates/algorithms/discrete/arrange/src/extract.rs::clip", "crates/algorithms/discrete/arrange/src/lib.rs::MeshArrangement", "crates/algorithms/discrete/arrange/tests/arrangement.rs", "crates/algorithms/discrete/decompose/src/lib.rs", "scripts/probe_mesh_arrangement_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKBO/BRepAlgoAPI"]
 cgal = ["PMP_Boolean_operations"]
 
@@ -1063,12 +1026,11 @@ cgal = ["Minkowski_sum_2"]
 id = "F7"
 area = "planar"
 name = "polygon partition (convex/monotone)"
-level = "absent"
-summary = "No convex or monotone polygon partition algorithm found; the CDT-based triangulation (E1) fully partitions into triangles but that is a different, finer-grained capability."
-evidence = []
+level = "implemented"
+summary = "Region::convex_parts cuts a region with holes, touching ones too, into convex pieces along diagonals between its own vertices (Hertel and Mehlhorn 1983: at most four times the fewest), every decision exact and the tiling certified; None where no certified cut was found. A convex piece is monotone in every direction. Not offered: the fewest pieces possible, which CGAL finds for polygons without holes."
+evidence = ["crates/algorithms/planar/overlay/src/region.rs::convex_parts", "crates/algorithms/planar/overlay/tests/convex_parts.rs", "scripts/probe_partition_mutants.py"]
 occt = []
 cgal = ["Partition_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F8"
@@ -1084,23 +1046,21 @@ cgal = ["Visibility_2"]
 id = "F9"
 area = "planar"
 name = "snap rounding"
-level = "narrow"
-summary = "Binary64-grid snap rounding of exact arrangements; no user pixel size, no crossing input: snap_round routes straight, pairwise interior-disjoint edges (a boundary subgraph of an arrangement) through the hot cells of the binary64 tensor grid they meet, decided exactly (half-open cells, ties to even), arranges the fragments and refuses a crossing left among them; class_boundary nets a class's chain per fragment and check_winding certifies winding 0 or 1. The result carries a displacement bound in the maximum norm. Used by the visible face regions (ADR 0100), free faces (ADR 0109) and mesh sections (#435)."
-evidence = ["crates/algorithms/planar/exact-arrangement/src/snap.rs::snap_round", "crates/algorithms/planar/exact-arrangement/src/trace.rs::check_winding", "crates/algorithms/planar/exact-arrangement/tests/snap.rs", "scripts/probe_snap_rounding_mutants.py"]
+level = "implemented"
+summary = "snap_to_pixels rounds straight segments, which may cross and overlap, to pixels of a size given, on exact points: polylines through the hot pixels' centres, as whole multiples of the size, within half a pixel and meeting in vertices only. snap_round routes the pairwise interior-disjoint edges of an exact arrangement through the hot cells of the binary64 grid itself and carries a displacement bound; class_boundary nets a class's chain per fragment and check_winding certifies winding 0 or 1 (ADR 0100, ADR 0109, #435). Not covered: iterated rounding, which keeps centres half a pixel from other polylines."
+evidence = ["crates/algorithms/planar/exact-arrangement/src/pixel.rs::snap_to_pixels", "crates/algorithms/planar/exact-arrangement/src/snap.rs::snap_round", "crates/algorithms/planar/exact-arrangement/src/trace.rs::check_winding", "crates/algorithms/planar/exact-arrangement/tests/pixel.rs", "crates/algorithms/planar/exact-arrangement/tests/snap.rs", "scripts/probe_partition_mutants.py", "scripts/probe_snap_rounding_mutants.py"]
 occt = []
 cgal = ["Snap_rounding_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F10"
 area = "planar"
 name = "polyline simplification"
-level = "narrow"
-summary = "simplify_rings drops points of closed rings within a tolerance that bounds the distance both ways, sweeping no other ring's point (decided exactly), so rings keep their topology (#495, ADR 0114). Not covered: open polylines, and a target count of points."
-evidence = ["crates/algorithms/planar/triangulate/src/simplify.rs::simplify_rings", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py"]
+level = "implemented"
+summary = "simplify_chains drops points of polylines and closed rings within a tolerance that bounds the distance both ways, down to a count of points where one is given, sweeping no other chain's point (decided exactly), so chains keep their topology and lines their ends; simplify_rings is the case of rings (#495, ADR 0114)."
+evidence = ["crates/algorithms/planar/triangulate/src/simplify.rs::simplify_chains", "crates/algorithms/planar/triangulate/src/simplify.rs::simplify_rings", "crates/algorithms/planar/triangulate/tests/chains.rs", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_partition_mutants.py", "scripts/probe_point_outline_mutants.py"]
 occt = []
 cgal = ["Polyline_simplification_2"]
-issue = "polygon-partition-simplify"
 
 [[capability]]
 id = "F11"
@@ -1136,12 +1096,11 @@ cgal = ["Bounding_volumes", "Optimal_bounding_box"]
 id = "G3"
 area = "point-sets"
 name = "point set processing (normals, outliers, smoothing, simplify)"
-level = "narrow"
-summary = "Grid thinning: thin_points keeps the point nearest the centre of each cell of a plan or space grid anchored at the origin, widened and reported where a count is exceeded (#495, ADR 0114). PointCloud (in representations/discrete/pointcloud) is a plain data container (points/normals/colours/intensities, with caller-supplied normals). Not covered: normal estimation, outlier removal, smoothing, structure detection."
-evidence = ["crates/algorithms/query/spatial/src/thin.rs::thin_points", "scripts/probe_point_outline_mutants.py", "crates/representations/discrete/pointcloud/src/lib.rs::PointCloud"]
+level = "implemented"
+summary = "Grid thinning: thin_points keeps the point nearest the centre of each cell of a plan or space grid anchored at the origin, widened and reported where a count is exceeded (#495, ADR 0114). PointCloud (in representations/discrete/pointcloud) is a plain data container (points/normals/colours/intensities, with caller-supplied normals). Of a scanned surface (axiolid-spatial `scan`, #133): normals across the plane nearest a point's neighbours with their surface variation, turned alike along the spanning tree of least difference and out of a closed part; outliers by mean neighbour distance against the set's; smoothing onto the neighbours' planes with the farthest move measured. Left out by choice: jet fitting of higher order, bilateral and WLOP smoothing, scale estimation, and structuring by detected planes."
+evidence = ["crates/algorithms/query/spatial/src/scan.rs::estimate_normals", "crates/algorithms/query/spatial/src/scan.rs::orient_normals", "crates/algorithms/query/spatial/src/scan.rs::outliers", "crates/algorithms/query/spatial/src/scan.rs::smooth_points", "crates/algorithms/query/spatial/tests/scan.rs", "scripts/probe_scan_mutants.py", "crates/algorithms/query/spatial/src/thin.rs::thin_points", "scripts/probe_point_outline_mutants.py", "crates/representations/discrete/pointcloud/src/lib.rs::PointCloud"]
 occt = []
 cgal = ["Point_set_processing_3"]
-issue = "pointset-processing"
 
 [[capability]]
 id = "G4"
@@ -1168,12 +1127,11 @@ cgal = ["Isosurfacing_3"]
 id = "G6"
 area = "point-sets"
 name = "PCA / plane fitting"
-level = "absent"
-summary = "No PCA or least-squares plane-fitting function found anywhere in the workspace; fit.rs in axiolid-nurbs only fits B-spline curves/surfaces through explicit points (interpolation, not PCA)."
-evidence = ["crates/algorithms/parametric/nurbs/src/fit.rs"]
+level = "implemented"
+summary = "Principal axes of a point set (axiolid-spatial `principal_axes`, #133) with their variances, taken from the set's centre and size so that neither its place nor its scale costs digits, and the plane and the line of least squared distance with the root mean square and the greatest distance; sets that single out none are refused. Left out by choice: the axes of filled triangles, boxes, balls and tetrahedra CGAL also takes, whose moments axiolid-measure has for solids."
+evidence = ["crates/algorithms/query/spatial/src/principal.rs::principal_axes", "crates/algorithms/query/spatial/src/principal.rs::fit_plane", "crates/algorithms/query/spatial/tests/scan.rs::no_other_plane_or_line_is_nearer", "scripts/probe_scan_mutants.py"]
 occt = []
 cgal = ["Principal_component_analysis"]
-issue = "pointset-processing"
 
 [[capability]]
 id = "G7"
@@ -1211,10 +1169,9 @@ scope_rationale = "The object BVH is general. Point search is the grid of G7 for
 id = "H2"
 area = "spatial"
 name = "3D Minkowski sum"
-issue = "minkowski-3d-nonconvex"
-level = "narrow"
-summary = "Exact for convex-convex pairs (hull of pairwise vertex sums) and for non-convex via decompose+pairwise-sum+boolean-union with an explicit pairwise-sum budget (4096) that refuses rather than runs unbounded work. Minkowski DIFFERENCE additionally requires the SUBJECT to be convex — refused by name ..."
-evidence = ["crates/algorithms/discrete/minkowski/src/lib.rs::minkowski_sum", "crates/algorithms/discrete/minkowski/tests/minkowski.rs::a_non_convex_sum_differs_from_treating_the_operand_as_convex"]
+level = "implemented"
+summary = "sum_of_solids and difference_of_solids take planar-faced solids of any shape, with holes, cavities or several parts: the sums of their convex faces, and each solid moved by a corner of each shell of the other, are united in exact arrangements (ADR 0117), without a boolean provider or a decomposition; checked against sums and differences counted on a grid, straight and turned. minkowski_sum gives two convex solids' sum as one hull; the _with entry points go by a boolean provider. Cost grows with the product of the face counts of solids that are not convex, against a budget. A curved operand is refused by being no mesh."
+evidence = ["crates/algorithms/discrete/minkowski/src/solids.rs::sum_of_solids", "crates/algorithms/discrete/minkowski/src/solids.rs::difference_of_solids", "crates/algorithms/discrete/minkowski/src/lib.rs::minkowski_sum", "crates/algorithms/discrete/minkowski/tests/solids.rs", "scripts/probe_minkowski_solids_mutants.py"]
 occt = []
 cgal = ["Minkowski_sum_3"]
 

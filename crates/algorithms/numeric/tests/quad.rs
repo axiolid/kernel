@@ -179,3 +179,90 @@ fn refuses_bad_input_by_name() {
     assert!(GaussLegendre::new(513).is_err());
     assert!(GaussLegendre::new(512).is_ok());
 }
+
+/// Closed forms with a singular, flat or steep end, each to near rounding and in few nodes.
+#[test]
+fn the_double_exponential_rule_takes_any_end() {
+    use axiolid_numeric::integrate_to_ends;
+    use std::f64::consts::PI;
+    type Integrand = fn(f64, f64) -> f64;
+    let cases: [(&str, Integrand, f64, f64, f64); 7] = [
+        ("smooth", |x, _| x.exp(), 0.0, 1.0, 1f64.exp_m1()),
+        // The power as near -1 as a node can still show: the last of it lies below 1e-300.
+        (
+            "x^-0.9",
+            |x, d| {
+                if x < 0.5 {
+                    d.powf(-0.9)
+                } else {
+                    (1.0 - d).powf(-0.9)
+                }
+            },
+            0.0,
+            1.0,
+            10.0,
+        ),
+        (
+            "ln x",
+            |x, d| if x < 0.5 { d.ln() } else { (-d).ln_1p() },
+            0.0,
+            1.0,
+            -1.0,
+        ),
+        (
+            "both ends",
+            |_, d| 1.0 / (d * (2.0 - d)).sqrt(),
+            -1.0,
+            1.0,
+            PI,
+        ),
+        ("circle", |_, d| (d * (2.0 - d)).sqrt(), -1.0, 1.0, PI / 2.0),
+        (
+            "away from the origin",
+            |x, d| if x < 101.0 { d } else { 2.0 - d }.sqrt().recip(),
+            100.0,
+            102.0,
+            8f64.sqrt(),
+        ),
+        ("flat", |_, _| 3.0, -2.0, 5.0, 21.0),
+    ];
+    for (name, f, a, b, want) in cases {
+        let found = integrate_to_ends(f, a, b, IntegrationOptions::new(0.0, 1e-12)).unwrap();
+        let error = (found.value - want).abs();
+        assert!(
+            error <= 1e-12 * want.abs(),
+            "{name}: {} {want}",
+            found.value
+        );
+        assert!(
+            error <= found.error_estimate,
+            "{name}: {error} {}",
+            found.error_estimate
+        );
+        assert!(found.evaluations < 700, "{name}: {}", found.evaluations);
+        assert_eq!(found.status, Status::Converged, "{name}");
+    }
+}
+
+#[test]
+fn the_double_exponential_rule_says_when_it_does_not_settle() {
+    use axiolid_numeric::integrate_to_ends;
+    // A step inside is not analytic: the digits do not double.
+    let step = |x: f64, _: f64| f64::from(u8::from(x > 0.3));
+    let few = IntegrationOptions {
+        max_panels: 40,
+        ..IntegrationOptions::new(0.0, 1e-12)
+    };
+    let found = integrate_to_ends(step, 0.0, 1.0, few).unwrap();
+    assert_eq!(found.status, Status::BudgetExhausted);
+    assert!(found.evaluations <= 700 && (found.value - 0.7).abs() < 0.05);
+    // Nothing is asked: what rounding leaves.
+    let none = IntegrationOptions::new(0.0, 0.0);
+    let found = integrate_to_ends(|x, _| x, 0.0, 1.0, none).unwrap();
+    assert_eq!(found.status, Status::RoundoffLimited);
+    assert!(matches!(
+        integrate_to_ends(|x, _| 1.0 / (x - 0.5), 0.0, 1.0, none),
+        Err(NumericError::NonFiniteEvaluation { at: Some(_), .. })
+    ));
+    assert!(integrate_to_ends(|x, _| x, 1.0, 1.0, none).is_err());
+}

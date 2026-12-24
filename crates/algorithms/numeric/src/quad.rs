@@ -6,6 +6,10 @@
 //!   estimate is bisected until the total estimate meets the tolerance. No
 //!   node lies on a panel end, so integrable endpoint singularities
 //!   (`x^-1/2`, `ln x`) are handled by refinement toward them.
+//! - [`integrate_to_ends`]: the double exponential rule of Takahasi and Mori (1974), OCCT
+//!   `MathInteg_DoubleExp`, for an integrand that is analytic inside and may do anything at
+//!   the ends. It is given how far a node is from the nearer end, which is known to every
+//!   digit where `x` itself has long run out of them.
 //! - [`GaussLegendre`]: a fixed `n`-point rule, exact for polynomials of
 //!   degree `2n - 1`, for callers that assemble their own integrals (energy
 //!   terms over spline spans) and know the integrand's degree.
@@ -319,6 +323,136 @@ fn kronrod<F: FnMut(f64) -> f64>(
         value: result,
         error,
     })
+}
+
+/// Integrate `f` over `[a, b]` by the double exponential rule.
+///
+/// `f` is called with `x` and with the distance from `x` to the nearer end: a singularity at an
+/// end is computed from that, for `x` is rounded to it long before the integral is done. With
+/// `x = m + h tanh(pi/2 sinh t)` the integrand falls off twice exponentially in `t`, and halving
+/// the step doubles the digits, where `f` is analytic between the ends.
+///
+/// ```
+/// use axiolid_numeric::{integrate_to_ends, IntegrationOptions};
+///
+/// // `1 / sqrt(1 - x^2)` over `[-1, 1]` is pi; `1 - x^2 = d (2 - d)`.
+/// let found = integrate_to_ends(
+///     |_, d| 1.0 / (d * (2.0 - d)).sqrt(),
+///     -1.0,
+///     1.0,
+///     IntegrationOptions::new(0.0, 1e-13),
+/// )?;
+/// assert!((found.value - std::f64::consts::PI).abs() < 1e-13);
+/// assert!(found.evaluations < 200);
+/// # Ok::<(), axiolid_numeric::NumericError>(())
+/// ```
+///
+/// The error estimate is how far the last halving of the step moved the value, and at least the
+/// rounding of the sum. It is an estimate, and one of the step before: conservative where the
+/// digits double. `max_panels` bounds the nodes to 15 times it, as many as [`integrate`]
+/// evaluates; `panels` counts the halvings.
+///
+/// # Errors
+///
+/// Refuses non-finite bounds, `a >= b`, invalid options and any non-finite value of `f`.
+pub fn integrate_to_ends<F>(
+    mut f: F,
+    a: f64,
+    b: f64,
+    options: IntegrationOptions,
+) -> NumericResult<Integral>
+where
+    F: FnMut(f64, f64) -> f64,
+{
+    finite(a, "lower bound")?;
+    finite(b, "upper bound")?;
+    tolerance(options.absolute_tolerance, "absolute tolerance")?;
+    tolerance(options.relative_tolerance, "relative tolerance")?;
+    if a >= b {
+        return Err(NumericError::InvalidArgument {
+            name: "interval",
+            reason: "must have lower < upper",
+        });
+    }
+    let half = 0.5 * b - 0.5 * a;
+    let half_pi = core::f64::consts::FRAC_PI_2;
+    let count = std::cell::Cell::new(0usize);
+    // The two nodes at `t` and `-t`, weighted; `None` past the last with a weight.
+    let mut pair = |t: f64| -> NumericResult<Option<f64>> {
+        let s = half_pi * t.sinh();
+        // `1 - tanh s = 2 / (1 + e^2s)`, to every digit.
+        let share = 2.0 / (1.0 + (2.0 * s).exp());
+        let weight = half_pi * t.cosh() * share * (2.0 - share);
+        let distance = half * share;
+        if weight * half < f64::MIN_POSITIVE || distance < f64::MIN_POSITIVE {
+            return Ok(None);
+        }
+        let mut sum = 0.0;
+        for x in [a + distance, b - distance] {
+            let value = f(x, distance);
+            count.set(count.get() + 1);
+            if !value.is_finite() {
+                return Err(NumericError::NonFiniteEvaluation {
+                    name: "integrand",
+                    at: Some(x),
+                });
+            }
+            sum += value * weight * half;
+            if t == 0.0 {
+                return Ok(Some(sum));
+            }
+        }
+        Ok(Some(sum))
+    };
+    // `t` ends where the weight does, before 7.
+    let mut step = 1.0;
+    let (mut sum, mut size) = (pair(0.0)?.unwrap_or(0.0), 0.0_f64);
+    let mut value = f64::NAN;
+    let mut panels = 0;
+    loop {
+        // The nodes between those there are; at first all of them.
+        let mut k = 1;
+        while let Some(more) = pair(k as f64 * step)? {
+            sum += more;
+            size += more.abs();
+            k += if panels == 0 { 1 } else { 2 };
+            // What is left to come falls faster than this has.
+            if k > 4 && more.abs() <= 1e-3 * f64::EPSILON * size && k as f64 * step > 4.0 {
+                break;
+            }
+        }
+        let next = sum * step;
+        let rounding = 8.0 * f64::EPSILON * size.max(sum.abs()) * step;
+        let moved = (next - value).abs();
+        value = next;
+        panels += 1;
+        // Three halvings before a value that has not moved is believed.
+        if panels > 3 {
+            let error_estimate = moved.max(rounding);
+            let asked = options
+                .absolute_tolerance
+                .max(options.relative_tolerance * value.abs());
+            let status = if error_estimate <= asked {
+                Some(Status::Converged)
+            } else if moved <= rounding {
+                Some(Status::RoundoffLimited)
+            } else if 2 * count.get() > 15 * options.max_panels || panels > 20 {
+                Some(Status::BudgetExhausted)
+            } else {
+                None
+            };
+            if let Some(status) = status {
+                return Ok(Integral {
+                    value,
+                    error_estimate,
+                    evaluations: count.get(),
+                    panels,
+                    status,
+                });
+            }
+        }
+        step *= 0.5;
+    }
 }
 
 /// An `n`-point Gauss-Legendre rule on `[-1, 1]`.

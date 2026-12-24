@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
+### Added
+
+- `SymmetricEigen` and `Svd`: eigenvalues of symmetric matrices, singular values, rank and least
+  squares of least length, by Jacobi rotations, with the residual measured (#136).
+- `quadratic_program` and `linear_program`: a strictly convex quadratic or a linear function under
+  linear equalities and inequalities, with multipliers, the constraints' violation and the
+  optimality conditions' measured, and `NumericError::Infeasible` and `Unbounded` (#136).
+- `minimize`: a minimum of a smooth function of several variables from its gradient (BFGS) (#136).
+- `integrate_to_ends`: the double exponential rule, for an integrand singular at an end (#136).
+
 ## [0.1.4] - 2026-11-07
 
 ### Added

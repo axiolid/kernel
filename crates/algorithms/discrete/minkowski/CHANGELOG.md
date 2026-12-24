@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-24
+
+### Added
+
+- `sum_of_solids` and `difference_of_solids`: the Minkowski sum and difference of planar-faced
+  solids of any shape, neither convex, without a boolean provider. The difference no longer
+  needs a convex subject (#158).
+- `MinkowskiError::ArrangementFailed`.
+
 ## [0.3.3] - 2026-11-07
 
 ### Added

@@ -9,6 +9,7 @@ use axiolid_surface::BSplineSurface;
 
 use crate::{
     certified_bezier::{Cell, Interval},
+    certified_joint_roots::{alone, holds, root_across_joints, Box3},
     certified_projection::ParameterInterval,
     certified_refinement::{piecewise_bezier_cells, RefinementBudget},
     certified_surface_bezier::{piecewise_bezier_patches, Patch},
@@ -134,11 +135,14 @@ struct Pending {
 /// Certify all isolated transverse roots of `curve(t) = surface(u, v)`.
 ///
 /// The implementation accepts finite polynomial inputs and rational inputs with
-/// finite, strictly positive weights. All axes must be clamped and have continuous
-/// internal span joins (internal multiplicity `1..=degree`). Full-multiplicity internal knots are valid NURBS representation but are not
-/// supported by this certified query. A successful certificate uses outward rational Bézier bounds and a strict
-/// interior 3D Krawczyk image. Tangential, singular, patch-boundary, and
-/// proof-insufficient cases are returned conservatively as [`Unresolved`](CertifiedCurveSurfaceIntersection3::Unresolved).
+/// finite, strictly positive weights. All axes must be clamped. An internal knot may have the
+/// degree and one more as its multiplicity where the pieces meet there, as the profiles a
+/// producer joins do; a gap is refused as invalid. A successful certificate uses outward
+/// rational Bézier bounds and a strict interior 3D Krawczyk image, over the pieces on all sides
+/// where a corner of the curve or a crease of the surface runs through the root, which is then
+/// reported once. Tangential, singular, and proof-insufficient cases, a crease the curve touches
+/// among them, are returned conservatively as
+/// [`Unresolved`](CertifiedCurveSurfaceIntersection3::Unresolved).
 pub fn intersect_curve_surface_certified(
     curve: &BSplineCurve3,
     surface: &BSplineSurface,
@@ -190,6 +194,23 @@ pub fn intersect_curve_surface_certified(
             .last()
             .ok_or_else(|| GeomError::InvalidInput("surface has no v knots".to_owned()))?,
     };
+    let whole = [
+        ParameterInterval {
+            start: curve.knots[0],
+            end: curve.knots[curve.knots.len() - 1],
+        },
+        ParameterInterval {
+            start: domain.u_start,
+            end: domain.u_end,
+        },
+        ParameterInterval {
+            start: domain.v_start,
+            end: domain.v_end,
+        },
+    ];
+    // The boxes one root is the only one in, for the roots across a joint: whatever else
+    // lies in one holds no other.
+    let mut across: Vec<Box3> = Vec::new();
     let mut pending = Vec::new();
     pending
         .try_reserve(usize::from(options.max_depth()) + 1)
@@ -206,6 +227,10 @@ pub fn intersect_curve_surface_certified(
                 depth: 0,
             });
             while let Some(current) = pending.pop() {
+                let here = axes(&current.parameters);
+                if across.iter().any(|only| holds(only, &here)) {
+                    continue;
+                }
                 let curve_cell = curve_cells[current.curve_index]
                     .restrict(current.parameters.curve.start, current.parameters.curve.end)?;
                 let patch = patches[current.patch_index].restrict(
@@ -219,7 +244,10 @@ pub fn intersect_curve_surface_certified(
                 }
                 if let Some(root) = krawczyk_root(curve, surface, &curve_cell, &patch)? {
                     if certificate_meets_resolution(&root, options.parameter_tolerance()) {
-                        push_result(&mut intersections, root)?;
+                        let at = axes(&certificate_box(&root));
+                        if !across.iter().any(|only| holds(only, &at)) {
+                            push_result(&mut intersections, root)?;
+                        }
                         continue;
                     }
                     if current.depth >= options.max_depth() {
@@ -279,8 +307,31 @@ pub fn intersect_curve_surface_certified(
                     &domain,
                     options.parameter_tolerance(),
                 )? {
-                    push_result(&mut intersections, root)?;
-                    continue;
+                    // It is the only root on the edge. The box goes on beside it, and holds no
+                    // other only where that is shown; else it is split as before.
+                    if let Some(only) = alone(&curve_cells, &patches, &here, &whole)? {
+                        if !known(&intersections, &across, &root, &only) {
+                            push_result(&mut intersections, root)?;
+                        }
+                        push_result(&mut across, only)?;
+                        continue;
+                    }
+                }
+                if touches_joint(&here, curve, surface) {
+                    let root = root_across_joints(
+                        &curve_cells,
+                        &patches,
+                        &here,
+                        &whole,
+                        options.parameter_tolerance(),
+                    )?;
+                    if let Some((root, only)) = root {
+                        if !known(&intersections, &across, &root, &only) {
+                            push_result(&mut intersections, root)?;
+                        }
+                        push_result(&mut across, only)?;
+                        continue;
+                    }
                 }
                 if current.depth >= options.max_depth() {
                     push_result(&mut unresolved, current.parameters)?;
@@ -293,6 +344,8 @@ pub fn intersect_curve_surface_certified(
         }
     }
 
+    // Boxes given up on before the one root about them was known.
+    unresolved.retain(|left| !across.iter().any(|only| holds(only, &axes(left))));
     if unresolved.is_empty() {
         Ok(CertifiedCurveSurfaceIntersection3::Complete {
             intersections,
@@ -305,6 +358,33 @@ pub fn intersect_curve_surface_certified(
             visited_nodes,
         })
     }
+}
+
+/// Whether `root`, the only one in the box `only`, is one found before.
+fn known(
+    found: &[TransverseCurveSurfaceIntersection3],
+    across: &[Box3],
+    root: &TransverseCurveSurfaceIntersection3,
+    only: &Box3,
+) -> bool {
+    let at = axes(&certificate_box(root));
+    across.iter().any(|other| holds(other, &at))
+        || found
+            .iter()
+            .any(|other| holds(only, &axes(&certificate_box(other))))
+}
+
+fn axes(parameters: &CurveSurfaceParameterBox) -> Box3 {
+    [parameters.curve, parameters.surface_u, parameters.surface_v]
+}
+
+/// Whether a box ends at an internal knot of any of its axes.
+fn touches_joint(parameters: &Box3, curve: &BSplineCurve3, surface: &BSplineSurface) -> bool {
+    let knots = [&curve.knots, &surface.u_knots, &surface.v_knots];
+    parameters.iter().zip(knots).any(|(axis, knots)| {
+        let inner = &knots[1..knots.len() - 1];
+        inner.iter().any(|&k| k == axis.start || k == axis.end)
+    })
 }
 
 fn checked_nodes(current: u32, additional: u32, maximum: u32) -> GeomResult<u32> {
@@ -620,14 +700,14 @@ fn krawczyk_root(
     }))
 }
 
-fn dot3(coefficients: [Scalar; 3], values: [Interval; 3]) -> GeomResult<Interval> {
+pub(crate) fn dot3(coefficients: [Scalar; 3], values: [Interval; 3]) -> GeomResult<Interval> {
     Interval::exact(coefficients[0])?
         .multiply(values[0])?
         .add(Interval::exact(coefficients[1])?.multiply(values[1])?)?
         .add(Interval::exact(coefficients[2])?.multiply(values[2])?)
 }
 
-fn inverse3(matrix: [[Scalar; 3]; 3]) -> Option<[[Scalar; 3]; 3]> {
+pub(crate) fn inverse3(matrix: [[Scalar; 3]; 3]) -> Option<[[Scalar; 3]; 3]> {
     if matrix.iter().flatten().any(|value| !value.is_finite()) {
         return None;
     }
@@ -660,7 +740,7 @@ fn inverse3(matrix: [[Scalar; 3]; 3]) -> Option<[[Scalar; 3]; 3]> {
         .then_some(inverse)
 }
 
-fn determinant3_interval(matrix: [[Interval; 3]; 3]) -> GeomResult<Interval> {
+pub(crate) fn determinant3_interval(matrix: [[Interval; 3]; 3]) -> GeomResult<Interval> {
     let first = matrix[0][0].multiply(
         matrix[1][1]
             .multiply(matrix[2][2])?
@@ -679,7 +759,7 @@ fn determinant3_interval(matrix: [[Interval; 3]; 3]) -> GeomResult<Interval> {
     first.subtract(second)?.add(third)
 }
 
-fn residual_norm_upper(curve: &Cell, patch: &Patch) -> GeomResult<Scalar> {
+pub(crate) fn residual_norm_upper(curve: &Cell, patch: &Patch) -> GeomResult<Scalar> {
     let curve = curve.coordinate_intervals()?;
     let surface = patch.coordinate_intervals()?;
     let mut maximum = [0.0; 3];
@@ -822,7 +902,8 @@ fn krawczyk_root_on_edge(
     };
 
     let curve_midpoint = curve_cell.midpoint_point()?.euclidean()?;
-    let surface_midpoint = patch.midpoint_point()?.euclidean()?;
+    // On the edge, where the operator is centred, not in the middle of the patch.
+    let surface_midpoint = patch.point_at(center_u, center_v)?.euclidean()?;
     let residual_all = [
         curve_midpoint[0].subtract(surface_midpoint[0])?,
         curve_midpoint[1].subtract(surface_midpoint[1])?,
@@ -949,23 +1030,11 @@ fn krawczyk_root_on_edge(
         );
         patch.restrict(u_start, u_end, v_start, v_end)?
     };
-    // The 2x2 solve only enforced two of the three coordinate equations.
-    // The third must be CHECKED, not assumed: a curve can meet the edge line
-    // in the chosen two coordinates while missing it in the third. The
-    // residual bound is conservative over the whole certified box, so
-    // requiring it to enclose zero is a sound test.
-    //
-    // NOT COVERED BY TESTS: every off-patch case reachable today is rejected
-    // earlier by `residual_excludes_zero` during subdivision, so this branch
-    // never fires in the current corpus -- deleting it does not fail any
-    // test. It is retained as defence for inputs that reach here with a
-    // satisfied 2x2 system and a violated third row, which the planar-only
-    // certified path cannot yet construct. Do not treat it as verified.
+    // The 2x2 solve only enforced two of the three coordinate equations. The
+    // third is checked: a curve can meet the edge line in the chosen two
+    // coordinates while missing it in the third.
     let residual_upper_bound = residual_norm_upper(&root_curve, &root_patch)?;
-    let discarded = 3 - row_a - row_b;
-    let curve_span = root_curve.coordinate_intervals()?[discarded];
-    let patch_span = root_patch.coordinate_intervals()?[discarded];
-    if curve_span.upper() < patch_span.lower() || patch_span.upper() < curve_span.lower() {
+    if residual_excludes_zero(&root_curve, &root_patch)? {
         return Ok(None);
     }
 

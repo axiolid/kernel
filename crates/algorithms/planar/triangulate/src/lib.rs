@@ -72,7 +72,7 @@ pub use domain::{triangulate_domain, Ring, RingKind};
 pub use mesh::{MergedPoint, Triangulation, TriangulationError};
 pub use natural::{NaturalNeighbourError, NaturalNeighbours};
 pub use refine::{refine, triangulate_refined, Quality, RefineOutcome};
-pub use simplify::{simplify_rings, SimplifyError};
+pub use simplify::{simplify_chains, simplify_rings, Chain, SimplifyError};
 
 /// A constraint edge, as indices into the input point slice.
 ///

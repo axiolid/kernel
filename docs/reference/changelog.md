@@ -1038,6 +1038,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-construct
 
+### 0.4.4 - 2026-12-24
+
+### Fixed
+
+- `convex_hull` gives the hull of points that are level or in line but for their rounding, as
+  the corners of any turned box are. It wound its first faces by a rounded middle and joined
+  points to edges in line with them, and returned a body of the wrong volume without a word.
+  Three points exactly in line are now told so exactly (#158).
+
 ### 0.4.3 - 2026-12-23
 
 ### Changed
@@ -3990,6 +3999,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-exact-arrangement
 
+### 0.1.5 - 2026-12-24
+
+### Added
+
+- `snap_to_pixels`: snap rounding of straight segments that may cross to pixels of a size given,
+  decided on exact points (#135).
+
 ### 0.1.4 - 2026-12-23
 
 ### Added
@@ -5384,6 +5400,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 ### Changed
 
 - **Breaking** (minor slot pre-1.0, ADR 0067): `AttributeChannel` gains the public field `corner_indices`, so struct-literal construction must add `corner_indices: None`; `AttributeChannel::new` is unaffected. `DropReason` is now `#[non_exhaustive]`, so an exhaustive `match` on it needs a wildcard arm. No caller in this workspace or in openbim does either.
+
+
+## axiolid-mesh-arrangement
+
+### 0.1.0 - 2026-12-23
+
+### Added
+
+- `MeshArrangement` cuts any number of triangle meshes where they meet
+  themselves and each other, exactly, with the winding numbers on either side
+  of each triangle. `split` takes a mesh apart along an open or closed cutter,
+  `clip` keeps the part of a mesh inside or outside a solid, `half_space` makes
+  a plane a cutter, `MeshArrangement::solid` closes any boolean combination of
+  solids, and `resolve` removes a solid's self-intersections (#156, #204,
+  ADR 0117).
 
 
 ## axiolid-mesh-boolean-boolmesh
@@ -8606,6 +8637,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-minkowski
 
+### 0.3.4 - 2026-12-24
+
+### Added
+
+- `sum_of_solids` and `difference_of_solids`: the Minkowski sum and difference of planar-faced
+  solids of any shape, neither convex, without a boolean provider. The difference no longer
+  needs a convex subject (#158).
+- `MinkowskiError::ArrangementFailed`.
+
 ### 0.3.3 - 2026-11-07
 
 ### Added
@@ -8979,6 +9019,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-numeric
 
+### 0.1.5 - 2026-12-24
+
+### Added
+
+- `SymmetricEigen` and `Svd`: eigenvalues of symmetric matrices, singular values, rank and least
+  squares of least length, by Jacobi rotations, with the residual measured (#136).
+- `quadratic_program` and `linear_program`: a strictly convex quadratic or a linear function under
+  linear equalities and inequalities, with multipliers, the constraints' violation and the
+  optimality conditions' measured, and `NumericError::Infeasible` and `Unbounded` (#136).
+- `minimize`: a minimum of a smooth function of several variables from its gradient (BFGS) (#136).
+- `integrate_to_ends`: the double exponential rule, for an integrand singular at an end (#136).
+
 ### 0.1.4 - 2026-11-07
 
 ### Added
@@ -9044,6 +9096,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-nurbs
+
+### 0.3.16 - 2026-12-24
+
+### Changed
+
+- The certified queries of curves and surfaces take an internal knot whose multiplicity is the degree
+  and one more, as composite profiles have, where the pieces meet there. They refused it (#209).
+- `intersect_curve_surface_certified` certifies a root where a corner of the curve or a crease of the
+  surface runs through it, once, and left it unresolved before. `intersect_surface_surface_certified`
+  traces folded surfaces piece by piece (#209, ADR 0027).
+
+### Fixed
+
+- `intersect_curve_surface_certified` could certify a point off the surface as a root on its edge, and
+  drop other roots of the box about a root on the edge (#209).
 
 ### 0.3.15 - 2026-12-23
 
@@ -9417,6 +9484,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.8 - 2026-12-24
+
+### Added
+
+- `Region::convex_parts`: a region cut into convex pieces of its own vertices, at most four times
+  the fewest, with the tiling certified (#135).
+
+### Changed
+
+- The Minkowski sum of a region whose holes touch its outer ring or each other finds its convex
+  pieces, where it took the slower route by pairs of edges (#135).
 
 ### 0.4.7 - 2026-12-23
 
@@ -11184,6 +11263,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-spatial
 
+### 0.3.9 - 2026-12-24
+
+### Added
+
+- `principal_axes`, `fit_plane` and `fit_line`: the principal axes of a point set, and the plane and
+  line of least squared distance to it (#133).
+- `estimate_normals`, `orient_normals`, `outliers` and `smooth_points`: normals of a scanned surface
+  and which way they face, points that belong to nothing, and noise (#133).
+
+### Fixed
+
+- `PointIndex::nearest` and `nearest_into` find points for a query farther from the set than the
+  set is across. They returned none, or too few.
+
 ### 0.3.8 - 2026-12-23
 
 ### Added
@@ -11419,6 +11512,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-triangulate
+
+### 0.3.10 - 2026-12-24
+
+### Added
+
+- `simplify_chains` and `Chain`: polylines simplified beside closed rings, their ends kept, down to
+  a count of points where one is given (#135).
 
 ### 0.3.9 - 2026-12-23
 

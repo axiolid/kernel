@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-24
+
+### Fixed
+
+- `convex_hull` gives the hull of points that are level or in line but for their rounding, as
+  the corners of any turned box are. It wound its first faces by a rounded middle and joined
+  points to edges in line with them, and returned a body of the wrong volume without a word.
+  Three points exactly in line are now told so exactly (#158).
+
 ## [0.4.3] - 2026-12-23
 
 ### Changed

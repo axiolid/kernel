@@ -292,7 +292,10 @@ impl PointIndex {
         // final query guarantees completeness -- expanding rings alone can
         // miss a nearer point sitting just outside the last ring visited.
         let mut radius = self.cell * (k as Scalar).cbrt().max(1.0);
-        let ceiling = self.diagonal();
+        // Every point is within the extent, so within its diagonal of the point of
+        // it nearest the query.
+        let near = query.clamp(self.origin, self.origin + self.span());
+        let ceiling = self.span().length() + (query - near).length();
         loop {
             self.radius_into(query, radius.min(ceiling), out)?;
             if out.len() >= k || radius >= ceiling {
@@ -332,14 +335,13 @@ impl PointIndex {
         ]
     }
 
-    /// Diagonal of the indexed extent, used as a search ceiling.
-    fn diagonal(&self) -> Scalar {
-        let span = Point3::new(
+    /// The sides of the indexed extent.
+    fn span(&self) -> Point3 {
+        Point3::new(
             self.dims[0] as Scalar * self.cell,
             self.dims[1] as Scalar * self.cell,
             self.dims[2] as Scalar * self.cell,
-        );
-        (span.x * span.x + span.y * span.y + span.z * span.z).sqrt()
+        )
     }
 }
 

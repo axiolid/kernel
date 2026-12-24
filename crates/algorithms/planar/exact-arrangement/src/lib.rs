@@ -20,6 +20,7 @@ mod arrangement;
 mod beside;
 mod distance;
 mod faces;
+mod pixel;
 mod points;
 mod ratio;
 mod ring;
@@ -33,6 +34,7 @@ pub use arrangement::{
 pub use beside::{Affine, Beside};
 pub use distance::Nearest;
 pub use faces::{faces, FaceId, Faces};
+pub use pixel::{snap_to_pixels, PixelSnapped};
 pub use points::{ExactPoints, Location, PointId, RingBox};
 pub use ratio::round_ratio;
 pub use ring::{canonical_rotation, canonical_start, point_order, sequence_order};
