@@ -66,13 +66,6 @@ effort = "High"
 number = 131
 
 [[issue]]
-key = "straight-skeleton"
-title = "Straight skeleton and mitred polygon offset"
-priority = "Medium"
-effort = "Medium"
-number = 134
-
-[[issue]]
 key = "hidden-line-drawing"
 title = "Hidden-line drawing of exact B-rep and smooth silhouettes, oblique clip planes and the C ABI"
 priority = "Medium"
@@ -862,23 +855,21 @@ cgal = ["Boolean_set_operations_2", "Nef_2"]
 id = "F2"
 area = "planar"
 name = "polygon offset (straight/rounded)"
-level = "narrow"
-summary = "offset_polygons/stroke_polyline in overlay crate, and Region::dilate/Region::erode (disc-expansion form, unstated side), with Region::dilate_inner/dilate_outer/erode_inner/erode_outer bracketing the exact disc morphology on a stated side (inscribed and circumscribed 64-gons with a rounding margin; Region::bound gives the side and deviation). No standalone straight-skeleton-based offset (see F3, ABSENT) — offset here is the Minkowski-disc form (rounded corners only by construction; no mitred/beveled straight-skeleton offset variant). MorphologyMode::Fast fills the notches of toothed and needle walls, needles deeper than the disc included (#428), with a stated excess in the deviation (ADR 0087)."
-evidence = ["crates/algorithms/planar/overlay/src/offset.rs::offset_polygons", "crates/algorithms/planar/overlay/src/region.rs::dilate", "crates/algorithms/planar/overlay/src/minkowski.rs::erode_inner", "crates/algorithms/planar/overlay/tests/minkowski.rs"]
+level = "implemented"
+summary = "offset_polygons/stroke_polyline in overlay crate, and Region::dilate/Region::erode (disc-expansion form, unstated side), with Region::dilate_inner/dilate_outer/erode_inner/erode_outer bracketing the exact disc morphology on a stated side (inscribed and circumscribed 64-gons with a rounding margin; Region::bound gives the side and deviation). mitred_offset moves the edges in or out with sharp corners, by the straight skeleton's own rule (F3). MorphologyMode::Fast fills the notches of toothed and needle walls, needles deeper than the disc included (#428), with a stated excess in the deviation (ADR 0087)."
+evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::mitred_offset", "crates/algorithms/planar/overlay/src/offset.rs::offset_polygons", "crates/algorithms/planar/overlay/src/region.rs::dilate", "crates/algorithms/planar/overlay/src/minkowski.rs::erode_inner", "crates/algorithms/planar/overlay/tests/minkowski.rs"]
 occt = ["src/ModelingAlgorithms/TKOffset/BRepOffsetAPI"]
 cgal = ["Straight_skeleton_2", "Minkowski_sum_2"]
-issue = "straight-skeleton"
 
 [[capability]]
 id = "F3"
 area = "planar"
 name = "straight skeleton"
-level = "absent"
-summary = "No straight-skeleton implementation found anywhere in the workspace (searched directly, 0 hits)."
-evidence = []
+level = "implemented"
+summary = "axiolid-overlay straight_skeleton: a polygon with holes, every edge as fast, in f64: nodes with heights, arcs, and per edge the face it sweeps (a hipped roof). Events at one time are settled together; what rounding would decide is refused. Not covered: edges of unlike speed (roofs of several pitches, gables), the skeleton outside a polygon as a structure (mitred_offset goes outwards), exact arithmetic, and more than some thousand corners in reasonable time."
+evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::straight_skeleton", "crates/algorithms/planar/overlay/tests/skeleton.rs", "scripts/probe_straight_skeleton_mutants.py"]
 occt = []
 cgal = ["Straight_skeleton_2"]
-issue = "straight-skeleton"
 
 [[capability]]
 id = "F4"

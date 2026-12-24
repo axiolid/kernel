@@ -1,6 +1,6 @@
 # axiolid-overlay
 
-Validated, deterministic planar booleans (intersection, union, difference, xor) and offsets over regions with holes, plus the planar operations built on them: arc-aware booleans and arrangements, polyline strokes, Minkowski morphology bounds, minimum enclosing circles and rectangles, visibility, hatching, and exact intersection of many segments by a sweep. Inputs are validated and refused with a typed error rather than repaired. It answers a query and keeps no structure; editable subdivisions with persistent identity live in `axiolid-arrangement`.
+Validated, deterministic planar booleans (intersection, union, difference, xor) and offsets over regions with holes, plus the planar operations built on them: arc-aware booleans and arrangements, polyline strokes, Minkowski morphology bounds, minimum enclosing circles and rectangles, visibility, hatching, straight skeletons with sharp-cornered offsets, and exact intersection of many segments by a sweep. Inputs are validated and refused with a typed error rather than repaired. It answers a query and keeps no structure; editable subdivisions with persistent identity live in `axiolid-arrangement`.
 
 ```bash
 cargo add axiolid-overlay
@@ -89,3 +89,8 @@ cargo add axiolid-overlay
   corners; a rule engine takes it (`src/fill.rs`). It fills needles deeper than the
   disc too, each bounded by its own slab (#428).
   `scripts/probe_fast_morphology_mutants.py` lists the faults its tests must catch.
+- `straight_skeleton` and `mitred_offset` (`src/skeleton.rs`, #134) work in `f64`, not in the exact
+  core: places nearer than a billionth of the outline's size count as one, and all that happens at
+  one time is settled together, so footprints with many equal distances need no tie-breaking. What
+  rounding would have to decide is refused. `scripts/probe_straight_skeleton_mutants.py` lists the faults
+  its tests must catch.
