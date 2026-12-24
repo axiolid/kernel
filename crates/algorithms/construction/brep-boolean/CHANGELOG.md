@@ -16,6 +16,11 @@ caret rule for `0.x` versions.
   is refused by name (#152, ADR 0119).
 - `boolean_with_sources` tells which operand's face each face of the result is a piece of (#152).
 
+### Fixed
+
+- Operands touching along a line inside a face could be refused as `Undecided`, by the sign of an
+  area that is nothing but rounding (#553).
+
 ## [0.1.19] - 2026-12-23
 
 ### Changed

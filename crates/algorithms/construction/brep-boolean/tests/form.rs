@@ -11,10 +11,14 @@ use axiolid_brep_boolean::form::{split, Extent, FormError, Formed, Hole, HoleEnt
 use axiolid_brep_boolean::{boolean, boolean_with_sources};
 use axiolid_construct::extrude::extrude_profile_exact;
 use axiolid_core::{
-    BooleanOperator, Frame3, Mat3, Plane3, Point2, Point3, Tolerance, Transform3, Vec2, Vec3,
+    BooleanOperator, Frame3, Interval, Mat3, Plane3, Point2, Point3, Tolerance, Transform3, Vec2,
+    Vec3,
 };
+use axiolid_curve::{Curve2, Line2};
 use axiolid_measure::exact_properties;
-use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
+use axiolid_profile::{
+    CircleProfile, Contour, ContourProfile, Profile, ProfileSegment, RectangleProfile,
+};
 use axiolid_surface::Surface;
 
 const TOL: Tolerance = Tolerance::METRE;
@@ -33,6 +37,24 @@ fn round(radius: f64) -> Profile {
     Profile::Circle(CircleProfile {
         radius,
         thickness: None,
+    })
+}
+
+fn outline(points: &[Point2]) -> Profile {
+    let side = |k: usize| {
+        let (from, to) = (points[k], points[(k + 1) % points.len()]);
+        ProfileSegment {
+            curve: Curve2::Line(Line2 {
+                origin: from,
+                direction: to - from,
+            }),
+            domain: Interval::new(0.0, 1.0),
+            same_sense: true,
+        }
+    };
+    Profile::Contour(ContourProfile {
+        outer: Contour::new((0..points.len()).map(side).collect()),
+        holes: Vec::new(),
     })
 }
 
@@ -319,11 +341,62 @@ fn ribs_fill_the_corner() {
     assert_eq!(short.grow(&angle, TOL).unwrap_err(), FormError::Open);
     let up = rib(&[(0.4, 1.2), (1.2, 0.4)], Vec2::new(0.2, 1.0));
     assert_eq!(up.grow(&angle, TOL).unwrap_err(), FormError::Open);
+    // Touching the body in two lines and nowhere else (#553).
+    let touching = rib(&[(0.2, 1.2), (1.2, 0.2)], Vec2::ONE);
+    assert_eq!(touching.grow(&angle, TOL).unwrap_err(), FormError::Open);
     let behind = rib(&[(0.2, 1.2), (1.2, 0.2), (0.6, 0.1)], Vec2::NEG_Y);
     assert!(matches!(
         behind.grow(&angle, TOL),
         Err(FormError::Invalid(_))
     ));
+}
+
+/// Bars that touch an angle along two lines, wherever those are: two solids, and nothing taken off
+/// (#553).
+#[test]
+fn lines_of_contact_are_decided_wherever_they_are() {
+    let angle = both(
+        &block(3.0, 2.0, 0.2),
+        &block(0.2, 2.0, 3.0),
+        BooleanOperator::Union,
+    );
+    let mut state = 553_u64;
+    let mut unit = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f64 / 16_777_216.0
+    };
+    for case in 0..150 {
+        // From the floor up to the wall, and as far out from there.
+        let (x, z) = (0.4 + 2.0 * unit(), 0.4 + 2.0 * unit());
+        let slope = Vec2::new(z - 0.2, x - 0.2).normalize() * (0.2 + unit());
+        let corners = [
+            Vec2::new(x, 0.2),
+            Vec2::new(x, 0.2) + slope,
+            Vec2::new(0.2, z) + slope,
+            Vec2::new(0.2, z),
+        ];
+        let area = corners[0].distance(corners[3]) * slope.length();
+        let (y, thick) = (0.1 + unit(), 0.05 + 0.7 * unit());
+        let bar = extrude_profile_exact(&outline(&corners), Vec3::Z, thick, TOL).expect("a bar");
+        let lay = Transform3::from_mat3_translation(
+            Mat3::from_cols(Vec3::X, Vec3::Z, -Vec3::Y),
+            Vec3::Y * (y + thick),
+        );
+        let bar = bar.transformed(&lay).expect("laid");
+        let whole = volume(&angle);
+        let solids = boolean(&angle, &bar, BooleanOperator::Union, TOL)
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(solids.topology().solids().len(), 2, "{case}");
+        assert!(
+            (volume(&solids) - whole - area * thick).abs() < 1e-9,
+            "{case}"
+        );
+        let left = boolean(&angle, &bar, BooleanOperator::Difference, TOL)
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert!((volume(&left) - whole).abs() < 1e-9, "{case}");
+    }
 }
 
 /// A plane cuts a solid in two, and one with two legs in three.
