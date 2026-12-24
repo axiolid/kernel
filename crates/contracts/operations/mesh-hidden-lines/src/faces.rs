@@ -456,6 +456,12 @@ pub trait MeshVisibleFaces: Backend {
         projection == ViewProjection::Orthographic
     }
 
+    /// Whether the provider cuts by a view's [`ClipPlane`](crate::ClipPlane); as
+    /// [`MeshHiddenLines::supports_clip`](crate::MeshHiddenLines::supports_clip).
+    fn supports_clip(&self) -> bool {
+        false
+    }
+
     /// Whether the provider honours triangles of this occlusion. The default
     /// is `true` for [`Occlusion::Opaque`] only; see
     /// [`MeshHiddenLines::supports_occlusion`](crate::MeshHiddenLines::supports_occlusion)

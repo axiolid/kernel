@@ -4,7 +4,7 @@
 use axiolid_contracts::{
     Backend, CancellationGranularity, ExecutionOptions, GeomError, Operation, ScratchRequirement,
 };
-use axiolid_core::{Aabb2, Frame3, Point2};
+use axiolid_core::{Aabb2, Frame3, Point2, Point3, Vec3};
 use axiolid_mesh::TriMesh;
 
 use crate::{CutLineOutcome, CutLineSelection, FaceGroup, FaceGroups, HiddenLineError};
@@ -161,6 +161,20 @@ pub enum ViewProjection {
     Perspective,
 }
 
+/// A plane that cuts the scene, lying any way (#476): geometry is kept on it and
+/// on the side its `normal` points away from.
+///
+/// It cuts as the near depth does: a [`MeshRole::Solid`] with a vertex on
+/// either side gets a cap in the plane, which hides what lies behind it where
+/// it is seen from the removed side.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipPlane {
+    /// A point of the plane, in model space.
+    pub point: Point3,
+    /// Out of the kept side, in model space; of any length but zero.
+    pub normal: Vec3,
+}
+
 /// A view: orthographic by default, or perspective (see [`ViewProjection`]).
 ///
 /// For a model point `p` the view coordinates are `((p - o)·x, (p - o)·y)`
@@ -182,6 +196,8 @@ pub struct View {
     pub far: Option<f64>,
     /// How points are projected to the image.
     pub projection: ViewProjection,
+    /// A plane that cuts the scene besides `near` and `far`.
+    pub clip: Option<ClipPlane>,
 }
 
 /// The former name of [`View`], from when every view was orthographic (ADR
@@ -197,6 +213,7 @@ impl View {
             near: None,
             far: None,
             projection: ViewProjection::Orthographic,
+            clip: None,
         }
     }
 
@@ -215,12 +232,20 @@ impl View {
             near: Some(near),
             far: None,
             projection: ViewProjection::Perspective,
+            clip: None,
         })
     }
 
     /// Keep only depths `W <= near`.
     pub const fn with_near(mut self, near: f64) -> Self {
         self.near = Some(near);
+        self
+    }
+
+    /// Cut the scene by a plane, and keep the side `normal` points away from.
+    /// A provider draws it only if it says so with `supports_clip`.
+    pub const fn with_clip(mut self, point: Point3, normal: Vec3) -> Self {
+        self.clip = Some(ClipPlane { point, normal });
         self
     }
 
@@ -616,6 +641,13 @@ pub trait MeshHiddenLines: Backend {
     /// `SeeThroughConformanceSuite::run`.
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         occlusion == Occlusion::Opaque
+    }
+
+    /// Whether the provider cuts by a view's [`ClipPlane`]. The default is
+    /// `false`, so a provider written before it existed, which would draw the
+    /// scene uncut, is never given one by a registry (#476).
+    fn supports_clip(&self) -> bool {
+        false
     }
 
     /// Scratch needed beyond inputs and result.

@@ -10,23 +10,28 @@
 use axiolid_contracts::{BackendId, GeomError, Operation};
 use axiolid_core::{Frame3, Point3};
 use axiolid_exact::{Arith, Dyadic, Enclosed, Interval};
-use axiolid_mesh_hidden_lines_contract::{HiddenLineError, View, ViewProjection};
+use axiolid_guarantees::Sign;
+use axiolid_mesh_hidden_lines_contract::{ClipPlane, HiddenLineError, View, ViewProjection};
 
 /// The refusal of a view this crate does not draw, by name. The providers
-/// leave `supports_projection` at its default, so a registry does not reach
+/// leave `supports_projection` and `supports_clip` at their defaults, so a registry does not reach
 /// them with such a view (ADR 0107); a direct call is refused here.
-pub(crate) fn require_orthographic(
+pub(crate) fn require_plain(
     view: &View,
     backend: BackendId,
     operation: Operation,
 ) -> Result<(), HiddenLineError> {
-    if view.projection == ViewProjection::Orthographic {
+    let input = if view.projection != ViewProjection::Orthographic {
+        "perspective view"
+    } else if view.clip.is_some() {
+        "view with a clip plane"
+    } else {
         return Ok(());
-    }
+    };
     Err(GeomError::UnsupportedInput {
         backend,
         operation,
-        input: "perspective view",
+        input,
     }
     .into())
 }
@@ -147,6 +152,49 @@ impl Vert {
             exact,
             scale: None,
             enc,
+        }
+    }
+
+    /// A clip plane as a row of the vertex list, which every sign question
+    /// reads: `[n, d]` with `g(X) = d - n·X`, positive on the kept side.
+    ///
+    /// The view's axes are orthonormal only but for rounding, so the plane's
+    /// normal is written in them exactly, times their positive determinant.
+    pub(crate) fn clip_plane(clip: &ClipPlane, frame: &Frame3) -> Self {
+        let vector = |v: axiolid_core::Vec3| [v.x, v.y, v.z].map(Dyadic::from_f64);
+        let cross = |a: &[Dyadic; 3], b: &[Dyadic; 3]| {
+            [(1, 2), (2, 0), (0, 1)].map(|(i, j)| a[i].mul(&b[j]).sub(&a[j].mul(&b[i])))
+        };
+        let dot = |a: &[Dyadic; 3], b: &[Dyadic; 3]| {
+            a[0].mul(&b[0]).add(&a[1].mul(&b[1])).add(&a[2].mul(&b[2]))
+        };
+        let (x, y, z) = (vector(frame.x), vector(frame.y), vector(frame.z));
+        let normal = vector(clip.normal);
+        let (yz, zx, xy) = (cross(&y, &z), cross(&z, &x), cross(&x, &y));
+        let whole = dot(&x, &yz);
+        let (at, eye) = (vector(clip.point), vector(frame.origin));
+        let from_eye = [0, 1, 2].map(|k| at[k].sub(&eye[k]));
+        let exact = [
+            dot(&normal, &yz),
+            dot(&normal, &zx),
+            dot(&normal, &xy),
+            whole.mul(&dot(&normal, &from_eye)),
+        ]
+        .map(Enclosed::new);
+        Self {
+            exact,
+            scale: None,
+            enc: [Interval::WHOLE; 3],
+        }
+    }
+
+    /// Whether the clip plane in this row is seen from its removed side. Only
+    /// then can what lies in front of a kept point be removed.
+    pub(crate) fn faces_viewer(&self, perspective: bool) -> bool {
+        if perspective {
+            self.exact[3].value().sign() == Some(Sign::Negative)
+        } else {
+            self.exact[2].value().sign() == Some(Sign::Positive)
         }
     }
 

@@ -36,7 +36,7 @@ use crate::{MeshId, View, Visibility};
 pub struct CutLineSelection {
     /// List the intersections of triangles.
     pub intersections: bool,
-    /// List the outlines of near-plane caps.
+    /// List the outlines of caps, of the near plane and of a clip plane.
     pub caps: bool,
 }
 
@@ -55,7 +55,7 @@ impl CutLineSelection {
         self
     }
 
-    /// Select or deselect the outlines of near-plane caps.
+    /// Select or deselect the outlines of caps.
     pub const fn with_caps(mut self, caps: bool) -> Self {
         self.caps = caps;
         self
@@ -87,6 +87,12 @@ pub enum CutLineSource {
     /// The near plane cuts a triangle of a solid. Where the line runs along an
     /// edge, it is the triangle beyond the plane.
     Cap {
+        /// The triangle cut.
+        triangle: SourceTriangle,
+    },
+    /// As [`Cap`](Self::Cap), by the view's clip plane
+    /// ([`View::with_clip`](crate::View::with_clip)).
+    ClipCap {
         /// The triangle cut.
         triangle: SourceTriangle,
     },

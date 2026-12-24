@@ -55,6 +55,16 @@ pub(crate) enum Kind {
     BelowNear(f64),
     /// `W_P - far`.
     AboveFar(f64),
+    /// `g(P)`: how far `P` is on the kept side of the clip plane, up to a
+    /// positive factor. `plane` is a [`Vert::clip_plane`].
+    Clip { plane: u32 },
+    /// `±g` at the point of the triangle `t` over the image of `P`, times
+    /// the image area of `t`.
+    ClipAt { plane: u32, t: [u32; 3], neg: bool },
+    /// `±g` at the point of the near plane over the image of `P`.
+    ClipNear { plane: u32, near: f64, neg: bool },
+    /// `|F'|²·g` at the point of the segment `CD` over the image of `P`.
+    SegmentKept { plane: u32, from: u32, to: u32 },
     /// `bound - coordinate` (upper) or `coordinate - bound` (lower).
     Region {
         axis: usize,
@@ -186,6 +196,38 @@ impl Constraint {
             }
             Kind::BelowNear(near) => scaled(T::from_f64(near)).sub(&here(2)),
             Kind::AboveFar(far) => here(2).sub(&scaled(T::from_f64(far))),
+            Kind::Clip { plane } => clip_value(verts, plane, at),
+            Kind::ClipAt {
+                plane,
+                t: [t0, t1, t2],
+                neg,
+            } => {
+                let v = |vertex: u32| from_eye::<T>(verts, vertex);
+                let normal = cross3(&sub3(&v(t1), &v(t0)), &sub3(&v(t2), &v(t0)));
+                let (n, d) = clip_plane::<T>(verts, plane);
+                // The triangle's depth here, times its image area.
+                let depth = scaled(dot3(&normal, &v(t0)))
+                    .sub(&normal[0].mul(&here(0)))
+                    .sub(&normal[1].mul(&here(1)));
+                let across = n[0].mul(&here(0)).add(&n[1].mul(&here(1)));
+                let value = scaled(d)
+                    .sub(&across)
+                    .mul(&normal[2])
+                    .sub(&n[2].mul(&depth));
+                signed(neg, value)
+            }
+            Kind::ClipNear { plane, near, neg } => {
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let across = n[0].mul(&here(0)).add(&n[1].mul(&here(1)));
+                let level = scaled(d.sub(&n[2].mul(&T::from_f64(near))));
+                signed(neg, level.sub(&across))
+            }
+            Kind::SegmentKept { plane, from, to } => {
+                let (len2, along) = segment_terms(&c, &k, &here, from, to);
+                let start = clip_value::<T>(verts, plane, from);
+                let end = clip_value::<T>(verts, plane, to);
+                scaled(len2.mul(&start)).add(&along.mul(&end.sub(&start)))
+            }
             Kind::Region { axis, upper, bound } => {
                 if upper {
                     scaled(T::from_f64(bound)).sub(&here(axis))
@@ -195,6 +237,18 @@ impl Constraint {
             }
         }
     }
+}
+
+/// The clip plane at `plane`: `g(X) = d - n·X` in view space.
+fn clip_plane<T: Arith>(verts: &[Vert], plane: u32) -> (Vec3x<T>, T) {
+    let d = T::from_enclosed(&verts[plane as usize].exact[3]);
+    (from_eye(verts, plane), d)
+}
+
+/// `g` at the vertex, times its denominator.
+fn clip_value<T: Arith>(verts: &[Vert], plane: u32, at: u32) -> T {
+    let (n, d) = clip_plane::<T>(verts, plane);
+    scaled_by::<T>(&verts[at as usize])(d).sub(&dot3(&n, &from_eye(verts, at)))
 }
 
 /// Multiplication by the denominator of a constructed point; nothing for a
@@ -308,6 +362,35 @@ impl Constraint {
             }
             Kind::BelowNear(near) => scaled(T::from_f64(near)).sub(&v(at)[2]),
             Kind::AboveFar(far) => v(at)[2].sub(&scaled(T::from_f64(far))),
+            Kind::Clip { plane } => clip_value(verts, plane, at),
+            // The eye ray's points `P / s`: `d·s - n·P`, with `s` over the
+            // triangle's determinant from the eye.
+            Kind::ClipAt {
+                plane,
+                t: [t0, t1, t2],
+                neg,
+            } => {
+                let normal = cross3(&sub3(&v(t1), &v(t0)), &sub3(&v(t2), &v(t0)));
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let p = v(at);
+                let value = d
+                    .mul(&dot3(&normal, &p))
+                    .sub(&dot3(&n, &p).mul(&dot3(&normal, &v(t0))));
+                signed(neg, value)
+            }
+            // At depth `near < 0`, times `-W_P`.
+            Kind::ClipNear { plane, near, neg } => {
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let p = v(at);
+                let value = T::from_f64(near).mul(&dot3(&n, &p)).sub(&d.mul(&p[2]));
+                signed(neg, value)
+            }
+            Kind::SegmentKept { plane, from, to } => {
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let p = v(at);
+                let (s, normal) = segment_scale(&v(from), &v(to), &p);
+                d.mul(&s).sub(&dot3(&normal, &normal).mul(&dot3(&n, &p)))
+            }
             Kind::Region { axis, upper, bound } => {
                 let exact = &verts[at as usize].exact;
                 let coordinate = T::from_enclosed(&exact[axis]);

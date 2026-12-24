@@ -53,6 +53,7 @@ axiolid-overlay.workspace = true
 # The soup overlay benchmark (#218) times the grid backend beside it; the
 # slender-soup one (#315) checks its areas against it.
 i_overlay.workspace = true
+axiolid-primitive.workspace = true
 axiolid-profile.workspace = true
 # The point triangulation benchmark (#268) times the planar Delaunay build.
 axiolid-triangulate.workspace = true
@@ -89,7 +90,7 @@ allowed-internal-dependencies = [
     "axiolid-model",
     "axiolid-overlay",
     "axiolid-predicates",
-    "axiolid-profile",
+    "axiolid-primitive", "axiolid-profile",
     "axiolid-spatial",
     "axiolid-topology",
     "axiolid-triangulate",

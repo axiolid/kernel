@@ -384,6 +384,21 @@ typedef struct {
 } AxiolidHiddenLineLimits;
 
 /**
+ * A plane that cuts the scene, lying any way. What lies on it and on the side
+ * its normal points away from is kept, and a solid it cuts gets a cap.
+ */
+typedef struct {
+  /**
+   * A point of the plane, in model space.
+   */
+  double point[3];
+  /**
+   * Out of the kept side; of any length but zero.
+   */
+  double normal[3];
+} AxiolidClipPlane;
+
+/**
  * One piece of a source edge in image coordinates.
  */
 typedef struct {
@@ -721,6 +736,23 @@ AxiolidStatus axiolid_v0_4_hidden_lines(AxiolidContextHandle context,
                                         const AxiolidHiddenLineLimits *limits,
                                         AxiolidTolerance tolerance_value,
                                         AxiolidResultHandle *out_result);
+
+/**
+ * [`axiolid_v0_4_hidden_lines`] of a view cut by a plane that lies any way,
+ * besides the view's depth range. A null `clip` cuts nothing.
+ * # Safety
+ * Every non-null pointer must be aligned and valid for the documented read or write extent.
+ */
+AxiolidStatus axiolid_v0_4_hidden_lines_clipped(AxiolidContextHandle context,
+                                                const AxiolidViewMesh *meshes,
+                                                size_t mesh_count,
+                                                const AxiolidView *view,
+                                                const AxiolidClipPlane *clip,
+                                                const AxiolidEdgeSelection *edges,
+                                                const AxiolidImageBox *region,
+                                                const AxiolidHiddenLineLimits *limits,
+                                                AxiolidTolerance tolerance_value,
+                                                AxiolidResultHandle *out_result);
 
 /**
  * Copy the segments of a hidden-line result, in the outcome's order, into

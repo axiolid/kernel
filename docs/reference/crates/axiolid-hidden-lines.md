@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.9 (2026-12-24) |
+| Latest release | 0.1.10 (2026-12-24) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -30,7 +30,8 @@ near clipping plane that cuts a `Solid` mesh leaves a cap that occludes, decided
 by exact ray parity with a symbolic perturbation of the image point; a face of a
 cut solid in the plane needs no special case. A solid wholly beyond the plane is
 removed.
-It also draws perspective views (ADR 0107): a pinhole at the frame origin
+A view may be cut by one plane lying any way (ADR 0122), which hidden and cut
+lines follow and visible faces refuse. It also draws perspective views (ADR 0107): a pinhole at the frame origin
 with `near` below zero, decided with exact determinants of vectors from the
 eye, the cap by parity along the eye ray. It does not draw exact B-rep edges
 or smooth silhouettes. The visible-face provider refuses perspective views by
@@ -77,12 +78,11 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.9 (2026-12-24):
+Latest release, 0.1.10 (2026-12-24):
 
 ### Added
 
-- `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others
-  first, and its triangles with other meshes' only. 742 tubes apart, 190,000 triangles, take 0.9 s and
-  no candidate pair, where they took 8.6 s and 3.1 million (#546).
+- `ScalarHiddenLines` cuts hidden lines and cut lines by a view's clip plane, in parallel and perspective views
+  (#476). `ScalarVisibleFaces` refuses such a view by name.
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)

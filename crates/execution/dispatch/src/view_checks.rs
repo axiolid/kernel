@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use axiolid_contracts::{ExecutionOptions, GeomError, ScratchRequirement};
-use axiolid_core::Aabb2;
+use axiolid_core::{Aabb2, Vec3};
 use axiolid_mesh::{audit_mesh_scratch_bytes, try_audit_mesh};
 use axiolid_mesh_hidden_lines_contract::{
     FaceGroups, HiddenLineError, HiddenLineMesh, MeshRole, TriangleOcclusion, View, ViewProjection,
@@ -180,6 +180,13 @@ pub(crate) fn validate_view(
         angular_tolerance,
         &format!("{label} view frame"),
     )?;
+    if let Some(clip) = &view.clip {
+        if !(clip.point.is_finite() && clip.normal.is_finite() && clip.normal != Vec3::ZERO) {
+            return Err(invalid(format!(
+                "{label} clip plane needs a finite point and a finite normal that is not zero"
+            )));
+        }
+    }
     for (name, bound) in [("near", view.near), ("far", view.far)] {
         if bound.is_some_and(|value| !value.is_finite()) {
             return Err(invalid(format!("{label} {name} depth is not finite")));

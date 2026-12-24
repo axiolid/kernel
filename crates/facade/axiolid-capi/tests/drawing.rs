@@ -720,3 +720,58 @@ fn the_context_lists_the_hidden_line_capability() {
         assert_eq!(provider, b"scalar-hidden-lines");
     }
 }
+
+/// A plane through the cube at 45 degrees: the four top edges are cut or gone, and a cube left whole by a
+/// null plane is drawn as without one.
+#[test]
+fn a_clip_plane_cuts_the_drawing() {
+    let context = context();
+    let cube = cube(context);
+    let call = Call::new(vec![entry(cube, 7, AXIOLID_MESH_ROLE_SOLID)]);
+    let run = |clip: *const AxiolidClipPlane| {
+        let mut result = AxiolidResultHandle::INVALID;
+        let status = unsafe {
+            axiolid_v0_4_hidden_lines_clipped(
+                context,
+                call.meshes.as_ptr(),
+                call.meshes.len(),
+                &call.view,
+                clip,
+                &call.edges,
+                std::ptr::null(),
+                &call.limits,
+                call.tolerance,
+                &mut result,
+            )
+        };
+        (status, result)
+    };
+    let (status, plain) = call.run(context);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let (status, null) = run(std::ptr::null());
+    assert_eq!(status, AxiolidStatus::Ok);
+    assert_eq!(segments(context, plain), segments(context, null));
+
+    // Kept where x + z <= 3: of the top, z = 2, up to x = 1.
+    let (point, normal) = ([3.0, 0.0, 0.0], [1.0, 0.0, 1.0]);
+    let clip = AxiolidClipPlane { point, normal };
+    let (status, cut) = run(&clip);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let drawn = segments(context, cut);
+    let of = |vertices: [u32; 2]| drawn.iter().filter(move |s| s.vertices == vertices);
+    let top: Vec<_> = of([4, 5]).map(|s| (s.start, s.end)).collect();
+    assert_eq!(top, [([0.0, 0.0], [1.0, 0.0])]);
+    assert_eq!(of([5, 6]).count(), 0, "the top edge at x = 2 is removed");
+    assert_eq!(of([4, 7]).count(), 1);
+
+    let none = AxiolidClipPlane {
+        normal: [0.0; 3],
+        ..clip
+    };
+    assert_ne!(run(&none).0, AxiolidStatus::Ok);
+    let wild = AxiolidClipPlane {
+        point: [f64::NAN; 3],
+        ..clip
+    };
+    assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
+}

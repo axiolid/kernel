@@ -243,14 +243,12 @@ impl Flat {
             }
             seen.push(r);
             let region = &self.regions[r as usize];
-            let off = corners
-                .iter()
-                .map(|c| (*c - region.origin).dot(region.normal).abs())
-                .fold(0.0, Scalar::max);
-            let bound = off + region.thickness;
-            if bound >= best {
+            let off = |c: &Point3| (*c - region.origin).dot(region.normal).abs();
+            // Most regions near a curved face are off it at the first corner.
+            if corners.iter().any(|c| off(c) + region.thickness >= best) {
                 continue;
             }
+            let bound = corners.iter().map(off).fold(0.0, Scalar::max) + region.thickness;
             if corners.is_empty() {
                 continue;
             }

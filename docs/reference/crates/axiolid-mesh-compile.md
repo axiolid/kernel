@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.67 (2026-12-24) |
+| Latest release | 0.3.68 (2026-12-24) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,14 +128,12 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.67 (2026-12-24):
+Latest release, 0.3.68 (2026-12-24):
 
-### Added
+### Changed
 
-- `ReferenceExactCompiler` compiles fixed-reference sweeps of profiles along chains of segments and arcs
-  whose planes hold the reference or are square to it: handrails, curbs, ring beams (#122).
-- `ReferenceExactCompiler` compiles extrusions of hollow circles.
-- `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,
-  angled pipes, and polylines with a fillet radius or without (#122). A corner beside an arc stays refused.
+- Deviation reports of booleans are faster: a block less a cylinder at a millimetre takes 0.5 s for 3.3 s, as its
+  search cuts long facets across alone (#563). Bounds of faces straight one way may differ within the
+  search's slack; they are certified as before.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

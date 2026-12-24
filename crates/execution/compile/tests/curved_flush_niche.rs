@@ -184,10 +184,11 @@ fn a_niche_one_ulp_inside_the_inner_face_is_certified() {
 
 #[test]
 fn a_niche_well_inside_is_unchanged() {
-    // Certified at 0.99973 mm before #324, with no face read as another's.
+    // Certified at 0.99973 mm before #324, with no face read as another's, and
+    // at 0.99968 since the search cuts cylinders across alone (#563).
     let (bound, moved) = certified(4.7);
     assert_eq!(moved, None);
-    assert!((bound - 0.000_999_73).abs() <= 1e-8, "{bound}");
+    assert!((bound - 0.000_999_68).abs() <= 1e-8, "{bound}");
 }
 /// The mesh over the niche's opening, off its edges, in the wall's inner face.
 fn skin(niche_inner: f64) -> f64 {

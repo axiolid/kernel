@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axiolid_contracts::{BackendId, ExecutionOptions, GeomError, Operation};
 use axiolid_mesh_hidden_lines_contract::{
     conformance::{
+        clip::ClipConformanceSuite,
         cut_lines::CutLineConformanceSuite,
         perspective::{
             PerspectiveConformanceFailure, PerspectiveConformanceReport,
@@ -70,7 +71,8 @@ impl MeshHiddenLinesRegistry {
     /// claim is never routed to unverified (ADR 0107). A provider that claims
     /// see-through triangles (`supports_occlusion`) is run through the
     /// see-through suite in the same way, as the case `see-through claim`
-    /// (ADR 0111), and one that implements `cut_lines` through its suite, as
+    /// (ADR 0111), one that claims clip planes (`supports_clip`) through the
+    /// clip-plane suite, as the case `clip-plane claim` (#476), and one that implements `cut_lines` through its suite, as
     /// the case `cut-line claim` (#474).
     pub fn register_conformant<P>(
         &mut self,
@@ -99,6 +101,17 @@ impl MeshHiddenLinesRegistry {
                     case: "see-through claim",
                     error: HiddenLineError::request(GeomError::InvalidInput(format!(
                         "see-through suite: {see_through}"
+                    ))),
+                });
+            }
+        }
+        if provider.supports_clip() {
+            let clip = ClipConformanceSuite::run(&provider);
+            if !clip.is_success() {
+                report.failures.push(ConformanceFailure::ReturnedError {
+                    case: "clip-plane claim",
+                    error: HiddenLineError::request(GeomError::InvalidInput(format!(
+                        "clip-plane suite: {clip}"
                     ))),
                 });
             }
@@ -244,6 +257,7 @@ impl MeshHiddenLinesRegistry {
             let descriptor = entry.provider.descriptor();
             if matches_device(options.device(), descriptor.id, descriptor.target)
                 && entry.provider.supports_projection(request.view.projection)
+                && (request.view.clip.is_none() || entry.provider.supports_clip())
                 && (!see_through || entry.provider.supports_occlusion(Occlusion::SeeThrough))
             {
                 has_matching_provider = true;
@@ -274,6 +288,7 @@ impl MeshHiddenLinesRegistry {
             let descriptor = entry.provider.descriptor();
             if !matches_device(options.device(), descriptor.id, descriptor.target)
                 || !entry.provider.supports_projection(request.view.projection)
+                || (request.view.clip.is_some() && !entry.provider.supports_clip())
                 || (see_through && !entry.provider.supports_occlusion(Occlusion::SeeThrough))
                 || !scratch_fits(
                     entry.provider.scratch_requirement(),
@@ -502,10 +517,15 @@ fn validate_cut_lines(
                 place(first)
                     .zip(place(second))
                     .filter(|(first, second)| first < second)
-                    .map(|(first, second)| (false, first, second))
+                    .map(|(first, second)| (0, first, second))
             }
             CutLineSource::Cap { triangle } if selection.caps => {
-                place(triangle).map(|triangle| (true, triangle, triangle))
+                place(triangle).map(|triangle| (1, triangle, triangle))
+            }
+            CutLineSource::ClipCap { triangle }
+                if selection.caps && request.view.clip.is_some() =>
+            {
+                place(triangle).map(|triangle| (2, triangle, triangle))
             }
             _ => return Err(violation("line of a kind that was not selected")),
         };

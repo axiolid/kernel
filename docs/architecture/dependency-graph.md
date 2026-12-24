@@ -148,6 +148,7 @@ graph TD
     axiolid_benchmark --> axiolid_model
     axiolid_benchmark --> axiolid_overlay
     axiolid_benchmark --> axiolid_predicates
+    axiolid_benchmark --> axiolid_primitive
     axiolid_benchmark --> axiolid_profile
     axiolid_benchmark --> axiolid_spatial
     axiolid_benchmark --> axiolid_topology

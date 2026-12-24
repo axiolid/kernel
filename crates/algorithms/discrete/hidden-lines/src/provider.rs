@@ -18,6 +18,7 @@ use crate::groups::resolve_groups;
 use crate::occlusion::{resolve, Piece, Resolved, Scene, Work};
 use crate::output::endpoint;
 use crate::prepare::{prepare, Prepared, ResourceNames, SharedLimits};
+use crate::recipe::Kind;
 use crate::view::{Bounds, Vert};
 
 /// Bytes declared per position and triangle; the lines `cut_lines` finds are
@@ -83,6 +84,10 @@ impl MeshHiddenLines for ScalarHiddenLines {
         )
     }
 
+    fn supports_clip(&self) -> bool {
+        true
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -126,6 +131,7 @@ fn draw(
         verts,
         tris,
         caps,
+        clip,
         ranges,
         mut escalations,
         total_triangles,
@@ -182,6 +188,7 @@ fn draw(
         far: request.view.far,
         region: request.region,
         caps: &caps,
+        clip: clip.as_ref(),
         broad: &broad,
         edge_on_occludes: true,
         perspective: request.view.projection == ViewProjection::Perspective,
@@ -339,6 +346,7 @@ fn cut(
         mut verts,
         tris,
         caps,
+        clip,
         ranges,
         mut escalations,
         total_triangles,
@@ -379,7 +387,15 @@ fn cut(
     }
     evidence.intersections = found.len();
     if selection.caps {
-        cuts.outlines(&caps, &mut spent, options, &mut found)?;
+        if let Some(near) = request.view.near {
+            let kind = Kind::BelowNear(near);
+            cuts.outlines(&caps, kind, Source::Cap, &mut spent, options, &mut found)?;
+        }
+        if let Some(clip) = &clip {
+            let kind = Kind::Clip { plane: clip.plane };
+            let source = Source::ClipCap;
+            cuts.outlines(&clip.caps, kind, source, &mut spent, options, &mut found)?;
+        }
     }
     evidence.cap_outlines = found.len() - evidence.intersections;
     let triangle = |t: usize| {
@@ -403,6 +419,10 @@ fn cut(
                 let triangle = triangle(t);
                 (cuts.mesh_of(t), CutLineSource::Cap { triangle })
             }
+            Source::ClipCap(t) => {
+                let triangle = triangle(t);
+                (cuts.mesh_of(t), CutLineSource::ClipCap { triangle })
+            }
         })
         .collect();
 
@@ -421,6 +441,7 @@ fn cut(
         far: request.view.far,
         region: request.region,
         caps: &caps,
+        clip: clip.as_ref(),
         broad: &broad,
         edge_on_occludes: true,
         perspective,
@@ -501,6 +522,10 @@ impl MeshHiddenLines for ScanHiddenLines {
             projection,
             ViewProjection::Orthographic | ViewProjection::Perspective
         )
+    }
+
+    fn supports_clip(&self) -> bool {
+        true
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {

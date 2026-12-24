@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-24
+
+### Added
+
+- `ScalarHiddenLines` cuts hidden lines and cut lines by a view's clip plane, in parallel and perspective views
+  (#476). `ScalarVisibleFaces` refuses such a view by name.
+
 ## [0.1.9] - 2026-12-24
 
 ### Added

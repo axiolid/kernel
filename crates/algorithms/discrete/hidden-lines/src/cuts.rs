@@ -46,6 +46,7 @@ const LINE_SCRATCH_BYTES: usize = 2 * CROSSING_SCRATCH_BYTES;
 pub(crate) enum Source {
     Crossing(usize, usize),
     Cap(usize),
+    ClipCap(usize),
 }
 
 /// A line: what makes it and its two ends, the first by `U`, then `V`, `W`.
@@ -521,19 +522,19 @@ impl<'a> Cuts<'a> {
         Ok(decide(&crease, &mut 0)? == Ordering::Greater)
     }
 
-    /// The outlines of the near plane's `caps`, by triangle.
+    /// The outlines of the `caps` in a plane, by triangle; `kind` is positive
+    /// on the kept side of the plane, `source` names the lines.
     pub(crate) fn outlines(
         &self,
         caps: &[Cap],
+        kind: Kind,
+        source: fn(usize) -> Source,
         spent: &mut Spent<'_>,
         options: &ExecutionOptions,
         out: &mut Vec<Line>,
     ) -> Result<(), HiddenLineError> {
         let first = out.len();
-        let Some(near) = self.near else {
-            return Ok(());
-        };
-        let plane = Constraint::in_view(Kind::BelowNear(near), false, self.perspective);
+        let plane = Constraint::in_view(kind, false, self.perspective);
         for t in caps.iter().flat_map(|cap| cap.tris.clone()) {
             if t % 1024 == 0 {
                 options.check_cancelled()?;
@@ -563,7 +564,7 @@ impl<'a> Cuts<'a> {
             })()
             .map_err(|error| self.blame(t, error))?;
             if let Some(ends) = ends {
-                self.push(self.line(Source::Cap(t), ends), first, spent, options, out)?;
+                self.push(self.line(source(t), ends), first, spent, options, out)?;
             }
         }
         Ok(())

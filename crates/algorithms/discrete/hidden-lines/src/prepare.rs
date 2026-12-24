@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult};
-use axiolid_core::{Aabb2, Frame3, SpaceFrame, Tolerance};
+use axiolid_core::{Aabb2, Frame3, SpaceFrame, Tolerance, Vec3};
 use axiolid_mesh::try_audit_mesh;
 use axiolid_mesh_hidden_lines_contract::{
     HiddenLineError, HiddenLineMesh, MeshRole, View, ViewProjection,
@@ -73,6 +73,17 @@ pub(crate) struct MeshRange {
     pub triangles: Range<usize>,
 }
 
+/// The view's clip plane in the prepared scene.
+#[derive(Debug, Clone)]
+pub(crate) struct Clip {
+    /// Its row in [`Prepared::verts`].
+    pub plane: u32,
+    /// Whether it is seen from the removed side.
+    pub faces_viewer: bool,
+    /// The solids it cuts.
+    pub caps: Vec<Cap>,
+}
+
 /// The common start of both operations.
 pub(crate) struct Prepared {
     /// View-space vertices of every mesh, one after another.
@@ -81,6 +92,8 @@ pub(crate) struct Prepared {
     pub tris: Vec<Tri>,
     /// The solids the near plane cuts.
     pub caps: Vec<Cap>,
+    /// The view's clip plane.
+    pub clip: Option<Clip>,
     /// One range per request mesh.
     pub ranges: Vec<MeshRange>,
     /// Exact-tier decisions taken so far.
@@ -107,7 +120,7 @@ pub(crate) fn prepare(
     let memory = || HiddenLineError::from(GeomError::BudgetExceeded { resource: "memory" });
     let mut verts: Vec<Vert> = Vec::new();
     verts
-        .try_reserve_exact(total_vertices)
+        .try_reserve_exact(total_vertices.saturating_add(1))
         .map_err(|_| memory())?;
     let mut tris: Vec<Tri> = Vec::new();
     let mut caps: Vec<Cap> = Vec::new();
@@ -117,6 +130,16 @@ pub(crate) fn prepare(
         .map_err(|_| memory())?;
     let perspective = view.projection == ViewProjection::Perspective;
     let mut escalations = 0;
+    let mut clip = view.clip.as_ref().map(|plane| {
+        let row = Vert::clip_plane(plane, &view.frame);
+        let faces_viewer = row.faces_viewer(perspective);
+        verts.push(row);
+        Clip {
+            plane: 0,
+            faces_viewer,
+            caps: Vec::new(),
+        }
+    });
     for entry in meshes {
         let base = u32::try_from(verts.len()).map_err(|_| {
             HiddenLineError::from(GeomError::BudgetExceeded {
@@ -124,13 +147,13 @@ pub(crate) fn prepare(
             })
         })?;
         verts.extend(entry.mesh.positions.iter().map(|p| Vert::in_view(*p, view)));
-        let cut = match (view.near, entry.role) {
-            (Some(near), MeshRole::Solid) => {
-                cut_by_near(&verts[base as usize..], near, perspective, &mut escalations)
-                    .map_err(|error| HiddenLineError::mesh(entry.id, error))?
-            }
-            _ => false,
+        let mut cut_by = |kind: Option<Kind>| match (kind, entry.role) {
+            (Some(kind), MeshRole::Solid) => cut(&verts, base, kind, perspective, &mut escalations)
+                .map_err(|error| HiddenLineError::mesh(entry.id, error)),
+            _ => Ok(false),
         };
+        let cut_near = cut_by(view.near.map(Kind::BelowNear))?;
+        let cut_clip = cut_by(clip.as_ref().map(|c| Kind::Clip { plane: c.plane }))?;
         let first_triangle = tris.len();
         push_triangles(
             entry,
@@ -142,10 +165,14 @@ pub(crate) fn prepare(
             &mut tris,
         )?;
         let triangles = first_triangle..tris.len();
-        if cut {
-            caps.push(Cap {
-                tris: triangles.clone(),
-            });
+        let cap = || Cap {
+            tris: triangles.clone(),
+        };
+        if cut_near {
+            caps.push(cap());
+        }
+        if let Some(clip) = clip.as_mut().filter(|_| cut_clip) {
+            clip.caps.push(cap());
         }
         ranges.push(MeshRange { base, triangles });
     }
@@ -154,23 +181,25 @@ pub(crate) fn prepare(
         verts,
         tris,
         caps,
+        clip,
         ranges,
         escalations,
         total_triangles,
     })
 }
 
-/// Whether the plane `W = near` cuts the vertices: one has `W > near` and one
-/// has `W <= near`, each decided exactly.
-fn cut_by_near(
+/// Whether a plane cuts the vertices from `base` on: `kind`, positive on its
+/// kept side, is negative at one and not at another, each decided exactly.
+fn cut(
     verts: &[Vert],
-    near: f64,
+    base: u32,
+    kind: Kind,
     perspective: bool,
     escalations: &mut usize,
 ) -> GeomResult<bool> {
+    let constraint = Constraint::in_view(kind, false, perspective);
     let (mut beyond, mut kept) = (false, false);
-    for at in 0..verts.len() as u32 {
-        let constraint = Constraint::in_view(Kind::BelowNear(near), false, perspective);
+    for at in base..verts.len() as u32 {
         let side = decide(
             &ValueSign {
                 verts,
@@ -179,7 +208,6 @@ fn cut_by_near(
             },
             escalations,
         )?;
-        // `near - W`: negative means beyond the plane.
         if side == Ordering::Less {
             beyond = true;
         } else {
@@ -259,6 +287,13 @@ fn validate_shape(
             }
         }
         _ => return Err(invalid(format!("{label} view projection is not known"))),
+    }
+    if let Some(clip) = &view.clip {
+        if !(clip.point.is_finite() && clip.normal.is_finite() && clip.normal != Vec3::ZERO) {
+            return Err(invalid(format!(
+                "{label} clip plane needs a finite point and a finite normal that is not zero"
+            )));
+        }
     }
     for (name, bound) in [("near", view.near), ("far", view.far)] {
         if bound.is_some_and(|value| !value.is_finite()) {

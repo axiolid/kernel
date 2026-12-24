@@ -8,6 +8,7 @@
 
 use core::fmt;
 
+pub mod clip;
 pub mod cut_lines;
 pub mod faces;
 pub mod perspective;
