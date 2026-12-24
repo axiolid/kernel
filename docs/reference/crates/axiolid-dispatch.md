@@ -8,7 +8,7 @@ Provider registration, ordering, fallback, and execution policy.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.16 (2026-12-23) |
+| Latest release | 0.3.17 (2026-12-24) |
 | crates.io | [`axiolid-dispatch`](https://crates.io/crates/axiolid-dispatch) |
 | Facade | [`axiolid`](./axiolid) feature `dispatch-mesh-boolean`, `dispatch-mesh-hidden-lines`, `dispatch-mesh-section`, `dispatch-pointcloud-reconstruction` |
 | Layer | execution (`execution.dispatch`) |
@@ -54,17 +54,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.16 (2026-12-23):
+Latest release, 0.3.17 (2026-12-24):
 
 ### Added
 
-- `MeshHiddenLinesRegistry::cut_lines`: the crossings of triangles and outlines of near-plane caps,
-  routed and checked as `hidden_lines`. `register_conformant` runs the suite of a provider that has
-  the operation (#474).
-
-### Changed
-
-- The section registry checks the rounding evidence of a section (#435).
-- Requires `axiolid-mesh-hidden-lines-contract` 0.1.9 and `axiolid-mesh-section-contract` 0.3.11.
+- Hidden lines and visible faces of a view with a clip plane go only to providers that claim it, and
+  `register_conformant` runs the clip-plane suite on a hidden-line claim (#476).
 
 Full history: [`crates/execution/dispatch/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/dispatch/CHANGELOG.md)

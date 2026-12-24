@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-24
+
 ### Changed
 
 - `boolean_agreement` tells pieces beyond a prism before cutting them, for the same results in less time (#563).

@@ -981,6 +981,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-capi
 
+### 0.4.1 - 2026-12-24
+
+### Added
+
+- `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
+  way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
+
 ### 0.4.0 - 2026-11-13
 
 ### Changed
@@ -2905,6 +2912,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.17 - 2026-12-24
+
+### Added
+
+- Hidden lines and visible faces of a view with a clip plane go only to providers that claim it, and
+  `register_conformant` runs the clip-plane suite on a hidden-line claim (#476).
+
 ### 0.3.16 - 2026-12-23
 
 ### Added
@@ -4424,6 +4438,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-hidden-lines
 
+### 0.1.10 - 2026-12-24
+
+### Added
+
+- `ScalarHiddenLines` cuts hidden lines and cut lines by a view's clip plane, in parallel and perspective views
+  (#476). `ScalarVisibleFaces` refuses such a view by name.
+
 ### 0.1.9 - 2026-12-24
 
 ### Added
@@ -4674,6 +4695,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-inspect
+
+### 0.3.16 - 2026-12-24
+
+### Changed
+
+- `boolean_agreement` tells pieces beyond a prism before cutting them, for the same results in less time (#563).
 
 ### 0.3.15 - 2026-12-23
 
@@ -5793,6 +5820,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.68 - 2026-12-24
+
+### Changed
+
+- Deviation reports of booleans are faster: a block less a cylinder at a millimetre takes 0.5 s for 3.3 s, as its
+  search cuts long facets across alone (#563). Bounds of faces straight one way may differ within the
+  search's slack; they are certified as before.
 
 ### 0.3.67 - 2026-12-24
 
@@ -8473,6 +8508,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-hidden-lines-contract
+
+### 0.1.11 - 2026-12-24
+
+### Added
+
+- `View::with_clip` and `ClipPlane`: a plane lying any way that cuts the scene, with caps, besides the depths
+  (#476). `supports_clip` on both traits says whether a provider cuts by it, `false` by default.
+- `CutLineSource::ClipCap`: the outline of a cap in that plane.
+- `conformance::clip::ClipConformanceSuite`.
 
 ### 0.1.10 - 2026-12-24
 

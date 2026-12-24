@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-24
+
 ### Added
 
 - Hidden lines and visible faces of a view with a clip plane go only to providers that claim it, and

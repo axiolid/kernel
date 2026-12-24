@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.9 (2026-12-24) |
+| Latest release | 0.1.10 (2026-12-24) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -78,12 +78,11 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.9 (2026-12-24):
+Latest release, 0.1.10 (2026-12-24):
 
 ### Added
 
-- `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others
-  first, and its triangles with other meshes' only. 742 tubes apart, 190,000 triangles, take 0.9 s and
-  no candidate pair, where they took 8.6 s and 3.1 million (#546).
+- `ScalarHiddenLines` cuts hidden lines and cut lines by a view's clip plane, in parallel and perspective views
+  (#476). `ScalarVisibleFaces` refuses such a view by name.
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)

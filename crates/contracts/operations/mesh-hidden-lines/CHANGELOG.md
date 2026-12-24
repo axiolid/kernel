@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-24
+
 ### Added
 
 - `View::with_clip` and `ClipPlane`: a plane lying any way that cuts the scene, with caps, besides the depths

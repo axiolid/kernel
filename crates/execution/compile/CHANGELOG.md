@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.68] - 2026-12-24
+
 ### Changed
 
 - Deviation reports of booleans are faster: a block less a cylinder at a millimetre takes 0.5 s for 3.3 s, as its
