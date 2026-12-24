@@ -33,7 +33,10 @@
 //!
 //! [`Regular3`] is the regular triangulation of points with weights, the dual
 //! of their power diagram: the Delaunay triangulation where all weigh the
-//! same.
+//! same. [`PowerDiagram3`] and [`PowerDiagram2`] are the diagrams themselves,
+//! Voronoi diagrams where the weights are equal.
+//!
+//! [`alpha_shape3`] is the shape that points near each other fill.
 //!
 //! # Surfaces
 //!
@@ -59,15 +62,19 @@
 //! # Ok::<(), axiolid_tetrahedralize::Delaunay3Error>(())
 //! ```
 
+mod alpha;
 mod conform;
 mod delaunay;
+mod diagram;
 mod hilbert;
 mod power;
 mod regular;
 mod sos;
 
+pub use alpha::{alpha_shape3, AlphaShape3, AlphaShape3Error};
 pub use conform::{conforming_delaunay, ConformError, Conforming};
 pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };
+pub use diagram::{CellFace, PowerCell, PowerCell2, PowerDiagram2, PowerDiagram3};
 pub use regular::{Regular3, Regular3Error};

@@ -78,10 +78,10 @@ fn cuboid(rng: &mut Lcg, turned: bool) -> TriMesh {
 
 #[test]
 fn solids_that_were_cut_are_filled_with_tetrahedra() {
-    let mut rng = Lcg(9);
     let options = ExecutionOptions::new(Tolerance::METRE);
     let mut added = 0;
     for case in 0..240 {
+        let mut rng = Lcg(9 + 1000 * case);
         let parts = [(); 4].map(|()| match case % 3 {
             0 => tetrahedron(&mut rng, if case % 2 == 0 { 4.0 } else { 1.0 }),
             kind => cuboid(&mut rng, kind == 2),

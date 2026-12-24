@@ -121,6 +121,18 @@ fn prism(plan: &[(f64, f64)], cut: &[[usize; 3]], height: f64) -> Soup {
 fn a_box_needs_no_point_but_its_corners() {
     for hi in [Point3::ONE, Point3::new(3.0, 1.0, 0.2)] {
         let soup = cuboid(Point3::ZERO, hi);
+        // Either diagonal of each side does.
+        let mut other = soup.1.clone();
+        for two in other.as_chunks_mut::<2>().0 {
+            let [[a, b, c], t] = *two;
+            let lone = t.into_iter().find(|k| ![a, b, c].contains(k)).unwrap();
+            // The corner of the first that the second has not.
+            let mut first = [a, b, c];
+            let turn = first.iter().position(|k| !t.contains(k)).unwrap();
+            first.rotate_left(turn);
+            *two = [[first[0], first[1], lone], [first[0], lone, first[2]]];
+        }
+        assert!(conforming_delaunay(&soup.0, &other, 8).is_ok());
         let all = conforming_delaunay(&soup.0, &soup.1, 8).expect("its diagonals are turned over");
         assert_eq!(all.points.len(), 8);
         let found = check(&soup, &all);
@@ -270,6 +282,28 @@ fn faces_at_small_angles_come_to_an_end() {
             conforming_delaunay(&fins.0, &fins.1, 20_000).unwrap_or_else(|e| panic!("{case}: {e}"));
         check(&fins, &all);
     }
+}
+
+/// Spikes from one point, no two of one length, at angles of a few hundredths.
+#[test]
+fn spikes_from_one_corner_do_not_cut_each_other_for_ever() {
+    let mut points = vec![Point3::ZERO];
+    let mut triangles = Vec::new();
+    for k in 0..12 {
+        let (row, column) = (f64::from(k / 4), f64::from(k % 4));
+        let long = 1.0 + 0.137 * f64::from(k * 7 % 12);
+        let way = Vec3::new(0.05 * column, 0.04 * row, 1.0);
+        let n = points.len();
+        points.extend([
+            Point3::from(way * long),
+            Point3::from((way + Vec3::new(0.015, 0.0, 0.0)) * (long + 0.3)),
+        ]);
+        triangles.push([0, n, n + 1]);
+    }
+    let spikes = (points, triangles);
+    let all = conforming_delaunay(&spikes.0, &spikes.1, 20_000).expect("recovered");
+    println!("{} points for the spikes", all.points.len());
+    check(&spikes, &all);
 }
 
 #[test]

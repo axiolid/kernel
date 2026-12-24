@@ -15,6 +15,9 @@ caret rule for `0.x` versions.
   points added where it needs them, and how often the surface winds round each tetrahedron (#126).
 - `Regular3`: the regular triangulation of points with weights, exact, with the hidden points
   named (#126).
+- `PowerDiagram3` and `PowerDiagram2`: Voronoi and power diagrams in space and in the plane, cell by
+  cell in a box (#128).
+- `alpha_shape3`: the alpha shape of points in space, with its closed surface (#128).
 
 ## [0.1.2] - 2026-11-07
 

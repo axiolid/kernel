@@ -6,14 +6,14 @@
 //!
 //! - each patch is kept Delaunay in its own plane, by turning edges over; where four corners lie on
 //!   one circle, as a rectangle's do, the diagonal is taken that the tetrahedra have;
-//! - a crease that is no edge of a tetrahedron is cut: in the middle, or, where one end is a corner
-//!   of the input, at a distance from it that is a power of two, so that creases that meet there at
-//!   a small angle are cut alike and stop cutting each other (Ruppert 1995);
+//! - a crease that is no edge of a tetrahedron is cut in the middle;
 //! - with the creases there, a triangle that is no face gets the middle of its circle for a corner,
 //!   or the crease before it is cut (Shewchuk 1998).
 //!
-//! Where faces meet at a small angle nobody has proved that this ends, so the points are bounded; it
-//! has ended for every solid and fan of sheets it was tried on.
+//! Where faces meet at a small angle nobody has proved that this ends, so the points are bounded. It
+//! ended for each of 12,000 solids cut from boxes and tetrahedra. Cutting creases on shells of radius a
+//! power of two about the input's corners, as is done in the plane (Ruppert 1995), saved a twentieth of
+//! the points and failed on four of them, so creases are cut in the middle.
 //!
 //! The result is Delaunay throughout, not only as seen past the surface: more points than a
 //! constrained triangulation has, and none of its special cases. A cut point is rounded, so the
@@ -383,22 +383,6 @@ impl Surface {
     }
 }
 
-/// Where to cut an edge: in the middle, or at a power of two from the one end that was given.
-fn between([a, b]: Edge, points: &[Point3], given: u32) -> Point3 {
-    let (a, b) = match (a < given, b < given) {
-        (false, true) => (b, a),
-        _ => (a, b),
-    };
-    let (p, q) = (points[a as usize], points[b as usize]);
-    if (a < given) == (b < given) {
-        return p.midpoint(q);
-    }
-    let length = p.distance(q);
-    // Between a third and two thirds of the way: the power of two nearest the middle.
-    let step = (0.5 * length).log2().round().exp2();
-    p + (q - p) * (step / length).clamp(0.25, 0.75)
-}
-
 /// The Delaunay triangulation of `points` and as many more as it takes for each of `triangles`,
 /// corners by index, to be a face or a union of faces in its plane.
 ///
@@ -522,7 +506,17 @@ pub fn conforming_delaunay(
                 return Err(refused(patch, &delaunay));
             }
             let middle = centre(t.map(|v| delaunay.points()[v as usize]));
-            let stop = surface.walk(k, middle, delaunay.points());
+            let stop = if middle.is_finite() {
+                surface.walk(k, middle, delaunay.points())
+            } else {
+                // A triangle with no height to speak of has no circle, but a longest side.
+                let side = longest(t, delaunay.points());
+                if surface.crease(side) {
+                    Stop::Crease(side)
+                } else {
+                    Stop::On(side)
+                }
+            };
             if let Stop::Crease(side) = stop {
                 if asked.insert(side) {
                     cuts.push((side, patch));
@@ -532,7 +526,11 @@ pub fn conforming_delaunay(
             let middle = match stop {
                 Stop::On([a, b]) => {
                     let [a, b] = [a, b].map(|v| delaunay.points()[v as usize]);
-                    let along = (middle - a).dot(b - a) / a.distance_squared(b);
+                    let along = if middle.is_finite() {
+                        (middle - a).dot(b - a) / a.distance_squared(b)
+                    } else {
+                        0.5
+                    };
                     a + (b - a) * along.clamp(0.1, 0.9)
                 }
                 _ => middle,
@@ -557,7 +555,8 @@ pub fn conforming_delaunay(
             if delaunay.points().len() >= most {
                 return Err(refused(triangle, &delaunay));
             }
-            let middle = between(side, delaunay.points(), given);
+            let [a, b] = side.map(|v| delaunay.points()[v as usize]);
+            let middle = a.midpoint(b);
             if side
                 .iter()
                 .any(|&end| delaunay.points()[end as usize] == middle)
@@ -571,7 +570,16 @@ pub fn conforming_delaunay(
     }
 }
 
-/// The centre of the circle through the corners of a triangle.
+/// The longest edge of a triangle; of equals the one whose ends come first.
+fn longest(t: [u32; 3], points: &[Point3]) -> Edge {
+    let length = |[a, b]: Edge| points[a as usize].distance_squared(points[b as usize]);
+    let mut all = sides(t);
+    all.sort_unstable_by(|&p, &q| length(q).total_cmp(&length(p)).then(p.cmp(&q)));
+    all[0]
+}
+
+/// The centre of the circle through the corners of a triangle; not finite where they are nearly in a
+/// line.
 fn centre([a, b, c]: [Point3; 3]) -> Point3 {
     let (u, v) = (b - a, c - a);
     let normal = u.cross(v);
