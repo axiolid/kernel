@@ -971,3 +971,42 @@ fn sizing_by_no_length_is_refused() {
         "{error}"
     );
 }
+
+/// Vertices of a rim that lie unevenly, but none too near or too far, are spread by sliding.
+#[test]
+fn rims_are_spread_evenly() {
+    let segments = 24_u32;
+    let mut input = capped_cylinder(1.0, 1.0, segments);
+    let step = TAU / Scalar::from(segments);
+    for (j, p) in input.positions[..2 * segments as usize]
+        .iter_mut()
+        .enumerate()
+    {
+        let j = j as u32 % segments;
+        let shift = if j.is_multiple_of(2) { 0.1 } else { -0.1 };
+        let phi = step * (Scalar::from(j) + shift);
+        (p.x, p.y) = (phi.cos(), phi.sin());
+    }
+    // How far the longest edge of the rims is from the shortest.
+    let spread = |mesh: &TriMesh| {
+        let rim = |p: Point3| (p.z == 0.0 || p.z == 1.0) && p.x.hypot(p.y) > 0.9;
+        let mut lengths = Vec::new();
+        for t in mesh.triangles() {
+            for k in 0..3 {
+                let [p, q] = [t[k], t[(k + 1) % 3]].map(|v| mesh.positions[v as usize]);
+                let (gap, round) = ((p - q).length(), p.midpoint(q));
+                if rim(p) && rim(q) && p.z == q.z && round.x.hypot(round.y) > 0.98 {
+                    lengths.push(gap);
+                }
+            }
+        }
+        lengths.sort_by(Scalar::total_cmp);
+        (lengths[lengths.len() - 1] / lengths[0], lengths.len())
+    };
+    let options = RemeshOptions::new(step).with_iterations(10);
+    let (stiff, _) = remesh_checked(&input, options);
+    let (out, _) = remesh_checked(&input, options.with_relaxed_features(true));
+    assert!(spread(&stiff).0 > 1.4, "{:?}", spread(&stiff));
+    let (even, count) = spread(&out);
+    assert!(even < 1.1 && count == spread(&input).1, "{even} {count}");
+}

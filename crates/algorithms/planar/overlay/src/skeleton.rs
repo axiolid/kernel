@@ -15,7 +15,7 @@ use std::fmt;
 
 use axiolid_core::{Point2, Scalar, Vec2};
 
-/// What the corners of a shrinking polygon draw; see the [module](self).
+/// What the corners of a shrinking polygon draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skeleton {
     /// Where corners start, meet and end: the polygon's own first, ring by ring, with a height of zero.

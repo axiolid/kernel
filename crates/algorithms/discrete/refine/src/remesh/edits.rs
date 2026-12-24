@@ -612,8 +612,10 @@ impl<'a> Remesher<'a> {
         self.slide();
     }
 
-    /// Move each vertex that may along its line, to the middle of its
-    /// neighbours there, nearer to the one where shorter edges are asked for.
+    /// Move each vertex that may along its line, half of the way to the middle
+    /// of its neighbours there, nearer to the one where shorter edges are asked
+    /// for. All move at once: going all the way, vertices that lie too near
+    /// and too far by turns would only change places.
     fn slide(&mut self) {
         let targets: Vec<(VertexId, Point3)> = self
             .mesh
@@ -623,7 +625,9 @@ impl<'a> Remesher<'a> {
                 let to =
                     |n: VertexId| (self.mesh.position(n), self.size_of(v).min(self.size_of(n)));
                 let ((p, x), (q, y)) = (to(a), to(b));
-                Some((v, self.on_line(line, p.lerp(q, x / (x + y)))?))
+                let middle = p.lerp(q, x / (x + y));
+                let half = self.mesh.position(v).midpoint(middle);
+                Some((v, self.on_line(line, half)?))
             })
             .collect();
         for (v, target) in targets {

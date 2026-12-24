@@ -268,8 +268,14 @@ MUTANTS = [
     (
         "vertices put beside their line",
         E,
-        "Some((v, self.on_line(line, p.lerp(q, x / (x + y)))?))",
-        "self.on_line(line, p).map(|_| (v, p.lerp(q, x / (x + y))))",
+        "Some((v, self.on_line(line, half)?))",
+        "self.on_line(line, half).map(|_| (v, half))",
+    ),
+    (
+        "vertices that change places",
+        E,
+        "self.mesh.position(v).midpoint(middle)",
+        "self.mesh.position(v).midpoint(middle) * 0.0 + middle",
     ),
     (
         "vertices that do not slide",

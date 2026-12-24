@@ -158,3 +158,51 @@ fn grade(corners: &[[usize; 3]], triangles: &[[Point3; 3]], size: &mut [Scalar])
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plate rounded off at one end: lengths grow away from the round, by no
+    /// more than half of the way, and the far end has the target.
+    #[test]
+    fn lengths_grow_gradually_away_from_a_bend() {
+        let (radius, wide) = (0.1, 40_usize);
+        // Along the section: round a quarter, then straight on.
+        let mut section = Vec::new();
+        for k in 0..=8 {
+            let a = core::f64::consts::FRAC_PI_2 * f64::from(k) / 8.0;
+            section.push((-radius * a.cos(), radius * a.sin()));
+        }
+        section.extend((1..wide).map(|k| (0.1 * k as Scalar, radius)));
+        let at = |i: usize, j: usize| Point3::new(section[i].0, 0.1 * j as Scalar, section[i].1);
+        let mut corners = Vec::new();
+        for i in 0..section.len() - 1 {
+            for j in 0..6 {
+                let (a, b, c, d) = (7 * i + j, 7 * i + j + 7, 7 * i + j + 8, 7 * i + j + 1);
+                corners.extend([[a, b, c], [a, c, d]]);
+            }
+        }
+        let place = |v: usize| at(v / 7, v % 7);
+        let triangles: Vec<[Point3; 3]> = corners.iter().map(|t| t.map(place)).collect();
+        let sizing = CurvatureSizing {
+            deviation: 1e-3,
+            min_edge_length: 1e-3,
+        };
+        let patch = vec![0; corners.len()];
+        let sizes = sizes(&corners, &triangles, &patch, 1.0, sizing);
+        let (mut least, mut most): (Scalar, Scalar) = (1.0, 0.0);
+        for (t, s) in triangles.iter().zip(&sizes) {
+            for k in 0..3 {
+                let l = (k + 1) % 3;
+                let way = (t[l] - t[k]).length();
+                assert!((s[l] - s[k]).abs() <= 0.5 * way + 1e-12, "{s:?} {way}");
+                least = least.min(s[k]);
+                most = most.max(s[k]);
+            }
+        }
+        let round = (6.0 * 1e-3 * radius - 3.0 * 1e-6_f64).sqrt();
+        assert!((least / round - 1.0).abs() < 0.1, "{least} {round}");
+        assert_eq!(most, 1.0);
+    }
+}
