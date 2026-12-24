@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-24
+
 ### Changed
 
 - `SectionProfile` states where each section's outline lies to the profile's origin and what its

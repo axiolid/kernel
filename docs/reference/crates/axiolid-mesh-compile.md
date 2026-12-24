@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.63 (2026-12-23) |
+| Latest release | 0.3.64 (2026-12-24) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,23 +128,11 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.63 (2026-12-23):
+Latest release, 0.3.64 (2026-12-24):
 
-### Added
+### Fixed
 
-- A B-rep face on a ruled surface whose sides meet at an end closes there, with or without
-  pcurves, with a certified deviation: two arcs with the same ends bound a face, for one. An edge
-  into such an end was refused as running into a collapsed ruling. A ruling of no length between
-  the ends is refused as before (#502).
-- `ReferenceMeshCompiler::compile_mesh_located` and `ReferenceExactCompiler::compile_exact_located`:
-  a refusal with the node of the graph it arose at (#211, ADR 0116).
-
-### Changed
-
-- Every node either compiler does not compile is refused as `UnsupportedInput` with the name of its
-  family (`axiolid_model::NodeFamily`). The mesh compiler refused one that is no body as
-  `Unsupported`, with the operation alone, and the exact compiler named every curve or surface
-  relation alike (#212).
-- Requires `axiolid-model` 0.3.20, whose `NodeFamily` names a node.
+- An extruded centre-line profile meshes as a closed solid that faces out, and a straight one of
+  two points is taken. Requires `axiolid-construct` 0.4.5 (#543).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)
