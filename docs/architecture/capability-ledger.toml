@@ -80,13 +80,6 @@ effort = "High"
 number = 127
 
 [[issue]]
-key = "voronoi-alpha"
-title = "Voronoi and power diagrams, alpha shapes and alpha wrapping"
-priority = "Low"
-effort = "Medium"
-number = 128
-
-[[issue]]
 key = "mesh-hole-subdivision"
 title = "Mesh hole filling with fairing, and subdivision surfaces"
 priority = "Medium"
@@ -908,12 +901,11 @@ cgal = ["Surface_mesher", "Mesh_3"]
 id = "E7"
 area = "triangulation"
 name = "alpha shapes / alpha wrap"
-level = "narrow"
-summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). alpha_shape3 is the same in space: the Delaunay tetrahedra whose spheres are no larger than the radius, compared exactly, with their closed surface (#128). Not covered: alpha wrapping, a shape's isolated edges and faces, weighted points, and the family of shapes over all radii."
-evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/alpha.rs::alpha_shape3", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py"]
+level = "implemented"
+summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). alpha_shape3 is the same in space: the Delaunay tetrahedra whose spheres are no larger than the radius, compared exactly, with their closed surface (#128). alpha_wrap gives a closed two-manifold round any triangles, open, crossing, doubled or flat, at an offset from them, with holes a ball of the radius does not fit into closed over (Portaneri et al. 2022); no cell that touches the input is carved, which is decided exactly, so the input is always inside. Not covered: a shape's isolated edges and faces, weighted points, the family of shapes over all radii, and wrapping in the plane."
+evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/alpha.rs::alpha_shape3", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/wrap.rs::alpha_wrap", "crates/algorithms/discrete/tetrahedralize/tests/wrap.rs", "scripts/probe_wrap_mutants.py"]
 occt = []
 cgal = ["Alpha_shapes_2", "Alpha_shapes_3", "Alpha_wrap_2", "Alpha_wrap_3"]
-issue = "voronoi-alpha"
 
 [[capability]]
 id = "E8"

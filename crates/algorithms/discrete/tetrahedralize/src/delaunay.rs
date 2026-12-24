@@ -39,7 +39,7 @@ use crate::hilbert;
 use crate::sos::{beyond_face, collinear, in_sphere, orientation};
 
 /// The symbolic vertex at infinity.
-const INFINITE: u32 = u32::MAX;
+pub(crate) const INFINITE: u32 = u32::MAX;
 
 /// Smallest non-zero coordinate magnitude accepted: `2^-100`.
 ///
@@ -389,6 +389,25 @@ impl Delaunay3 {
                 Some([order[0], order[1], order[2]].map(|v| v as usize))
             })
             .collect()
+    }
+
+    /// The corners and neighbours of a cell by its slot, [`INFINITE`] beyond the hull.
+    pub(crate) fn cell(&self, slot: u32) -> ([u32; 4], [u32; 4]) {
+        let cell = &self.cells[slot as usize];
+        (cell.vertices, cell.neighbors)
+    }
+
+    pub(crate) fn is_alive(&self, slot: u32) -> bool {
+        self.alive[slot as usize]
+    }
+
+    pub(crate) fn cell_slots(&self) -> u32 {
+        self.cells.len() as u32
+    }
+
+    /// The cells the last point inserted made.
+    pub(crate) fn last_made(&self) -> &[u32] {
+        &self.scratch.ids
     }
 
     fn live_cells(&self) -> impl Iterator<Item = usize> + '_ {

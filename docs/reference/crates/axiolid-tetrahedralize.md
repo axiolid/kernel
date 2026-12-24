@@ -32,6 +32,7 @@ are not recovered.
 - [`axiolid-exact`](./axiolid-exact)
 - [`axiolid-guarantees`](./axiolid-guarantees)
 - [`axiolid-predicates`](./axiolid-predicates)
+- [`axiolid-spatial`](./axiolid-spatial)
 
 ## Changes
 

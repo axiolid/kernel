@@ -905,6 +905,7 @@ dependencies = [
  "axiolid-exact",
  "axiolid-guarantees",
  "axiolid-predicates",
+ "axiolid-spatial",
 ]
 
 [[package]]

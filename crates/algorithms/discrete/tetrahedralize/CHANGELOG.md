@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `alpha_wrap`: a closed two-manifold round any triangles, however broken, at an offset from them and
+  closed over holes narrower than a ball of a radius given (#128).
+
 ## [0.1.3] - 2026-12-24
 
 ### Added

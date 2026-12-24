@@ -36,7 +36,8 @@
 //! same. [`PowerDiagram3`] and [`PowerDiagram2`] are the diagrams themselves,
 //! Voronoi diagrams where the weights are equal.
 //!
-//! [`alpha_shape3`] is the shape that points near each other fill.
+//! [`alpha_shape3`] is the shape that points near each other fill, and
+//! [`alpha_wrap`] a closed surface round any triangles, however broken.
 //!
 //! # Surfaces
 //!
@@ -70,6 +71,7 @@ mod hilbert;
 mod power;
 mod regular;
 mod sos;
+mod wrap;
 
 pub use alpha::{alpha_shape3, AlphaShape3, AlphaShape3Error};
 pub use conform::{conforming_delaunay, ConformError, Conforming};
@@ -78,3 +80,4 @@ pub use delaunay::{
 };
 pub use diagram::{CellFace, PowerCell, PowerCell2, PowerDiagram2, PowerDiagram3};
 pub use regular::{Regular3, Regular3Error};
+pub use wrap::{alpha_wrap, AlphaWrap, WrapError};
