@@ -107,6 +107,20 @@ MUTANTS = [
         "  :\n",
         tiers("SlotTests.test_a_slot_last_built_from_another_tree_rebuilds_this_one"),
     ),
+    (
+        "a slot grown too large is kept",
+        LIB,
+        '  find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n',
+        "  :\n",
+        tiers("SlotTests.test_a_slot_grown_too_large_is_emptied"),
+    ),
+    (
+        "a dry run empties a slot",
+        LIB,
+        '  [ -n "${GATE_DRY:-}" ] && return 0\n  find',
+        "  find",
+        tiers("SlotTests.test_a_slot_grown_too_large_is_emptied"),
+    ),
 ]
 
 probe_lib.main(MUTANTS, tests=AFFECTED_TESTS, command=(), timeout=900, baseline=False)
