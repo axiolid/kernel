@@ -4,6 +4,8 @@ Constrained Delaunay triangulation with bounded quality refinement. The output o
 
 `alpha_shape` outlines a point set for a radius, courtyards and separate parts included, with corners that are input points; `simplify_rings` thins its rings within a tolerance without letting them cross.
 
+`NaturalNeighbours` interpolates values given at scattered points by Sibson's coordinates, with or without a gradient at each.
+
 ```bash
 cargo add axiolid-triangulate
 ```

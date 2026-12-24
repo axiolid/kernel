@@ -202,25 +202,34 @@ fn an_arc_length_trim_is_refused_by_name_where_it_cannot_be_measured() {
     })
     .unwrap_err();
     assert!(error.to_string().contains("does not resolve"), "{error}");
+}
 
-    // On a relation basis there is no single curve to measure along.
-    let error = sweep(|b| {
+/// A trim has its basis's parameter, so an arc length on a trim of a line is measured
+/// along the line (#432).
+#[test]
+fn an_arc_length_on_a_trim_is_measured_along_its_basis() {
+    let whole = |b: &mut GeometryGraphBuilder, nested: bool| {
         let line = fast_line(b);
-        let inner = trim(
-            b,
-            line,
-            TrimSelector::Parameter(0.0),
-            TrimSelector::Parameter(8.0),
-            true,
-        );
+        let basis = if nested {
+            trim(
+                b,
+                line,
+                TrimSelector::Parameter(0.0),
+                TrimSelector::Parameter(8.0),
+                true,
+            )
+        } else {
+            line
+        };
         trim(
             b,
-            inner,
-            TrimSelector::ArcLength(0.0),
+            basis,
+            TrimSelector::ArcLength(1.0),
             TrimSelector::ArcLength(4.0),
             true,
         )
-    })
-    .unwrap_err();
-    assert!(error.to_string().contains("arc-length selector"), "{error}");
+    };
+    let nested = sweep(|b| whole(b, true)).unwrap();
+    let alone = sweep(|b| whole(b, false)).unwrap();
+    assert_eq!(nested.positions, alone.positions);
 }

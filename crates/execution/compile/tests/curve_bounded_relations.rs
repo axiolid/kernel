@@ -479,6 +479,29 @@ fn arc_length_trims_resolve_on_lines_and_circles() {
     }
 }
 
+/// A composite trimmed by arc length over its whole length is the composite (#432).
+#[test]
+fn a_composite_trimmed_by_its_arc_length_bounds_the_same_face() {
+    let (outcome, _) = compile(|b| {
+        let first = push(b, polyline2(&[(0.0, 0.0), (4.0, 0.0)], false));
+        let rest = push(
+            b,
+            polyline2(&[(4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)], false),
+        );
+        let square = composite(b, &[(first, true), (rest, true)]);
+        vec![trimmed(
+            b,
+            square,
+            TrimSelector::ArcLength(0.0),
+            TrimSelector::ArcLength(16.0),
+            true,
+            TrimmingPreference::Parameter,
+        )]
+    })
+    .unwrap();
+    assert!((area(&outcome.mesh) - 16.0).abs() < 1e-9);
+}
+
 #[test]
 fn an_uncertified_leaf_is_unbounded_by_name() {
     // A planar natural-equation circle: compiled, but its flattening is not
@@ -621,27 +644,6 @@ fn trims_that_do_not_resolve_are_refused() {
         vec![composite(b, &[(upper, true), (lower, true)])]
     });
     assert!(matches!(error, GeomError::InvalidInput(_)), "{error:?}");
-    // An arc length has no single curve to measure along on a relation.
-    let error = refusal(|b| {
-        let first = push(b, polyline2(&[(0.0, 0.0), (4.0, 0.0)], false));
-        let rest = push(
-            b,
-            polyline2(&[(4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)], false),
-        );
-        let square = composite(b, &[(first, true), (rest, true)]);
-        vec![trimmed(
-            b,
-            square,
-            TrimSelector::ArcLength(0.0),
-            TrimSelector::ArcLength(16.0),
-            true,
-            TrimmingPreference::Parameter,
-        )]
-    });
-    assert!(
-        matches!(&error, GeomError::InvalidInput(m) if m.contains("arc-length")),
-        "{error:?}"
-    );
     // A 3D segment off the parameter plane.
     let error = refusal(|b| {
         let ring = push(

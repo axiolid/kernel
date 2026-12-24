@@ -2665,26 +2665,6 @@ fn a_closed_polyline_refuses_by_name_what_it_cannot_sweep() {
         Point3::new(1.0, 1.0, 0.0),
         Point3::Y,
     ];
-    // A range would cut the loop open somewhere in it.
-    let ranged = try_compile(
-        |b| {
-            let path = polyline(b, &square, true);
-            b.push(GeometryNode::SolidOperation(SolidOperation::SweptDisk {
-                directrix: path,
-                radius: 0.05,
-                inner_radius: None,
-                parameter_range: Some((0.5, 2.5)),
-                fillet_radius: None,
-            }))
-            .unwrap()
-        },
-        &options,
-    );
-    assert!(
-        matches!(&ranged, Err(GeomError::UnsupportedInput { input, .. }) if input.contains("closed polyline")),
-        "{}",
-        outcome(&ranged)
-    );
     // A closed polyline inside a composite.
     let nested = try_compile(
         |b| {

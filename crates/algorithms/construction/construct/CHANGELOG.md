@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-23
+
+### Changed
+
+- `revolve_profile_within_rounding` reads an edge off the axis within a microradian of
+  perpendicular or parallel to it as such, within the tolerance, and counts it in how far it
+  moved the solid (#470).
+
+### Fixed
+
+- An exact revolution, whole or partial, sweeps a cone from an edge that is not level, however
+  slightly. An edge whose ends differed by less than the tolerance in height or radius became a
+  plane or a cylinder that its own corners were off by as much, without a word: each wall of
+  a rectangle turned about an axis tilted by a milliradian. An edge rising by less than a
+  millionth of its run is refused by name (#470).
+
 ## [0.4.2] - 2026-12-23
 
 ### Added

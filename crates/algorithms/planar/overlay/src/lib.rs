@@ -47,6 +47,7 @@ mod exact_arc;
 mod exact_overlay;
 mod fill;
 mod free_faces;
+mod hatch;
 mod minkowski;
 mod nesting;
 mod offset;
@@ -81,6 +82,7 @@ pub use free_faces::{
     free_faces, free_faces_within, BarrierDefect, Bridge, FaceLocation, FreeFace, FreeFaceEvidence,
     FreeFaces, FreeFacesError, FreeRing, FreeSpaceInput, PieceSource,
 };
+pub use hatch::{hatch, hatch_region, HatchError, HatchFamily, HatchStroke};
 pub use minkowski::{BoundSide, MinkowskiError, MorphologyBound, MorphologyMode};
 pub use offset::{
     offset_polygons, polygon_area, ring_area, stroke_polyline, total_area, CapStyle, JoinStyle,

@@ -281,3 +281,33 @@ fn a_non_finite_surface_frame_axis_is_refused() {
         "a NaN axis must be refused, not silently produce NaN parameters"
     );
 }
+
+/// A point on a cone near flat, far from the origin, inverts to rounding (#470). Read by its
+/// height alone, the ulp that is lost there is a million times that in the radius.
+#[test]
+fn a_point_on_a_near_flat_cone_inverts_to_rounding() {
+    for (tilt, sign) in [(1e-6_f64, 1.0), (1e-5, -1.0), (0.5, 1.0), (1.2, -1.0)] {
+        let turned = Vec3::new(0.3, -0.7, 0.9).normalize();
+        let x = turned.any_orthonormal_vector();
+        let cone = Surface::Cone(Cone {
+            frame: Frame3 {
+                origin: Point3::new(1234.5, -876.25, 31.0),
+                x,
+                y: turned.cross(x),
+                z: turned,
+            },
+            radius: 1.95,
+            semi_angle: sign * (core::f64::consts::FRAC_PI_2 - tilt),
+        });
+        let rise = 0.1 * tilt.tan();
+        for (u, k) in [(0.4, 0.0), (2.5, 0.3), (-1.7, 1.0), (3.0, -0.5)] {
+            let v = sign * k * rise;
+            let point = evaluate(&cone, u, v).unwrap();
+            let fine = Tolerance::new(2e-12, 1e-12).unwrap();
+            let (a, b) = invert(&cone, point, fine)
+                .unwrap_or_else(|error| panic!("{tilt:e} {u} {k}: {error:?}"));
+            assert!((a - u).abs() < 1e-11, "{tilt:e}: {a} for {u}");
+            assert!((b - v).abs() < 1e-11 * tilt.tan(), "{tilt:e}: {b} for {v}");
+        }
+    }
+}

@@ -114,7 +114,6 @@ title = "Mesh segmentation, skeletonisation and shape detection (planes, cylinde
 priority = "Low"
 effort = "High"
 number = 131
-blocked_by = ["halfedge-mesh"]
 
 [[issue]]
 key = "mesh-deformation"
@@ -166,13 +165,6 @@ effort = "High"
 number = 371
 
 [[issue]]
-key = "medial-axis-hatching"
-title = "2D medial axis, bisectors and hatching"
-priority = "Low"
-effort = "Medium"
-number = 139
-
-[[issue]]
 key = "partial-turn-revolution"
 title = "Exact partial-turn revolution"
 priority = "Medium"
@@ -180,25 +172,11 @@ effort = "Medium"
 number = 172
 
 [[issue]]
-key = "halfedge-mesh"
-title = "Halfedge mesh representation with O(1) adjacency for 3D surface meshes"
-priority = "High"
-effort = "Medium"
-number = 140
-
-[[issue]]
-key = "barycentric-coords"
-title = "Public barycentric and mean-value coordinates"
+key = "free-homotopy"
+title = "Free homotopy of closed paths, and to a simple cycle"
 priority = "Low"
 effort = "Low"
-number = 143
-
-[[issue]]
-key = "mesh-topology-invariants"
-title = "Mesh genus with boundaries and components, and a homology cycle basis"
-priority = "Low"
-effort = "Low"
-number = 144
+number = 530
 
 [[issue]]
 key = "frechet-distance"
@@ -692,31 +670,28 @@ id = "C19"
 area = "brep"
 name = "medial axis / bisector 2D"
 level = "narrow"
-summary = "Approximate medial axis of straight-edged regions with holes (axiolid-route skeleton): Voronoi vertices of finely sampled walls over a constrained Delaunay triangulation, lambda-pruned of corner spurs, as a graph with path ends, junctions and, for each end, the wall ahead of it; every node is decided inside exactly and carries a certified clearance interval. Its position is not certified. Not built: the exact medial axis (parabolic arcs), straight skeletons, curved boundaries, and 2D hatching (C20)."
+summary = "Approximate medial axis of straight-edged regions with holes (axiolid-route skeleton): Voronoi vertices of finely sampled walls over a constrained Delaunay triangulation, lambda-pruned of corner spurs, as a graph with path ends, junctions and, for each end, the wall ahead of it; every node is decided inside exactly and carries a certified clearance interval. Its position is not certified. Not built: the exact medial axis (parabolic arcs), straight skeletons and curved boundaries."
 evidence = ["crates/algorithms/planar/route/src/skeleton.rs::skeleton", "crates/algorithms/planar/route/tests/skeleton.rs"]
 occt = ["src/ModelingAlgorithms/TKTopAlgo/MAT2d", "src/ModelingAlgorithms/TKTopAlgo/Bisector"]
 cgal = ["Straight_skeleton_2"]
-issue = "medial-axis-hatching"
 
 [[capability]]
 id = "C20"
 area = "brep"
 name = "2D hatching"
-level = "absent"
-summary = "No hatching implementation found; the one text hit for \"hatch\" is an unrelated code comment (\"standard escape hatch\")"
-evidence = ["crates/facade/axiolid/tests/pay_for_what_you_use.rs"]
+level = "implemented"
+summary = "Families of parallel lines cut to a region with holes, its arcs cut as arcs (axiolid-overlay::hatch, hatch_region): each line an offset from the one before, whole or in a dash pattern that starts at the line's own point, so patterns stagger and match across regions. Which lines pass a boundary vertex on which side is an exact sign and a line through a vertex or along an edge counts on one side of it, so strokes pair without a tolerance and a line along a shared edge is one region's; where on an edge a line meets it is f64. A family without spacing, a pattern without length and more strokes than asked for are refused by name. OCCT's hatchers cut the same lines to 2D curves of any family; here a boundary is lines and circular arcs."
+evidence = ["crates/algorithms/planar/overlay/src/hatch.rs::hatch", "crates/algorithms/planar/overlay/tests/hatch.rs::strokes_cover_what_is_inside", "scripts/probe_hatch_mutants.py"]
 occt = ["src/ModelingAlgorithms/TKGeomAlgo/Hatch", "src/ModelingAlgorithms/TKGeomAlgo/Geom2dHatch"]
 cgal = []
-issue = "medial-axis-hatching"
 
 [[capability]]
 id = "D1"
 area = "mesh"
 name = "mesh data structure (halfedge/surface mesh)"
-issue = "halfedge-mesh"
-level = "narrow"
-summary = "axiolid-mesh HalfedgeMesh: index-based halfedge structure in CGAL Surface_mesh layout (edge e owns halfedges 2e and 2e+1) over oriented 2-manifolds with boundary and polygonal faces. O(1) next/prev/opposite/source/target/face/edge, counter-clockwise vertex circulators, face loops, boundary loops; local edits that keep every invariant and the Euler characteristic: flip_edge, split_edge, collapse_edge (Dey et al. link condition, tetrahedron and lone-triangle guards), split_face, split_face_diagonal, plus fill_hole and compact; exact round-trip with TriMesh. Refused by name: edges shared by three or more faces, pinched vertices (CGAL represents these as multiple umbrellas), inconsistent winding and so non-orientable surfaces, degenerate faces. Not provided: per-element property maps (normals and attribute channels are not carried into the halfedge mesh) and face or vertex removal."
-evidence = ["crates/representations/discrete/mesh/src/halfedge.rs::HalfedgeMesh", "crates/representations/discrete/mesh/src/halfedge/edit.rs::collapse_edge", "crates/representations/discrete/mesh/src/halfedge/build.rs::HalfedgeBuildError", "crates/representations/discrete/mesh/tests/halfedge.rs::random_edits_on_a_torus_keep_every_invariant", "crates/representations/discrete/mesh/tests/halfedge.rs::a_collapse_violating_the_link_condition_is_refused", "crates/representations/discrete/mesh/tests/halfedge.rs::two_closed_fans_at_one_vertex_are_refused_by_name"]
+level = "implemented"
+summary = "axiolid-mesh HalfedgeMesh: index-based halfedge structure in CGAL Surface_mesh layout (edge e owns halfedges 2e and 2e+1) over oriented 2-manifolds with boundary and polygonal faces. O(1) next/prev/opposite/source/target/face/edge, counter-clockwise vertex circulators, face loops, boundary loops; local edits that keep every invariant and the Euler characteristic: flip_edge, split_edge, collapse_edge (Dey et al. link condition, tetrahedron and lone-triangle guards), split_face, split_face_diagonal, fill_hole, remove_face, remove_faces and remove_vertex, and compact; exact round-trip with TriMesh. Data per vertex, edge, halfedge (so per face corner) or face stands beside the mesh in ElementMap, which gives elements an edit makes a default and follows compact, and the triangle export names the vertex and halfedge of every corner, by which normals and attribute channels are carried over. Refused by name, on input and by every edit: edges shared by three or more faces, vertices pinched between two fans (as CGAL's Polyhedron_3; Surface_mesh represents them), inconsistent winding and so non-orientable surfaces, degenerate faces."
+evidence = ["crates/representations/discrete/mesh/src/halfedge.rs::HalfedgeMesh", "crates/representations/discrete/mesh/src/halfedge/edit.rs::collapse_edge", "crates/representations/discrete/mesh/src/halfedge/build.rs::HalfedgeBuildError", "crates/representations/discrete/mesh/src/halfedge/remove.rs::remove_faces", "crates/representations/discrete/mesh/src/halfedge/map.rs::ElementMap", "crates/representations/discrete/mesh/tests/halfedge.rs::random_edits_on_a_torus_keep_every_invariant", "crates/representations/discrete/mesh/tests/halfedge.rs::random_removals_leave_what_a_fresh_build_does", "crates/representations/discrete/mesh/tests/halfedge.rs::a_collapse_violating_the_link_condition_is_refused", "crates/representations/discrete/mesh/tests/halfedge.rs::two_closed_fans_at_one_vertex_are_refused_by_name"]
 occt = ["src/FoundationClasses/TKMath/Poly"]
 cgal = ["Surface_mesh", "Polyhedron", "HalfedgeDS"]
 
@@ -788,8 +763,8 @@ id = "D8"
 area = "mesh"
 name = "simplification / decimation"
 level = "implemented"
-summary = "Edge-collapse decimation with caller bound on deviation; rejects collapses that would invert a triangle, create non-manifold edges, or open the boundary."
-evidence = ["crates/algorithms/discrete/decimate/src/collapse.rs::decimate", "crates/algorithms/discrete/decimate/tests/decimation.rs::decimation_reduces_and_reports_its_deviation", "crates/algorithms/discrete/decimate/tests/decimation.rs::a_collapse_that_would_flip_a_normal_is_refused"]
+summary = "Edge-collapse decimation with caller bound on deviation; rejects collapses that would invert a triangle, create non-manifold edges, or open the boundary. axiolid-decimate::simplify orders and places collapses by quadric error (Garland-Heckbert) on the halfedge mesh, to a triangle budget and to a two-sided Hausdorff distance that is certified on the result, with the open boundary pinned and feature edges above an angle kept on their lines on request."
+evidence = ["crates/algorithms/discrete/decimate/src/simplify.rs::simplify", "crates/algorithms/discrete/decimate/tests/simplify.rs::quadrics_spend_less_deviation_than_middles_at_the_same_budget", "scripts/probe_simplify_mutants.py", "crates/algorithms/discrete/decimate/src/collapse.rs::decimate", "crates/algorithms/discrete/decimate/tests/decimation.rs::decimation_reduces_and_reports_its_deviation", "crates/algorithms/discrete/decimate/tests/decimation.rs::a_collapse_that_would_flip_a_normal_is_refused"]
 occt = []
 cgal = ["Surface_mesh_simplification"]
 
@@ -913,10 +888,10 @@ issue = "mesh-segmentation-shape"
 id = "D20"
 area = "mesh"
 name = "topology queries (genus, homotopy, cycles)"
-issue = "mesh-topology-invariants"
+issue = "free-homotopy"
 level = "narrow"
-summary = "Exact, combinatorial classification of every connected component of a two-manifold triangle mesh (axiolid-inspect::topology): vertex/edge/triangle counts, Euler characteristic, boundary loops, orientability and consistent winding, and the surface (genus g orientable or k crosscaps non-orientable); non-manifold edges and vertices are refused. Every component gets a first-homology basis with Z2 (GF(2)) coefficients by tree-cotree: 2g simple edge loops closed and orientable, k closed and non-orientable, and 2g + (b - 1) or k + (b - 1) with b >= 1 boundary loops (boundary edges attach to a virtual dual node per loop; b - 1 of the loops complete the basis), tested independent and non-separating. Refused: homotopy queries (contractibility, homotopy of two paths)."
-evidence = ["crates/algorithms/query/inspect/src/topology.rs::topology", "crates/algorithms/query/inspect/tests/topology.rs", "scripts/probe_mesh_topology_mutants.py", "scripts/probe_homology_boundary_mutants.py", "crates/algorithms/query/inspect/src/genus.rs::genus", "crates/algorithms/query/inspect/tests/queries.rs"]
+summary = "Exact, combinatorial classification of every connected component of a two-manifold triangle mesh (axiolid-inspect::topology): vertex/edge/triangle counts, Euler characteristic, boundary loops, orientability and consistent winding, and the surface (genus g orientable or k crosscaps non-orientable); non-manifold edges and vertices are refused. Every component gets a first-homology basis with Z2 (GF(2)) coefficients by tree-cotree: 2g simple edge loops closed and orientable, k closed and non-orientable, and 2g + (b - 1) or k + (b - 1) with b >= 1 boundary loops (boundary edges attach to a virtual dual node per loop; b - 1 of the loops complete the basis), tested independent and non-separating. Whether a closed edge path is contractible, and whether two paths with the same ends are homotopic, is decided exactly for every component (axiolid-inspect::PathHomotopy): the surface, or its orientation double cover, is cut along a tree-cotree graph into one polygon, a path is a word in its sides, and the word problem is solved in the free group (with boundary), the free commutative one (torus) and by Dehn's algorithm (genus two and more). Not provided: free homotopy, where a closed path may leave its start, and homotopy to a simple cycle."
+evidence = ["crates/algorithms/query/inspect/src/topology.rs::topology", "crates/algorithms/query/inspect/tests/topology.rs", "crates/algorithms/query/inspect/src/homotopy.rs::PathHomotopy", "crates/algorithms/query/inspect/tests/homotopy.rs::a_path_is_contractible_where_its_lift_closes", "scripts/probe_homotopy_mutants.py", "scripts/probe_mesh_topology_mutants.py", "scripts/probe_homology_boundary_mutants.py", "crates/algorithms/query/inspect/src/genus.rs::genus", "crates/algorithms/query/inspect/tests/queries.rs"]
 occt = []
 cgal = ["Surface_mesh_topology"]
 
@@ -1277,10 +1252,9 @@ cgal = ["Frechet_distance"]
 id = "H5"
 area = "spatial"
 name = "interpolation / barycentric coords"
-issue = "barycentric-coords"
-level = "narrow"
-summary = "axiolid-spatial exposes barycentric coordinates for 2D and 3D triangles (3D answers for the orthogonal projection onto the plane) and tetrahedra, as signed sub-area and sub-volume ratios, exact at corners; mean-value coordinates (Floater, in Hormann-Floater form) for simple 2D polygons, convex or not, either winding; Wachspress coordinates (determinant form of Meyer, Lee, Barr and Desbrun) and discrete harmonic coordinates (Pinkall-Polthier cotangent weights) for strictly convex 2D polygons, either winding; and mean-value coordinates in 3D (Floater, Kos and Reimers) over a closed triangle mesh given as vertices and face index triples. All reproduce the point exactly inside and interpolate the boundary linearly (Wachspress and discrete harmonic on a convex polygon's edges and vertices, mean-value-3D on a mesh vertex or a face's own plane inside its triangle). Refused by name: non-finite input, shapes thinner than the linear tolerance, polygons with under three vertices, short edges or edges meeting (checked pairwise), a polygon that is not strictly convex for Wachspress and discrete harmonic, an out-of-range face vertex index for the 3D mesh case, and points where the weights cancel or a denominator vanishes (mean-value outside a non-convex polygon; Wachspress on the extended line of a non-adjacent edge; discrete harmonic at a collinear fan angle). Not built: natural-neighbour (Sibson) interpolation."
-evidence = ["crates/algorithms/query/spatial/src/barycentric.rs::mean_value_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::triangle_barycentric2", "crates/algorithms/query/spatial/src/barycentric.rs::triangle_barycentric3", "crates/algorithms/query/spatial/src/barycentric.rs::tetrahedron_barycentric", "crates/algorithms/query/spatial/src/barycentric.rs::wachspress_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::discrete_harmonic_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::mean_value_coordinates3", "crates/algorithms/query/spatial/tests/barycentric.rs", "scripts/probe_generalized_coordinates_mutants.py", "crates/providers/mesh/boolmesh/src/attributes.rs::barycentric", "crates/algorithms/query/intersection/ray-mesh/src/lib.rs", "crates/algorithms/query/intersection/ray-mesh/tests/nearest_hit.rs", "crates/providers/mesh/boolmesh/tests/boolean_attributes.rs"]
+level = "implemented"
+summary = "axiolid-spatial exposes barycentric coordinates for 2D and 3D triangles (3D answers for the orthogonal projection onto the plane) and tetrahedra, as signed sub-area and sub-volume ratios, exact at corners; mean-value coordinates (Floater, in Hormann-Floater form) for simple 2D polygons, convex or not, either winding; Wachspress coordinates (determinant form of Meyer, Lee, Barr and Desbrun) and discrete harmonic coordinates (Pinkall-Polthier cotangent weights) for strictly convex 2D polygons, either winding; and mean-value coordinates in 3D (Floater, Kos and Reimers) over a closed triangle mesh given as vertices and face index triples. All reproduce the point exactly inside and interpolate the boundary linearly (Wachspress and discrete harmonic on a convex polygon's edges and vertices, mean-value-3D on a mesh vertex or a face's own plane inside its triangle). Refused by name: non-finite input, shapes thinner than the linear tolerance, polygons with under three vertices, short edges or edges meeting (checked pairwise), a polygon that is not strictly convex for Wachspress and discrete harmonic, an out-of-range face vertex index for the 3D mesh case, and points where the weights cancel or a denominator vanishes (mean-value outside a non-convex polygon; Wachspress on the extended line of a non-adjacent edge; discrete harmonic at a collinear fan angle). Values at scattered planar points are interpolated by natural neighbours (axiolid-triangulate::NaturalNeighbours): Sibson coordinates from the Delaunay triangulation, its neighbours decided by the certified predicates and its shares held against the point they must reproduce, Sibson's first interpolant, his second one with a gradient per site, and gradients fitted as CGAL's sibson_gradient_fitting does; a point outside the hull is refused by name. Not provided: weighted (regular) neighbours, neighbours on a surface in space, and Farin's interpolant."
+evidence = ["crates/algorithms/planar/triangulate/src/natural.rs::NaturalNeighbours", "crates/algorithms/planar/triangulate/tests/natural.rs::the_shares_are_what_the_cell_takes", "scripts/probe_natural_neighbour_mutants.py", "crates/algorithms/query/spatial/src/barycentric.rs::mean_value_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::triangle_barycentric2", "crates/algorithms/query/spatial/src/barycentric.rs::triangle_barycentric3", "crates/algorithms/query/spatial/src/barycentric.rs::tetrahedron_barycentric", "crates/algorithms/query/spatial/src/barycentric.rs::wachspress_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::discrete_harmonic_coordinates2", "crates/algorithms/query/spatial/src/barycentric.rs::mean_value_coordinates3", "crates/algorithms/query/spatial/tests/barycentric.rs", "scripts/probe_generalized_coordinates_mutants.py", "crates/providers/mesh/boolmesh/src/attributes.rs::barycentric", "crates/algorithms/query/intersection/ray-mesh/src/lib.rs", "crates/algorithms/query/intersection/ray-mesh/tests/nearest_hit.rs", "crates/providers/mesh/boolmesh/tests/boolean_attributes.rs"]
 occt = []
 cgal = ["Interpolation", "Barycentric_coordinates_2", "Barycentric_coordinates_3"]
 

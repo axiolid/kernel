@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-23
+
+### Changed
+
+- A plane along a plane's section of a cone or a cylinder is solved in closed form, as the
+  line of the two planes on the carrier. Near a cone's apex the search along the curve took
+  seconds and could end `Undecided`: planes a nanometre past an apex are now decided. A line
+  that touches the carrier, and any root not certain to be on the stretch or off it, is
+  searched for as before (#521).
+
+### Fixed
+
+- A section is reported to lie in a surface only where the surface's equation is within rounding
+  of its own size along it. On a cone near flat the coefficients are the slope squared, and a
+  section that crossed a wall 0.1 m on was `Contained` in it (#470).
+
 ## [0.3.11] - 2026-12-23
 
 ### Fixed

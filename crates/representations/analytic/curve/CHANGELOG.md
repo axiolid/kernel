@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-23
+
+### Fixed
+
+- `Carrier::parameters` reads the height of a point on a steep round cone from its foot on the
+  slant, not from a coordinate whose rounding the slope multiplies (#470).
+- The rounding margin of a field's bound over a box is at most that of the size of its
+  terms there. Its coefficients alone are the slope squared on a cone (#470).
+
 ## [0.3.12] - 2026-11-07
 
 ### Fixed

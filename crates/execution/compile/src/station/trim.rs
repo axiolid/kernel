@@ -19,12 +19,15 @@
 //! parameter read modulo the composite's length. Such a span ends past the length
 //! ([`round_the_joint`]), and [`pieces_round`] cuts it.
 //!
+//! A polyline or a B-spline that ends where it starts is closed too (#524): its span may
+//! end past its domain, and [`super::seam`] cuts it at the seam.
+//!
 //! The polyline compiler (`crate::polyline`) and the station basis
 //! (`super::basis`) read a trim of a trim through the same span, so a
 //! sampled directrix, a polyline and a station on it agree.
 
 use axiolid_contracts::{GeomError, GeomResult, Operation};
-use axiolid_core::Scalar;
+use axiolid_core::{Interval, Scalar, Tolerance};
 use axiolid_curve::{Curve2, Curve3};
 use axiolid_model::{
     CurveRelation, GeometryGraph, GeometryNode, NodeId, TrimSelector, TrimmingPreference,
@@ -35,17 +38,13 @@ use axiolid_reference::station::{
     CompositeBasis, DistanceConvention, StationCurve, StationPiece, JOINT_TOLERANCE,
 };
 
-/// Most relations and placements a trim's carrier is read through.
-const MAX_DEPTH: usize = 256;
+use super::seam::Seam;
 
-/// Why a point or arc-length selector, or a Cartesian preference, on a trim
-/// of a relation is refused. TODO(#432): read them on a relation.
-const TRIM_SELECTOR_ON_RELATION: &str = "a point or arc-length trim selector, or a Cartesian \
-     preference, on a trim of a curve relation or of a placed curve: only a parameter selector \
-     is read in a relation's parameter";
+/// Most relations and placements a trim's carrier is read through.
+pub(super) const MAX_DEPTH: usize = 256;
 
 /// Why a trim whose parameters leave the trimmed curve's is refused.
-const TRIM_OUTSIDE: &str = "a trim's parameters lie outside the trimmed curve it trims";
+pub(super) const TRIM_OUTSIDE: &str = "a trim's parameters lie outside the trimmed curve it trims";
 
 /// Why a trim of a curve relation measured in plan distance is refused.
 const TRIM_OF_PLAN_MEASURED: &str = "a trim of a curve relation measured in plan distance \
@@ -61,8 +60,8 @@ pub(crate) enum Carrier {
     /// A closed conic: its parameter runs round with this period.
     Periodic(Scalar),
     /// A curve over `[lo, hi]` of its parameter; one that repeats with a
-    /// `period` is a trim of a closed conic, or of a closed composite round its
-    /// joint, and a `closed` one meets itself where it ends.
+    /// `period` is a trim of a closed conic, or of another closed curve round its
+    /// seam or joint, and a `closed` one meets itself where it ends.
     Interval {
         lo: Scalar,
         hi: Scalar,
@@ -84,7 +83,7 @@ impl Carrier {
     }
 }
 
-fn unsupported(input: &'static str) -> GeomError {
+pub(super) fn unsupported(input: &'static str) -> GeomError {
     GeomError::UnsupportedInput {
         backend: crate::BACKEND_ID,
         operation: Operation::CurveEvaluation,
@@ -97,10 +96,7 @@ fn carrier2(curve: &Curve2) -> Carrier {
     match curve {
         Curve2::Circle(_) | Curve2::Ellipse(_) => Carrier::Periodic(core::f64::consts::TAU),
         Curve2::Line(_) => Carrier::Unbounded,
-        _ => {
-            let domain = domain2(curve);
-            interval(domain.start, domain.end)
-        }
+        _ => interval(domain2(curve), StationCurve::Two(curve)),
     }
 }
 
@@ -109,19 +105,16 @@ fn carrier3(curve: &Curve3) -> Carrier {
     match curve {
         Curve3::Circle(_) | Curve3::Ellipse(_) => Carrier::Periodic(core::f64::consts::TAU),
         Curve3::Line(_) => Carrier::Unbounded,
-        _ => {
-            let domain = domain3(curve);
-            interval(domain.start, domain.end)
-        }
+        _ => interval(domain3(curve), StationCurve::Three(curve)),
     }
 }
 
-fn interval(a: Scalar, b: Scalar) -> Carrier {
+fn interval(domain: Interval, curve: StationCurve<'_>) -> Carrier {
     Carrier::Interval {
-        lo: a.min(b),
-        hi: a.max(b),
+        lo: domain.start.min(domain.end),
+        hi: domain.start.max(domain.end),
         period: None,
-        closed: false,
+        closed: Seam::of(curve).is_some(),
     }
 }
 
@@ -298,14 +291,14 @@ fn carrier_speed(graph: &GeometryGraph, id: NodeId, depth: usize) -> Option<Scal
 ///
 /// The basis's own curve reads its selectors as a station basis does
 /// ([`super::trim_parameters`]: a parameter, an arc length or a point); any
-/// other basis reads a parameter selector in its carrier. A parameter may
+/// other basis reads them in its carrier's parameter (`super::selector`). A
+/// parameter may
 /// lie past the carrier's span by the linear `tolerance` along the curve
 /// (`None`: by the relative [`crate::directrix::parameter_slack`]).
 ///
 /// # Errors
 ///
-/// A selector other than a parameter on a relation, and a span outside the
-/// carrier's or empty, by name.
+/// The selectors' refusals, and a span outside the carrier's or empty, by name.
 pub(crate) fn trimmed_span(
     graph: &GeometryGraph,
     basis: NodeId,
@@ -343,13 +336,23 @@ fn span_in(
         }
         _ => None,
     };
-    let read = |curve| super::trim_parameters(curve, start, end, sense, preference);
+    let read = |curve| -> GeomResult<_> {
+        let own = super::trim_parameters(curve, start, end, sense, preference)?;
+        let round = Seam::of(curve).and_then(|seam| seam.period_on(own));
+        Ok((own, round.or(carrier.period())))
+    };
     let (own, period) = match graph.get(basis) {
-        Some(GeometryNode::Curve2(curve)) => (read(StationCurve::Two(curve))?, carrier.period()),
-        Some(GeometryNode::Curve3(curve)) => (read(StationCurve::Three(curve))?, carrier.period()),
+        Some(GeometryNode::Curve2(curve)) => read(StationCurve::Two(curve))?,
+        Some(GeometryNode::Curve3(curve)) => read(StationCurve::Three(curve))?,
         _ => {
-            let a = relation_parameter(start, preference)?;
-            let b = relation_parameter(end, preference)?;
+            let on = super::selector::On {
+                graph,
+                basis,
+                sense,
+                tolerance: point_tolerance(tolerance, &[start, end]),
+            };
+            let a = super::selector::relation_parameter(on, start, preference, "start")?;
+            let b = super::selector::relation_parameter(on, end, preference, "end")?;
             cut(carrier, (a, b), sense, slack)?
         }
     };
@@ -359,30 +362,12 @@ fn span_in(
     }
 }
 
-/// A trim selector list read as a parameter of a relation: its first
-/// parameter-kind selector, finite.
-///
-/// # Errors
-///
-/// An arc-length selector, a list with no parameter selector (a point only)
-/// and a Cartesian preference, by name; a parameter that is not finite.
-fn relation_parameter(
-    selectors: &[TrimSelector],
-    preference: TrimmingPreference,
-) -> GeomResult<Scalar> {
-    if preference == TrimmingPreference::Cartesian {
-        return Err(unsupported(TRIM_SELECTOR_ON_RELATION));
-    }
-    match selectors
-        .iter()
-        .find(|selector| crate::directrix::is_parameter_kind(selector))
-    {
-        Some(TrimSelector::Parameter(value)) if value.is_finite() => Ok(*value),
-        Some(TrimSelector::Parameter(_)) => Err(GeomError::InvalidInput(
-            "a trim's parameter is not finite".into(),
-        )),
-        _ => Err(unsupported(TRIM_SELECTOR_ON_RELATION)),
-    }
+/// How close to a relation a point selector must lie: the caller's linear tolerance, or
+/// the one a station basis inverts a point by, which has no options.
+fn point_tolerance(linear: Option<Scalar>, selectors: &[&[TrimSelector]]) -> Tolerance {
+    linear
+        .and_then(|linear| Tolerance::new(linear, Tolerance::METRE.angular()).ok())
+        .unwrap_or_else(|| super::basis::point_tolerance(selectors))
 }
 
 /// The span `[lo, hi]` a trim between parameters `a` and `b` of a relation
@@ -414,9 +399,11 @@ fn cut(
             if !closed || (b > a) == sense {
                 return Ok((kept, period));
             }
-            let near = slack.unwrap_or(ARC_LENGTH_TOLERANCE * hi.max(1.0));
-            let round = round_the_joint(hi, kept, near);
-            Ok((round, (round.1 > hi).then_some(hi)))
+            let length = hi - lo;
+            let near = slack.unwrap_or(ARC_LENGTH_TOLERANCE * length.max(1.0));
+            let (x, y) = round_the_joint(length, (kept.0 - lo, kept.1 - lo), near);
+            let round = (x + lo, y + lo);
+            Ok((round, (round.1 > hi).then_some(length)))
         }
     }
 }

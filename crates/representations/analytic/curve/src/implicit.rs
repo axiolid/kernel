@@ -795,19 +795,32 @@ fn naive(field: &SeriesField2, cell: &Cell) -> Range {
     total
 }
 
-/// The margin covering rounding in a sum over the field's terms at the
-/// given parameter magnitudes.
+/// The margin covering rounding in a sum over the field's terms on the box: that of their sum at
+/// the largest each gets there, or of its coefficients by the largest of its powers where that
+/// is less, but of one at the least, as a curve's points are solved to. The coefficients alone
+/// are far more than the terms where a steep carrier's height is a micrometre and its square's
+/// coefficient `1e10` (#470).
 fn margin(field: &SeriesField2, cell: &Cell) -> Scalar {
     let (n, m) = size(field);
+    let (x, y) = (
+        cell.lo.x.abs().max(cell.hi.x.abs()),
+        cell.lo.y.abs().max(cell.hi.y.abs()),
+    );
     // Harmonics never exceed one; powers grow with the parameter.
-    let reach = |basis: Basis, x: Scalar, terms: usize| match basis {
+    let power = |basis: Basis, x: Scalar, k: usize| match basis {
         Basis::Fourier => 1.0,
-        Basis::Power => (1.0 + x.abs()).powi(terms.saturating_sub(1) as i32),
+        Basis::Power => x.powi(k as i32),
     };
-    let scale = field.magnitude()
-        * reach(field.u, cell.lo.x.abs().max(cell.hi.x.abs()), n)
-        * reach(field.v, cell.lo.y.abs().max(cell.hi.y.abs()), m);
-    64.0 * Scalar::EPSILON * scale
+    let coefficients = field.magnitude()
+        * power(field.u, 1.0 + x, n.saturating_sub(1))
+        * power(field.v, 1.0 + y, m.saturating_sub(1));
+    let mut terms = 0.0;
+    for (i, row) in field.coefficients.iter().enumerate() {
+        for (j, &c) in row.iter().enumerate().filter(|(_, &c)| c != 0.0) {
+            terms += c.abs() * power(field.u, x, i) * power(field.v, y, j);
+        }
+    }
+    64.0 * Scalar::EPSILON * coefficients.min(terms.max(1.0))
 }
 
 /// A bound certain to hold the field's values over the box (up to the
@@ -1764,7 +1777,16 @@ impl Carrier {
             Carrier::Ruled(k) => {
                 let (x, y, z) = local(&k.frame);
                 let (rx, ry) = (k.x_radius + k.slope * z, k.y_radius + k.slope * z);
-                ((y / ry).atan2(x / rx), z)
+                let angle = (y / ry).atan2(x / rx);
+                // On a round cone steeper than it is long a rounding of the height is one
+                // of the radius times the slope: the height of the foot on the slant is
+                // read instead (#470).
+                if k.slope.abs() <= 1.0 || k.x_radius != k.y_radius {
+                    return (angle, z);
+                }
+                let ring = x.hypot(y).copysign(rx);
+                let height = (ring - k.x_radius) * k.slope + z;
+                (angle, height / (k.slope * k.slope + 1.0))
             }
             Carrier::Sphere { frame, .. } => {
                 let (x, y, z) = local(frame);

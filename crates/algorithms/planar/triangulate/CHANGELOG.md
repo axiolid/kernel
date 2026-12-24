@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-23
+
+### Added
+
+- `NaturalNeighbours`: Sibson's natural-neighbour coordinates of a point among scattered sites,
+  the interpolant they give, his smooth second one, which takes a gradient at each site, and
+  gradients fitted to the values (#143).
+
 ## [0.3.8] - 2026-12-23
 
 ### Added

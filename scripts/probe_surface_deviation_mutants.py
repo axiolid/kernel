@@ -111,7 +111,6 @@ MUTANTS = [
     ('loop lofted open', PIPE, '        let mut mesh = loft::loft(&rings, &stations, self.closed)?;', '        let mut mesh = loft::loft(&rings, &stations, false)?;', LOOPS),
     ('twist with no clear length accepted', PIPE, '                if clear <= 0.0 {', '                if false {', LOOPS),
     ('closing segment dropped', PIECES, '            let pieces: Vec<PathPiece> = (0..n)', '            let pieces: Vec<PathPiece> = (0..n - 1)', LOOPS),
-    ('range on a closed polyline accepted', PIECES, '            if range.is_some() {', '            if false {', LOOPS),
 ]
 
 probe_lib.main(MUTANTS, timeout=1200)

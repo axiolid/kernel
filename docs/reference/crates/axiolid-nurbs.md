@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.11 (2026-12-23) |
+| Latest release | 0.3.12 (2026-12-23) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,14 +42,20 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.11 (2026-12-23):
+Latest release, 0.3.12 (2026-12-23):
+
+### Changed
+
+- A plane along a plane's section of a cone or a cylinder is solved in closed form, as the
+  line of the two planes on the carrier. Near a cone's apex the search along the curve took
+  seconds and could end `Undecided`: planes a nanometre past an apex are now decided. A line
+  that touches the carrier, and any root not certain to be on the stretch or off it, is
+  searched for as before (#521).
 
 ### Fixed
 
-- The roots of a surface along a traced section are certified on its bridge
-  cells, the last stretch into a crossing, as on the others. They were scanned
-  by 64 samples, so a touch or a pair of close roots there could be missed. A
-  root on the joint between a bridge and its neighbour is refused as
-  `ExactCurveRefusal::Undecided` (#441).
+- A section is reported to lie in a surface only where the surface's equation is within rounding
+  of its own size along it. On a cone near flat the coefficients are the slope squared, and a
+  section that crossed a wall 0.1 m on was `Contained` in it (#470).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

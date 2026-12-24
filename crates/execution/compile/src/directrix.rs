@@ -10,6 +10,8 @@ use axiolid_model::{
 };
 use axiolid_reference::station::StationCurve;
 
+use crate::station::Seam;
+
 mod elevated;
 mod pieces;
 pub(crate) use pieces::{exact_pieces, fixed_reference_pieces, pieces, PiecePath};
@@ -125,10 +127,8 @@ fn resolve(
             sense_agreement,
             preference,
         })) => {
-            // A point selector can only be inverted against a curve, so the
-            // basis is resolved first. A relation basis (trimmed-of-trimmed)
-            // has no single analytic curve to invert against; a parameter
-            // selector still works there, a point selector is refused by name.
+            // A point selector is inverted against a curve, so the basis is
+            // resolved first; a relation finds the curve that has its parameter.
             let basis_curve = match graph.get(*basis) {
                 Some(GeometryNode::Curve3(curve)) => Some(curve),
                 _ => None,
@@ -152,10 +152,13 @@ fn resolve(
                         options.tolerance(),
                     )?,
                 ),
-                None => (
-                    parameter_only(start, *preference, "start")?,
-                    parameter_only(end, *preference, "end")?,
-                ),
+                None => relation_ends(
+                    graph,
+                    *basis,
+                    (start, end),
+                    (*sense_agreement, *preference),
+                    options,
+                )?,
             };
             if a == b {
                 return Err(GeomError::Degenerate(
@@ -168,6 +171,19 @@ fn resolve(
             if let Some((curve, period)) = basis_curve.and_then(|c| period_of(c).map(|p| (c, p))) {
                 let out =
                     sample_periodic_trim(curve, period, a, b, *sense_agreement, range, options)?;
+                return Ok(if *sense_agreement { out } else { reversed(out) });
+            }
+            // Another closed curve goes round its seam the same way (#524).
+            if let Some(laps) =
+                laps_round_seam(graph, *basis, (a, b), *sense_agreement, range, options)?
+            {
+                let mut out: Vec<Point3> = Vec::new();
+                for lap in laps {
+                    let part = sample_lap(graph, *basis, lap, options, depth + 1)?;
+                    stitch(&mut out, part, options.tolerance().linear())?;
+                }
+                // It may turn a corner at the seam, so it reports no end tangents.
+                let out = (out, None);
                 return Ok(if *sense_agreement { out } else { reversed(out) });
             }
             // A closed composite is trimmed round its joint the same way (#433).
@@ -294,7 +310,7 @@ pub(crate) fn parameter(
             .iter()
             .find(|selector| is_parameter_kind(selector))
             .map_or(Ok(None), |selector| {
-                parameter_kind(selector, Some(basis), sense, label)
+                parameter_kind(selector, basis, sense, label)
             })
     };
     let mut refusal = None;
@@ -314,7 +330,7 @@ pub(crate) fn parameter(
         TrimmingPreference::Parameter => first_parameter()?,
         TrimmingPreference::Unspecified => match selectors.first() {
             Some(selector) if is_parameter_kind(selector) => {
-                parameter_kind(selector, Some(basis), sense, label)?
+                parameter_kind(selector, basis, sense, label)?
             }
             _ => invert(),
         },
@@ -346,67 +362,58 @@ pub(crate) fn is_parameter_kind(selector: &TrimSelector) -> bool {
 /// A parameter-kind selector read as a basis parameter.
 ///
 /// An arc length is measured from the basis parameter `0` in the trim's
-/// sense, to the tolerance `axiolid_reference::arc_parameter` states. It
-/// needs an analytic basis to measure along: on a relation basis it is
-/// refused by name rather than read as a parameter.
+/// sense, to the tolerance `axiolid_reference::arc_parameter` states.
 fn parameter_kind(
     selector: &TrimSelector,
-    basis: Option<&axiolid_curve::Curve3>,
+    curve: &axiolid_curve::Curve3,
     sense: bool,
     label: &str,
 ) -> GeomResult<Option<Scalar>> {
     match selector {
         TrimSelector::Parameter(value) => Ok(Some(*value)),
         TrimSelector::ArcLength(length) => {
-            let Some(curve) = basis else {
-                return Err(GeomError::InvalidInput(format!(
-                    "trimmed directrix {label} is an arc-length selector, but its basis \
-                     is a curve relation with no single curve to measure along"
-                )));
-            };
             if !length.is_finite() {
                 return Err(GeomError::InvalidInput(format!(
                     "trimmed directrix {label} arc length must be finite"
                 )));
             }
             let signed = if sense { *length } else { -*length };
-            axiolid_reference::arc_parameter::parameter_at_arc_length3(curve, 0.0, signed)
-                .map(Some)
-                .map_err(|error| {
-                    GeomError::InvalidInput(format!(
-                        "trimmed directrix {label} arc length {length} does not resolve on \
+            axiolid_reference::arc_parameter::parameter_at_arc_length3(
+                curve,
+                crate::station::length_from(StationCurve::Three(curve), signed),
+                signed,
+            )
+            .map(Some)
+            .map_err(|error| {
+                GeomError::InvalidInput(format!(
+                    "trimmed directrix {label} arc length {length} does not resolve on \
                          its basis: {error}"
-                    ))
-                })
+                ))
+            })
         }
         _ => Ok(None),
     }
 }
 
-/// Parameter selectors only, for a basis with no invertible analytic curve.
-pub(crate) fn parameter_only(
-    selectors: &[TrimSelector],
-    preference: TrimmingPreference,
-    label: &str,
-) -> GeomResult<Scalar> {
-    let selected = match preference {
-        TrimmingPreference::Parameter | TrimmingPreference::Unspecified => selectors
-            .iter()
-            .find(|selector| is_parameter_kind(selector))
-            .map_or(Ok(None), |selector| {
-                parameter_kind(selector, None, true, label)
-            })?,
-        // The basis is a relation, so there is no analytic curve to invert a
-        // point against. Refusing names that, rather than silently using a
-        // parameter the file did not designate as authoritative.
-        TrimmingPreference::Cartesian => None,
+/// A trim's two selectors on a basis that is a relation, in its parameter
+/// (`crate::station::relation_parameter`).
+pub(super) fn relation_ends(
+    graph: &GeometryGraph,
+    basis: NodeId,
+    (start, end): (&[TrimSelector], &[TrimSelector]),
+    (sense, preference): (bool, TrimmingPreference),
+    options: &ExecutionOptions,
+) -> GeomResult<(Scalar, Scalar)> {
+    let on = crate::station::On {
+        graph,
+        basis,
+        sense,
+        tolerance: options.tolerance(),
     };
-    selected.filter(|value| value.is_finite()).ok_or_else(|| {
-        GeomError::InvalidInput(format!(
-            "trimmed directrix {label} needs a finite parameter selector; its \
-             basis is a curve relation, so a point selector cannot be inverted"
-        ))
-    })
+    Ok((
+        crate::station::relation_parameter(on, start, preference, "start")?,
+        crate::station::relation_parameter(on, end, preference, "end")?,
+    ))
 }
 
 /// The basis parameter a trim's point selector names (#306), a 2D
@@ -421,7 +428,8 @@ pub(crate) fn parameter_only(
 /// [`axiolid_reference::station::PATH_POINT_OFF_CURVE`] and
 /// [`axiolid_reference::station::PATH_POINT_AMBIGUOUS`]. A trim of a
 /// B-spline by points therefore spans exactly the parameters a piece
-/// bounded by `PathBound::Point` does, bitwise. Every other family is
+/// bounded by `PathBound::Point` does, bitwise. A polyline's is resolved the same way,
+/// but that the seam of a closed one is its start (#524). Every other family is
 /// inverted exactly to `tolerance` (`axiolid_reference::curve::invert2`,
 /// `invert3`) or refused.
 ///
@@ -437,6 +445,9 @@ pub(crate) fn point_parameter(
         StationCurve::Two(Curve2::BSpline(_)) | StationCurve::Three(Curve3::BSpline(_)) => {
             curve.parameter_at_bound(PathBound::Point(point))
         }
+        StationCurve::Two(Curve2::Polyline(_)) | StationCurve::Three(Curve3::Polyline(_)) => {
+            polyline_parameter(curve, point)
+        }
         StationCurve::Two(curve) => {
             axiolid_reference::curve::invert2(curve, Point2::new(point.x, point.y), tolerance)
         }
@@ -449,8 +460,45 @@ pub(crate) fn point_parameter(
     }
 }
 
+/// [`point_parameter`] of a polyline, by the inversion of a B-spline's. The seam of a
+/// closed one, which has the parameter of either end, is its start: a trim round the curve
+/// reads both alike (`crate::station::Seam`).
+fn polyline_parameter(curve: StationCurve<'_>, point: Point3) -> GeomResult<Scalar> {
+    let bound = PathBound::Point(point);
+    let error = match curve.parameter_at_bound(bound) {
+        Ok(t) => return Ok(t),
+        Err(error) => error,
+    };
+    if Seam::of(curve).is_none() {
+        return Err(error);
+    }
+    // Without the last half of its last segment the curve is open, and is at the seam only
+    // where it starts, unless it passes it again.
+    let (mut points, closed) = match curve {
+        StationCurve::Two(Curve2::Polyline(p)) => {
+            (p.points.iter().map(|p| p.extend(0.0)).collect(), p.closed)
+        }
+        StationCurve::Three(Curve3::Polyline(p)) => (p.points.clone(), p.closed),
+        _ => return Err(error),
+    };
+    if !closed || points.first() == points.last() {
+        points.pop();
+    }
+    if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
+        points.push(last.midpoint(first));
+    }
+    let open = Curve3::Polyline(axiolid_curve::Polyline3 {
+        points,
+        closed: false,
+    });
+    match StationCurve::Three(&open).parameter_at_bound(bound) {
+        Ok(0.0) => Ok(0.0),
+        _ => Err(error),
+    }
+}
+
 /// The parameter of the first point selector (as `point` reads one) that
-/// [`point_parameter`] resolves on `curve`, if any. A B-spline's refusal is
+/// [`point_parameter`] resolves on `curve`, if any. A B-spline's or a polyline's refusal is
 /// kept in `refusal` (the first one), so that a trim with no other
 /// selector to fall back on is refused by its name; another family's
 /// failure is not kept, and reads as no point selector resolving.
@@ -461,9 +509,10 @@ pub(crate) fn first_point(
     tolerance: axiolid_core::Tolerance,
     refusal: &mut Option<GeomError>,
 ) -> Option<Scalar> {
-    let spline = matches!(
+    let named = matches!(
         curve,
-        StationCurve::Two(Curve2::BSpline(_)) | StationCurve::Three(Curve3::BSpline(_))
+        StationCurve::Two(Curve2::BSpline(_) | Curve2::Polyline(_))
+            | StationCurve::Three(Curve3::BSpline(_) | Curve3::Polyline(_))
     );
     selectors
         .iter()
@@ -471,7 +520,7 @@ pub(crate) fn first_point(
         .find_map(|p| match point_parameter(curve, p, tolerance) {
             Ok(t) => Some(t),
             Err(error) => {
-                if spline && refusal.is_none() {
+                if named && refusal.is_none() {
                     *refusal = Some(error);
                 }
                 None
@@ -569,6 +618,92 @@ pub(crate) fn periodic_arc(period: Scalar, a: Scalar, b: Scalar, sense: bool) ->
     } else {
         (a - span, a)
     }
+}
+
+/// The parts a trim between `ends` of a closed curve keeps on either side of its seam
+/// (#524), narrowed to a sweep `range`, in the curve's parameter; `None` where the basis
+/// is no closed curve, or the trim runs along it as along an open one.
+pub(super) fn laps_round_seam(
+    graph: &GeometryGraph,
+    basis: NodeId,
+    ends: (Scalar, Scalar),
+    sense: bool,
+    range: Option<(Scalar, Scalar)>,
+    options: &ExecutionOptions,
+) -> GeomResult<Option<Vec<(Scalar, Scalar)>>> {
+    let Some(seam) = Seam::carried(graph, basis, 0).filter(|seam| seam.passed(ends, sense)) else {
+        return Ok(None);
+    };
+    let slack = slack_in_parameter(
+        Some(options.tolerance().linear()),
+        relation_speed(graph, basis, 0),
+        &[ends.0, ends.1],
+    );
+    let span = seam.span(ends, sense, slack)?;
+    let span = match range {
+        None => span,
+        Some(range) => crate::station::narrowed(span, seam.period_on(span), range, Some(slack))?,
+    };
+    Ok(Some(seam.laps(span)))
+}
+
+/// One of those parts sampled. A polyline's is its own vertices: a part may be shorter
+/// than a segment, which a range of one on its own is refused as.
+fn sample_lap(
+    graph: &GeometryGraph,
+    id: NodeId,
+    lap: (Scalar, Scalar),
+    options: &ExecutionOptions,
+    depth: usize,
+) -> GeomResult<Vec<Point3>> {
+    match graph.get(id) {
+        Some(GeometryNode::Curve3(Curve3::Polyline(p))) => {
+            Ok(polyline_between(&p.points, p.closed, lap))
+        }
+        Some(GeometryNode::Curve2(Curve2::Polyline(p))) => {
+            let points: Vec<Point3> = p.points.iter().map(|p| p.extend(0.0)).collect();
+            Ok(polyline_between(&points, p.closed, lap))
+        }
+        Some(GeometryNode::CurveRelation(CurveRelation::SurfaceCurve { curve_3d, .. })) => {
+            sample_lap(graph, *curve_3d, lap, options, depth + 1)
+        }
+        Some(GeometryNode::InstanceAtStation(placed)) => {
+            let transform = crate::station::placement(graph, id)?.transform;
+            let points = sample_lap(graph, placed.source, lap, options, depth + 1)?;
+            Ok(points
+                .into_iter()
+                .map(|p| transform.transform_point3(p))
+                .collect())
+        }
+        Some(GeometryNode::Curve2(curve)) => {
+            sample_curve2(curve, Some(lap), options).map(|(points, _)| points)
+        }
+        _ => resolve(graph, id, Some(lap), options, depth).map(|(points, _)| points),
+    }
+}
+
+/// The vertices of a polyline between two parameters, its ends included.
+pub(super) fn polyline_between(
+    points: &[Point3],
+    closed: bool,
+    (lo, hi): (Scalar, Scalar),
+) -> Vec<Point3> {
+    let last = if closed {
+        points.len()
+    } else {
+        points.len() - 1
+    };
+    let vertex = |k: usize| points[k % points.len()];
+    let at = |t: Scalar| {
+        let k = (t.floor().max(0.0) as usize).min(last - 1);
+        vertex(k).lerp(vertex(k + 1), t - k as Scalar)
+    };
+    let inner = (0..=last).filter(|&k| (k as Scalar) > lo && (k as Scalar) < hi);
+    let mut out = vec![at(lo)];
+    out.extend(inner.map(vertex));
+    out.push(at(hi));
+    out.dedup();
+    out
 }
 
 /// Whether `id` is a composite, or one carried by a surface curve or a placement.
@@ -1250,6 +1385,13 @@ fn smooth_kind(
                     conic_slack(curve, options, a, b),
                 )?;
                 DirectrixKind::Smooth(curve.clone(), axiolid_core::Interval::new(lo, hi))
+            } else if let Some(laps) =
+                laps_round_seam(graph, *basis, (a, b), *sense_agreement, range, options)?
+            {
+                match laps.as_slice() {
+                    &[lap] => classified(curve, clamped_span(curve, Some(lap))?),
+                    _ => DirectrixKind::Other("trim round the seam of a closed directrix"),
+                }
             } else {
                 let (s, e) = range.unwrap_or((a, b));
                 classified(curve, clamped_span(curve, Some((s, e)))?)

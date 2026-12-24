@@ -20,8 +20,8 @@
 //! triangles, or a vertex whose triangles form more than one fan -- is
 //! refused, since the classification of surfaces does not describe it.
 //!
-//! Not provided: homotopy questions (whether a given closed path is
-//! contractible, or two paths homotopic).
+//! Whether a given closed path is contractible, or two paths homotopic, is
+//! [`PathHomotopy`](crate::PathHomotopy)'s to say.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -314,7 +314,7 @@ fn count_split_vertices(
     split
 }
 
-fn find(parent: &mut [usize], mut i: usize) -> usize {
+pub(crate) fn find(parent: &mut [usize], mut i: usize) -> usize {
     while parent[i] != i {
         parent[i] = parent[parent[i]];
         i = parent[i];
@@ -322,7 +322,7 @@ fn find(parent: &mut [usize], mut i: usize) -> usize {
     i
 }
 
-fn union(parent: &mut [usize], a: usize, b: usize) {
+pub(crate) fn union(parent: &mut [usize], a: usize, b: usize) {
     let (a, b) = (find(parent, a), find(parent, b));
     if a != b {
         parent[a.max(b)] = a.min(b);

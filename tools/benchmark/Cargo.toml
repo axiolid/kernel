@@ -30,12 +30,17 @@ criterion.workspace = true
 # validates the volume before timing; the boundary-distance benchmark (#273)
 # measures between the exact elements it compiles.
 axiolid-brep.workspace = true
+# The cone cut past its axis (#521) runs the exact boolean by itself.
+axiolid-brep-boolean.workspace = true
+axiolid-construct.workspace = true
 axiolid-contracts.workspace = true
 axiolid-exact-compile-contract.workspace = true
 # The hidden-line scenario (#138) draws a grid of boxes with the scalar provider.
 axiolid-hidden-lines.workspace = true
 # The excavation benchmark (#493) cuts a pit from a terrain.
 axiolid-height-field.workspace = true
+# The shared volumes of one body and many others (#527).
+axiolid-inspect.workspace = true
 axiolid-mesh-hidden-lines-contract.workspace = true
 axiolid-measure = { workspace = true, features = ["exact"] }
 axiolid-mesh-compile.workspace = true
@@ -62,25 +67,28 @@ public = false
 format-neutral = true
 allowed-internal-dependencies = [
     "axiolid",
-    "axiolid-core",
-    "axiolid-mesh",
-    "axiolid-curve",
-    "axiolid-predicates",
-    "axiolid-guarantees",
-    "axiolid-measure",
-    "axiolid-spatial",
     "axiolid-brep",
+    "axiolid-brep-boolean",
+    "axiolid-construct",
     "axiolid-contracts",
+    "axiolid-core",
+    "axiolid-curve",
     "axiolid-exact-compile-contract",
+    "axiolid-guarantees",
     "axiolid-height-field",
     "axiolid-hidden-lines",
-    "axiolid-mesh-hidden-lines-contract",
-    "axiolid-mesh-compile",
+    "axiolid-inspect",
+    "axiolid-measure",
+    "axiolid-mesh",
     "axiolid-mesh-boolean-boolmesh",
+    "axiolid-mesh-compile",
     "axiolid-mesh-compile-contract",
+    "axiolid-mesh-hidden-lines-contract",
     "axiolid-model",
     "axiolid-overlay",
+    "axiolid-predicates",
     "axiolid-profile",
+    "axiolid-spatial",
     "axiolid-triangulate",
 ]
 
@@ -162,4 +170,12 @@ harness = false
 
 [[bench]]
 name = "height_field"
+harness = false
+
+[[bench]]
+name = "cone_apex"
+harness = false
+
+[[bench]]
+name = "shared_volumes"
 harness = false

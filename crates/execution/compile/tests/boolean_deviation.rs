@@ -1828,3 +1828,87 @@ fn a_reading_does_not_push_a_bound_over_the_budget_it_could_meet() {
         assert!(report.meets_requested(), "radius {radius}: {report:?}");
     }
 }
+
+/// A wall `4.1 x 0.3 x 2.7` with one top corner lifted by 0.02 mm less an opening `out`
+/// past its sides, both as triangle meshes.
+fn warped_wall(g: &mut Graph, out: Scalar) -> NodeId {
+    const QUADS: [[u32; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let mut block = |low: [Scalar; 3], high: [Scalar; 3], lift: Scalar| {
+        let corner = |k: usize| {
+            let at = |axis: usize| [low, high][k >> axis & 1][axis];
+            Point3::new(at(0), at(1), at(2) + if k == 7 { lift } else { 0.0 })
+        };
+        let indices = QUADS
+            .iter()
+            .flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]]);
+        g.push(GeometryNode::TriMesh(TriMesh::new(
+            (0..8).map(corner).collect(),
+            indices.collect(),
+        )))
+    };
+    let wall = block([0.0; 3], [4.1, 0.3, 2.7], 2e-5);
+    let opening = block([1.1, -out, 0.9], [2.3, 0.3 + out, 2.1], 0.0);
+    g.boolean(wall, opening, BooleanOperator::Difference)
+}
+
+/// Where mesh and exact faces are all but coplanar the search says how far they lie, not
+/// where it stopped (#525, #526): a wall whose top is warped by 0.02 mm less an opening
+/// 0.03 mm out of its sides is at rounding, where the search from the mesh ended at its cap
+/// and reported 3.24e-5 m. The flush opening's bound is what its readings add, for every
+/// chord error asked for.
+#[test]
+fn a_warped_wall_is_bounded_by_its_distance_not_by_where_the_search_stops() {
+    for chord in [2e-5, 1e-3, 2e-2] {
+        let options = ExecutionOptions::new(Tolerance::new(1e-3, 1e-9).unwrap())
+            .with_chord_error(chord)
+            .unwrap();
+        for (out, low, high) in [
+            (3e-5, 0.0, 1e-10),
+            (0.1, 0.0, 1e-10),
+            (0.0, 1.5e-5, 1.58e-5),
+        ] {
+            let (_, _, mesh, report, _) = compile(|g| warped_wall(g, out), &options);
+            assert_eq!(mesh.triangle_count(), 32);
+            let bound = report.two_sided.expect("measured both ways");
+            assert!((low..high).contains(&bound), "{chord} {out}: {bound:e}");
+        }
+    }
+}
+
+/// A ring groove about an axis tilted by up to a hundredth out of the wall's normal is cut and
+/// measured within the budget, as an upright one is (#470). Its walls are cones: near flat or
+/// near a cylinder where the tilt is a microradian, and read as a plane and a cylinder, which
+/// the report says, where it is less.
+#[test]
+fn a_ring_groove_about_a_slightly_tilted_axis_is_certified() {
+    let options = options(1e-3);
+    // Through the wall's top and bottom, and inside it.
+    for (x, z) in [(-2.0, 1.5), (-0.5, 0.5)] {
+        for tilt in [1e-9_f64, 1e-6, 1e-4, 1e-2] {
+            let (_, _, _, report, _) = compile(
+                |g| {
+                    let wall = g.extrusion(rect(6.0, 0.6), 3.0);
+                    let wall = g.place(wall, building());
+                    let ring = g.revolution(
+                        rect(0.1, 0.3),
+                        Point3::new(x, 0.0, 0.0),
+                        Vec3::new(tilt.sin(), tilt.cos(), 0.0),
+                        2.0 * PI,
+                    );
+                    let at = Transform3::from_translation(Vec3::new(2.0, 0.3, z));
+                    let ring = g.place(ring, building() * at);
+                    g.boolean(wall, ring, BooleanOperator::Difference)
+                },
+                &options,
+            );
+            assert!(report.meets_requested(), "{x} {tilt:e}: {report:?}");
+        }
+    }
+}

@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-23
+
+### Changed
+
+- The section of a plane and a cone near flat keeps its space curve as its pcurve on the plane,
+  where the cone's two nappes lie micrometres apart: a cut that took 80 s takes 3 (#470).
+
 ## [0.1.16] - 2026-12-23
 
 ### Added

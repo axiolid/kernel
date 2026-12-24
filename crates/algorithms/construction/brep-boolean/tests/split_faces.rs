@@ -265,3 +265,48 @@ fn a_box_roof_cut_at_its_corner_keeps_its_area() {
         close("face total", total, 4.0, 1e-5);
     }
 }
+
+/// Where a wall's plane meets a wall of a ring that is a cone near flat (#470), the piece keeps
+/// the section's own curve. Tracing the cone's equation on the plane would tell its two nappes
+/// apart, micrometres from each other over the whole wall, which took a minute.
+#[test]
+fn a_piece_along_a_near_flat_cone_keeps_its_section() {
+    use axiolid_construct::revolve_exact::revolve_profile_exact;
+    use axiolid_profile::{Profile, RectangleProfile};
+    let wall = solid(square(-3.0, -0.3, 3.0, 0.3), 0.0, 3.0);
+    let section = Profile::Rectangle(RectangleProfile {
+        x: 0.1,
+        y: 0.3,
+        thickness: None,
+        outer_radius: None,
+        inner_radius: None,
+    });
+    let tilt = 5e-5_f64;
+    let ring = revolve_profile_exact(
+        &section,
+        Point3::new(-2.0, 0.0, 0.0),
+        Vec3::new(tilt.sin(), tilt.cos(), 0.0),
+        2.0 * PI,
+        tol(),
+    )
+    .expect("a ring");
+    let at = axiolid_core::Transform3::from_translation(Vec3::new(2.0, 0.3, 1.5));
+    let ring = ring.transformed(&at).expect("placed");
+    let edges = section_edges(&wall, &ring, tol()).expect("sections");
+    let flat = |s: &Surface| matches!(s, Surface::Cone(c) if c.semi_angle.tan().abs() > 1e4);
+    let mut seen = 0;
+    for (face, regions) in split_all(&wall, &edges, true) {
+        // The sections of this face, as its pieces number them.
+        let mine: Vec<&SectionEdge> = edges.iter().filter(|e| e.face_a == face).collect();
+        for piece in regions.iter().flat_map(|r| &r.outer) {
+            if let axiolid_brep_boolean::PieceSource::Section(k) = piece.source {
+                if flat(&mine[k].other_a) {
+                    let lifted = matches!(piece.pcurve, axiolid_curve::Curve2::Lifted(_));
+                    assert!(lifted, "{:?}", piece.pcurve);
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen >= 8, "{seen}");
+}

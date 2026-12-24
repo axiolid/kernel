@@ -9,7 +9,8 @@ use axiolid_core::Point3;
 use axiolid_exact::{Arith, Dyadic};
 use axiolid_guarantees::Sign;
 use axiolid_inspect::{
-    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, VolumeInterval,
+    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, PreparedSolid,
+    VolumeInterval,
 };
 use axiolid_mesh::TriMesh;
 
@@ -551,4 +552,67 @@ fn a_cabinet_flush_in_its_room_is_tight() {
         assert!((both.lower - 0.8008).abs() < 1e-12, "{both:?}");
         assert!(rest.upper < 1e-12, "{rest:?}");
     }
+}
+
+/// A solid prepared once answers as the meshes do, whichever of the two has more faces and
+/// whichever lies lower, and as often as it is asked (#527).
+#[test]
+fn a_prepared_solid_answers_as_its_mesh() {
+    let l = extrusion(
+        &[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 1.0),
+            (1.0, 1.0),
+            (1.0, 4.0),
+            (0.0, 4.0),
+        ],
+        &[[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]],
+        0.0,
+        2.0,
+    );
+    let body = PreparedSolid::new(&l).unwrap();
+    assert_eq!(body.enclosed_volume(), enclosed_volume(&l).unwrap());
+    brackets(body.enclosed_volume(), 14.0, 1.0);
+    // The boxes `[0.5, 2.5]^2` from `z` to `z + 1`: 1.75 of each square metre is in the L.
+    for (z, shared) in [
+        (-0.5, 0.875),
+        (0.25, 1.75),
+        (1.5, 0.875),
+        (2.0, 0.0),
+        (-3.0, 0.0),
+    ] {
+        for other in [
+            cuboid([0.5, 0.5, z], [2.5, 2.5, z + 1.0]),
+            turned(&cuboid([0.5, 0.5, z], [2.5, 2.5, z + 1.0])),
+        ] {
+            let tool = PreparedSolid::new(&other).unwrap();
+            for (v, exact) in [
+                (body.intersection_volume(&tool), shared),
+                (tool.intersection_volume(&body), shared),
+                (body.difference_volume(&tool), 14.0 - shared),
+                (tool.difference_volume(&body), 4.0 - shared),
+            ] {
+                assert!(v.contains(exact) && v.width() < 1e-12, "{z}: {v:?} {exact}");
+            }
+            assert_eq!(
+                body.intersection_volume(&tool),
+                intersection_volume(&l, &other).unwrap()
+            );
+            assert_eq!(
+                body.difference_volume(&tool),
+                difference_volume(&l, &other).unwrap()
+            );
+        }
+    }
+    let open = mesh(
+        vec![p(0.0, 0.0, 0.0), p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0)],
+        &[[0, 1, 2]],
+    );
+    assert_eq!(
+        PreparedSolid::new(&open).unwrap_err(),
+        OverlapError::NotClosed {
+            operand: Operand::First
+        }
+    );
 }

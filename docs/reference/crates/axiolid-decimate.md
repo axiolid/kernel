@@ -8,7 +8,7 @@ Edge-collapse mesh decimation with a bounded, reported deviation.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-23) |
 | crates.io | [`axiolid-decimate`](https://crates.io/crates/axiolid-decimate) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_decimate/index.html) · [docs.rs](https://docs.rs/axiolid-decimate) |
@@ -16,15 +16,22 @@ Edge-collapse mesh decimation with a bounded, reported deviation.
 
 ## Overview
 
-Edge-collapse decimation of triangle meshes with a bounded, reported
-deviation. The caller asks for a triangle budget or a maximum deviation;
-either way the result never moves a vertex further than the caller's
-bound, and `DecimateReport` states the collapses performed, the refusals
-by cause and the largest distance any vertex actually moved. Collapses that
-would invert a triangle or create a non-manifold edge are refused. Output
-is deterministic. It does not remesh isotropically, detect sharp features
-or use quadric error metrics: the cost is edge length and the new vertex
-is the edge midpoint. For adding triangles instead, see `axiolid-refine`.
+Edge-collapse decimation of triangle meshes with a bounded, reported deviation.
+
+`simplify` orders collapses by quadric error and puts each vertex where its quadric is least, so
+flat ground goes at no cost and triangles stay where a surface bends. The caller states how far
+the two surfaces may lie apart, and optionally a triangle budget. The result is certified, by the
+steps that led to it or by the mesh Hausdorff distance, and done again with less where it misses.
+An open boundary can be pinned, and edges sharper than an angle kept on their lines. The input must be an oriented
+two-manifold and the output is one of the same topology.
+
+`decimate` collapses short edges to their middles, for any triangle mesh, and never moves a vertex
+further than the caller's bound; `DecimateReport` states the collapses performed, the refusals by
+cause and the largest distance any vertex moved. Collapses that would invert a triangle or create a
+non-manifold edge are refused.
+
+Both are deterministic, and neither remeshes isotropically: for that and for adding triangles, see
+`axiolid-refine`.
 
 ## Depends on
 
@@ -34,11 +41,13 @@ is the edge midpoint. For adding triangles instead, see `axiolid-refine`.
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-23):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `simplify`: edge collapse ordered and placed by quadric error, to a deviation between the two
+  surfaces that is certified on the result, and optionally a triangle budget
+  (#207). `SimplifyOptions` pins an open boundary where it is and keeps edges sharper than an angle
+  on their lines and their corners in place (#208).
 
 Full history: [`crates/algorithms/discrete/decimate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/decimate/CHANGELOG.md)

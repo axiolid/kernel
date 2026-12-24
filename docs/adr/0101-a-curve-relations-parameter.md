@@ -48,7 +48,7 @@ options, the slack is `1e-12 * max(1, |x|)`, as the station measures admit a
 distance. A full turn
 ends where it starts: an end that lands on its start is its end when it is the
 larger one asked, so `[pi, 2 pi]` of a full turn is its far half.
-Only parameter selectors are read on a relation. The outer trim's sense
+The outer trim's sense
 reverses the polyline the span flattens to; the span itself is the inner
 trim's.
 
@@ -74,8 +74,7 @@ the composite's arc length.
 **D4. Refused by name.** Each is an `UnsupportedInput` for the curve
 evaluation, naming the case:
 
-- a point or arc-length selector, or a Cartesian preference, on a trim of a
-  relation (the directrix, the polyline and the stations alike): #432;
+- a point or arc-length selector on a trim of an offset (#432);
 - a trim of a composite measured in plan distance (elevated or banked
   pieces): its parameter would be a plan distance;
 - a trim of a composite that ends inside an offset segment: an offset
@@ -112,10 +111,6 @@ untrimmed and is refused, as a gap, when trimmed.
   distances along the inner trim (a behaviour change in `axiolid-mesh-compile`,
   recorded in its changelog).
 
-**Follow-ups / risks to watch**
-
-- #432 (point and arc-length selectors on a relation).
-
 ## Relation to existing code
 
 - `crates/execution/compile/src/station/trim.rs`: the carrier and the span
@@ -147,6 +142,54 @@ part the trim leaves out.
   polyline or a station, within the linear tolerance for a sweep. An open one keeps the
   part between its selectors.
 - **Still refused.** A selector past the ends of the curve.
-- **Not covered.** A closed polyline or B-spline trimmed by itself, whose parameter is no arc
-  length: selectors against the sense still name the part between them.
 - **Tests and probe.** `closed_composite_trims.rs`; `scripts/probe_closing_joint_mutants.py`.
+
+## Amendment 2026-12-23: points and arc lengths on a relation (#432)
+
+A trim of a relation read only parameters. A file that states its trims by points, as one
+exported from three-point arcs does, could not be read where the basis is a composite or a
+trim.
+
+- **Decision.** The three readers find a selector's parameter by one function. A relation
+  that has another curve's parameter hands the selector to it, a point carried back by the
+  placement: a trim to its basis, a placed curve to its source, a surface curve to its 3D
+  curve. An atomic curve resolves it as it does its own. A composite's parameter is its arc
+  length, so an arc length is one, and a point is found on its pieces.
+- **An arc length** runs from the basis's start in the trim's sense, as on an atomic curve,
+  and against the sense from the end of a closed composite.
+- **A point** is on the curve within the tolerance, or refused, and never projected. Where
+  pieces meet it is one distance, and on the closing joint the start. One the curve passes
+  twice is refused by name, as it names no one distance.
+- **Which selector** is read follows the preference as on an atomic curve. A Cartesian
+  preference on a relation was refused with a parameter beside it; the parameter is now
+  read where the point is not on the curve.
+- **Still refused.** On an offset: a length along it is its own and a point of it is none
+  of its basis. A length through an instance that scales, and a composite no arc length
+  runs along.
+- **Tests and probe.** `closed_composite_trims.rs`, which compares each with the same trim
+  stated by parameters, for every reader; `scripts/probe_relation_selectors_mutants.py`.
+
+## Amendment 2026-12-23: a closed polyline or B-spline is trimmed round its seam (#524)
+
+The amendments above left one closed curve out: a polyline or a B-spline trimmed by itself.
+Selectors against the sense named the part between them, for every reader and without a word.
+
+- **Decision.** It goes round through the seam, with the same span: `[y, x + P]` for the
+  period `P` of the curve's own parameter, read modulo `P` by a trim or a sweep range above
+  it. A conic is evaluated past its domain and these curves are not, so each reader cuts the
+  span at the seam into two parts that join there (`station/seam.rs`).
+- **Closed** is a curve that ends where it starts, within the tolerance of a composite's
+  joints. The declared flag is not read. A polyline marked closed ends on its first point by
+  what the flag means, one that repeats its first point is closed without it, and a B-spline
+  marked closed whose ends do not meet is read as open. Refusing the last was rejected: its
+  geometry is well defined, and a trim along the sense of it was always read.
+- **An arc length** against the sense runs back from the end of the curve, as on a composite.
+- **A point** on a polyline is inverted as a B-spline's is. The seam of a closed polyline is its
+  start, as either end reads the same, unless the curve passes it again. The seam of a
+  B-spline named by a point stays refused as ambiguous: its inversion does not tell the two
+  ends from a third pass.
+- **Carried conics.** A sweep along a trim of a circle that a surface curve or a placement
+  carries sorted the two angles, and now crosses the seam.
+- **The deviation report** of a sweep round a B-spline's seam is unbounded by name: the seam may
+  be a corner, and the smooth sweep's bound is stated for one span.
+- **Tests and probe.** `closed_curve_trims.rs`; `scripts/probe_seam_trims_mutants.py`.

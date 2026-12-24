@@ -11,8 +11,8 @@
 
 use axiolid_core::Point3;
 use axiolid_mesh::{
-    EdgeId, FaceId, HalfedgeBuildError, HalfedgeEditError, HalfedgeId, HalfedgeMesh, TriMesh,
-    VertexId,
+    EdgeId, ElementMap, FaceId, HalfedgeBuildError, HalfedgeEditError, HalfedgeId, HalfedgeMesh,
+    TriMesh, VertexId,
 };
 
 // ---- fixtures ---------------------------------------------------------------
@@ -907,6 +907,287 @@ fn compaction_renumbers_densely_and_keeps_the_mesh() {
     assert_eq!(mesh.positions().len(), 5);
     assert_eq!(mesh.to_tri_mesh().unwrap(), before);
     assert!(mesh.vertices().map(VertexId::index).eq(0..5));
+}
+
+// ---- removing faces and vertices ------------------------------------------------
+
+/// The faces of `mesh` but `gone`, built afresh from their corners: what a removal must give,
+/// or be refused where it cannot be built.
+fn rebuilt_without(
+    mesh: &HalfedgeMesh,
+    gone: &[FaceId],
+) -> Result<HalfedgeMesh, HalfedgeBuildError> {
+    let faces: Vec<Vec<u32>> = mesh
+        .faces()
+        .filter(|f| !gone.contains(f))
+        .map(|f| mesh.face_vertices(f).map(VertexId::get).collect())
+        .collect();
+    HalfedgeMesh::from_faces(mesh.positions().to_vec(), &faces)
+}
+
+#[test]
+fn removing_a_face_opens_a_hole_and_widens_it() {
+    let mut mesh = build(&octahedron());
+    let f = FaceId::new(0);
+    let across: Vec<FaceId> = mesh.face_faces(f).flatten().collect();
+    mesh.remove_face(f).unwrap();
+    assert_sound(&mesh);
+    assert!(!mesh.contains_face(f));
+    assert_eq!((mesh.edge_count(), mesh.face_count()), (12, 7));
+    assert_eq!(mesh.euler_characteristic(), 1);
+    let hole = |mesh: &HalfedgeMesh| {
+        let loops = mesh.boundary_loops();
+        assert_eq!(loops.len(), 1);
+        mesh.loop_halfedges(loops[0]).count()
+    };
+    assert_eq!(hole(&mesh), 3);
+    // The one beside it takes their common edge along.
+    mesh.remove_face(across[0]).unwrap();
+    assert_sound(&mesh);
+    assert_eq!((mesh.edge_count(), mesh.face_count()), (11, 6));
+    assert_eq!(hole(&mesh), 4);
+    assert_eq!(
+        mesh.remove_face(f),
+        Err(HalfedgeEditError::RemovedElement {
+            element: "face",
+            index: 0
+        })
+    );
+}
+
+#[test]
+fn removing_the_last_face_leaves_isolated_vertices() {
+    let mut mesh = build(&lone_triangle());
+    mesh.remove_face(FaceId::new(0)).unwrap();
+    assert_sound(&mesh);
+    assert_eq!(
+        (mesh.vertex_count(), mesh.edge_count(), mesh.face_count()),
+        (3, 0, 0)
+    );
+    assert!(mesh.vertices().all(|v| mesh.is_isolated(v)));
+    mesh.remove_vertex(VertexId::new(1)).unwrap();
+    assert!(!mesh.contains_vertex(VertexId::new(1)));
+    assert_eq!(mesh.vertex_count(), 2);
+    assert_sound(&mesh);
+}
+
+#[test]
+fn a_removal_that_would_pinch_a_vertex_is_refused_whole() {
+    // Two triangles across a vertex of the octahedron: it would lie on two holes.
+    let mesh = build(&octahedron());
+    let v = VertexId::new(4);
+    let around: Vec<FaceId> = mesh.vertex_faces(v).collect();
+    assert_eq!(around.len(), 4);
+    let mut open = mesh.clone();
+    let pinch = [around[0], around[2]];
+    assert_eq!(
+        open.remove_faces(&pinch),
+        Err(HalfedgeEditError::WouldPinch { vertex: v })
+    );
+    assert_eq!(open, mesh);
+    // One after the other is refused at the second, and three of the four go together.
+    open.remove_face(around[0]).unwrap();
+    assert_eq!(
+        open.remove_face(around[2]),
+        Err(HalfedgeEditError::WouldPinch { vertex: v })
+    );
+    open.remove_faces(&around[1..3]).unwrap();
+    assert_sound(&open);
+    assert_eq!(open.degree(v), 2);
+}
+
+#[test]
+fn removing_a_vertex_takes_its_faces() {
+    let mut mesh = build(&octahedron());
+    let v = VertexId::new(4);
+    let link: Vec<VertexId> = mesh.vertex_vertices(v).collect();
+    mesh.remove_vertex(v).unwrap();
+    assert_sound(&mesh);
+    assert_eq!(
+        (mesh.vertex_count(), mesh.edge_count(), mesh.face_count()),
+        (5, 8, 4)
+    );
+    let loops = mesh.boundary_loops();
+    assert_eq!(loops.len(), 1);
+    let mut rim: Vec<VertexId> = mesh
+        .loop_halfedges(loops[0])
+        .map(|h| mesh.source(h))
+        .collect();
+    let at = rim.iter().position(|&r| r == link[0]).unwrap();
+    rim.rotate_left(at);
+    assert_eq!(rim, link, "the hole runs round where the faces were");
+    let gone = HalfedgeEditError::RemovedElement {
+        element: "vertex",
+        index: 4,
+    };
+    assert_eq!(mesh.remove_vertex(v), Err(gone));
+}
+
+/// Random sets of faces and single vertices go where, and only where, the faces left build a
+/// mesh of their own, and leave that mesh.
+#[test]
+fn random_removals_leave_what_a_fresh_build_does() {
+    let mut polygons = build(&octahedron());
+    polygons.remove_vertex(VertexId::new(4)).unwrap();
+    let rim = polygons.boundary_loops()[0];
+    polygons.fill_hole(rim).unwrap();
+    let starts = [build(&torus(7, 6)), build(&grid(7, 6)), polygons];
+    let mut rng = Rng(0x0140_DEAD);
+    let (mut accepted, mut refused) = (0, 0);
+    for start in starts {
+        for _ in 0..12 {
+            let mut mesh = start.clone();
+            for _ in 0..200 {
+                if mesh.face_count() == 0 {
+                    break;
+                }
+                let faces: Vec<FaceId> = mesh.faces().collect();
+                let vertex = rng.below(4) == 0;
+                let v = mesh.source(mesh.face_halfedge(faces[rng.below(faces.len())]));
+                let gone: Vec<FaceId> = if vertex {
+                    mesh.vertex_faces(v).collect()
+                } else {
+                    let first = faces[rng.below(faces.len())];
+                    let mut gone = vec![first, faces[rng.below(faces.len())]];
+                    gone.extend(mesh.face_faces(first).flatten().take(rng.below(3)));
+                    gone
+                };
+                let fresh = rebuilt_without(&mesh, &gone);
+                let before = mesh.clone();
+                let result = if vertex {
+                    mesh.remove_vertex(v)
+                } else {
+                    mesh.remove_faces(&gone)
+                };
+                match (result, fresh) {
+                    (Ok(()), Ok(fresh)) => {
+                        accepted += 1;
+                        mesh.validate().unwrap();
+                        assert_eq!(mesh.contains_vertex(v), !vertex);
+                        let cycles = |mesh: &HalfedgeMesh| -> Vec<Vec<u32>> {
+                            let mut cycles: Vec<Vec<u32>> = mesh
+                                .faces()
+                                .map(|f| mesh.face_vertices(f).map(VertexId::get).collect())
+                                .collect();
+                            cycles.sort();
+                            cycles
+                        };
+                        assert_eq!(cycles(&mesh), cycles(&fresh));
+                        assert_eq!(mesh.edge_count(), fresh.edge_count());
+                        let holes = |mesh: &HalfedgeMesh| -> Vec<usize> {
+                            let mut sizes: Vec<usize> = mesh
+                                .boundary_loops()
+                                .into_iter()
+                                .map(|h| mesh.loop_halfedges(h).count())
+                                .collect();
+                            sizes.sort_unstable();
+                            sizes
+                        };
+                        assert_eq!(holes(&mesh), holes(&fresh));
+                    }
+                    (
+                        Err(HalfedgeEditError::WouldPinch { .. }),
+                        Err(HalfedgeBuildError::NonManifoldVertex { .. }),
+                    ) => {
+                        refused += 1;
+                        assert_eq!(mesh, before);
+                    }
+                    (result, fresh) => panic!("{gone:?}: {result:?}, rebuilt {fresh:?}"),
+                }
+            }
+        }
+    }
+    assert!(accepted > 300 && refused > 100, "{accepted} {refused}");
+}
+
+// ---- data by element ------------------------------------------------------------
+
+#[test]
+fn a_map_has_its_default_until_told_and_follows_compaction() {
+    let mut mesh = build(&grid(3, 2));
+    let mut names = ElementMap::<VertexId, String>::new("none".into());
+    for v in mesh.vertices() {
+        names[v] = format!("v{v}");
+    }
+    let mut marks = ElementMap::<HalfedgeId, u32>::new(0);
+    for h in mesh.halfedges() {
+        marks[h] = mesh.source(h).get() * 100 + mesh.target(h).get();
+    }
+    let areas = mesh.faces().map(|f| f.get() + 10).collect();
+    let mut areas = ElementMap::<FaceId, u32>::from_values(areas, 0);
+    let mut lengths = ElementMap::<EdgeId, f64>::new(-1.0);
+    let last = mesh.edges().last().unwrap();
+    lengths[last] = 2.5;
+
+    let new = mesh.split_face(FaceId::new(1), p(0.1, 0.2, 0.3)).unwrap();
+    assert_eq!(names[new], "none");
+    names[new] = "new".into();
+    mesh.remove_vertex(VertexId::new(0)).unwrap();
+    let before: Vec<(String, Point3)> = mesh
+        .vertices()
+        .map(|v| (names[v].clone(), mesh.position(v)))
+        .collect();
+    let faces: Vec<u32> = mesh.faces().map(|f| areas[f]).collect();
+    let length: Vec<f64> = mesh.edges().map(|e| lengths[e]).collect();
+
+    let remap = mesh.compact();
+    names.compact(&remap);
+    marks.compact(&remap);
+    areas.compact(&remap);
+    lengths.compact(&remap);
+    let after: Vec<(String, Point3)> = mesh
+        .vertices()
+        .map(|v| (names[v].clone(), mesh.position(v)))
+        .collect();
+    assert_eq!(after, before);
+    assert_eq!(mesh.faces().map(|f| areas[f]).collect::<Vec<_>>(), faces);
+    assert_eq!(mesh.edges().map(|e| lengths[e]).collect::<Vec<_>>(), length);
+    assert_eq!(length.iter().filter(|&&l| l == 2.5).count(), 1);
+    // A halfedge's mark names its ends by their old ids, which their names still do.
+    for h in mesh.halfedges().filter(|&h| marks[h] != 0) {
+        let ends = [mesh.source(h), mesh.target(h)].map(|v| names[v].clone());
+        assert_eq!(
+            ends,
+            [
+                format!("v{}", marks[h] / 100),
+                format!("v{}", marks[h] % 100)
+            ]
+        );
+    }
+}
+
+/// Values per corner, texture coordinates with a seam, come through a removal and a compaction
+/// and are laid out by the corners the export names.
+#[test]
+fn values_per_corner_follow_the_export() {
+    let source = grid(4, 3);
+    let uv: Vec<(usize, u32)> = source.indices.iter().copied().enumerate().collect();
+    let mut mesh = build(&source);
+    let mut map = ElementMap::<HalfedgeId, Option<(usize, u32)>>::new(None);
+    for f in mesh.faces() {
+        for (k, h) in mesh.face_halfedges(f).enumerate() {
+            map[h] = Some(uv[f.index() * 3 + k]);
+        }
+    }
+    let whole = mesh.export_tri_mesh().unwrap();
+    assert_eq!(whole.mesh, source);
+    assert!(whole.corners.iter().map(|&h| map[h].unwrap()).eq(uv));
+    assert!(whole.vertices.iter().map(|v| v.index()).eq(0..20));
+
+    mesh.remove_vertex(VertexId::new(6)).unwrap();
+    map.compact(&mesh.compact());
+    let export = mesh.export_tri_mesh().unwrap();
+    assert_eq!(export.corners.len(), export.mesh.indices.len());
+    for (k, &h) in export.corners.iter().enumerate() {
+        let (corner, old) = map[h].expect("every corner left had a value");
+        assert_eq!(corner % 3, k % 3);
+        let at = export.mesh.positions[export.mesh.indices[k] as usize];
+        assert_eq!(at, source.positions[old as usize]);
+        assert_eq!(
+            mesh.position(export.vertices[export.mesh.indices[k] as usize]),
+            at
+        );
+    }
 }
 
 // ---- random edit sequences ------------------------------------------------------

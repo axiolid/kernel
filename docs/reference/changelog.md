@@ -346,6 +346,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-brep-boolean
 
+### 0.1.17 - 2026-12-23
+
+### Changed
+
+- The section of a plane and a cone near flat keeps its space curve as its pcurve on the plane,
+  where the cone's two nappes lie micrometres apart: a cut that took 80 s takes 3 (#470).
+
 ### 0.1.16 - 2026-12-23
 
 ### Added
@@ -976,6 +983,22 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-construct
+
+### 0.4.3 - 2026-12-23
+
+### Changed
+
+- `revolve_profile_within_rounding` reads an edge off the axis within a microradian of
+  perpendicular or parallel to it as such, within the tolerance, and counts it in how far it
+  moved the solid (#470).
+
+### Fixed
+
+- An exact revolution, whole or partial, sweeps a cone from an edge that is not level, however
+  slightly. An edge whose ends differed by less than the tolerance in height or radius became a
+  plane or a cylinder that its own corners were off by as much, without a word: each wall of
+  a rectangle turned about an axis tilted by a milliradian. An edge rising by less than a
+  millionth of its run is refused by name (#470).
 
 ### 0.4.2 - 2026-12-23
 
@@ -2229,6 +2252,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-curve
 
+### 0.3.13 - 2026-12-23
+
+### Fixed
+
+- `Carrier::parameters` reads the height of a point on a steep round cone from its foot on the
+  slant, not from a coordinate whose rounding the slope multiplies (#470).
+- The rounding margin of a field's bound over a box is at most that of the size of its
+  terms there. Its coefficients alone are the slope squared on a cone (#470).
+
 ### 0.3.12 - 2026-11-07
 
 ### Fixed
@@ -2641,6 +2673,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-decimate
 
+### 0.3.5 - 2026-12-23
+
+### Added
+
+- `simplify`: edge collapse ordered and placed by quadric error, to a deviation between the two
+  surfaces that is certified on the result, and optionally a triangle budget
+  (#207). `SimplifyOptions` pins an open boundary where it is and keeps edges sharper than an angle
+  on their lines and their corners in place (#208).
+
 ### 0.3.4 - 2026-11-07
 
 ### Added
@@ -2898,6 +2939,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-evaluate
+
+### 0.3.28 - 2026-12-23
+
+### Fixed
+
+- `surface::invert` finds a point on a cone steeper than it is long to the point's own rounding.
+  It read the height alone, whose rounding is the slope times as much in the radius, and refused
+  points on a cone near flat (#470).
 
 ### 0.3.27 - 2026-12-23
 
@@ -4382,6 +4431,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.14 - 2026-12-23
+
+### Added
+
+- `PathHomotopy`: whether a closed path of mesh edges shrinks to a point, and whether two paths
+  with the same ends deform into each other, exactly, on every two-manifold triangle mesh, with
+  or without boundary and orientable or not (#144).
+- `PreparedSolid`: a closed mesh checked once, with `intersection_volume` and
+  `difference_volume` against others. One body against many no longer repeats the check for
+  self-intersections, nearly all of a call's time: 200 small columns against one of 4,028
+  triangles take 0.53 s instead of 7.9 s (#527).
+
 ### 0.3.13 - 2026-12-23
 
 ### Changed
@@ -5096,6 +5157,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh
 
+### 0.3.7 - 2026-12-23
+
+### Added
+
+- `HalfedgeMesh::remove_face`, `remove_faces` and `remove_vertex`: faces go and leave a hole,
+  and a set of them that would leave a vertex pinched between two fans is refused whole, as
+  `HalfedgeEditError::WouldPinch` (#140).
+- `ElementMap`: one value per vertex, edge, halfedge or face, held beside the mesh. An element an
+  edit makes has the default, and the map follows `HalfedgeMesh::compact` (#140).
+- `HalfedgeMesh::export_tri_mesh`: `to_tri_mesh` with the vertex of each position and the halfedge
+  of each corner, by which normals and attribute channels are carried over; and
+  `HalfedgeRemap::halfedge` (#140).
+
 ### 0.3.6 - 2026-11-04
 
 ### Added
@@ -5416,6 +5490,33 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.60 - 2026-12-23
+
+### Added
+
+- A trim of a composite, a trim, a placed curve or a surface curve reads point and
+  arc-length selectors, for a polyline, a station and a sweep alike (#432, ADR 0101).
+- A trim of a polyline reads point selectors, and a sweep range on a closed polyline cuts it
+  open. Both were refused (#524).
+
+### Fixed
+
+- A trim of a closed polyline or B-spline whose selectors run against its sense goes round
+  through the curve's seam, as a trim of a circle does. It kept the part the trim leaves out,
+  and reported nothing. A curve is closed where its ends meet, whatever it is flagged as
+  (#524, ADR 0101).
+- A sweep along a trim across the seam of a circle or an ellipse that a surface curve or a
+  placement carries runs along that arc, not its complement (#524).
+- A solid cut by a revolution about an axis tilted by up to a hundredth has an exact result, and
+  its mesh a certified bound. The boolean refused it, for its operand's corners were off their
+  own surfaces by up to the tolerance (#470).
+
+### Changed
+
+- Requires `axiolid-construct` 0.4.3 and `axiolid-brep-boolean` 0.1.17, and with them
+  `axiolid-curve` 0.3.13, `axiolid-evaluate` 0.3.28 and `axiolid-nurbs` 0.3.12, which the exact
+  results of slightly tilted revolutions rest on.
 
 ### 0.3.59 - 2026-12-23
 
@@ -8691,6 +8792,22 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-nurbs
 
+### 0.3.12 - 2026-12-23
+
+### Changed
+
+- A plane along a plane's section of a cone or a cylinder is solved in closed form, as the
+  line of the two planes on the carrier. Near a cone's apex the search along the curve took
+  seconds and could end `Undecided`: planes a nanometre past an apex are now decided. A line
+  that touches the carrier, and any root not certain to be on the stretch or off it, is
+  searched for as before (#521).
+
+### Fixed
+
+- A section is reported to lie in a surface only where the surface's equation is within rounding
+  of its own size along it. On a cone near flat the coefficients are the slope squared, and a
+  section that crossed a wall 0.1 m on was `Contained` in it (#470).
+
 ### 0.3.11 - 2026-12-23
 
 ### Fixed
@@ -9005,6 +9122,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.5 - 2026-12-23
+
+### Added
+
+- `hatch` and `hatch_region`: the strokes of a family of parallel lines inside a region, its arcs
+  and holes included, whole or in a dash pattern that starts at each line's own point. A line
+  through a corner or along an edge is paired exactly, on one side of it (#139).
 
 ### 0.4.4 - 2026-12-23
 
@@ -10969,6 +11094,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-triangulate
+
+### 0.3.9 - 2026-12-23
+
+### Added
+
+- `NaturalNeighbours`: Sibson's natural-neighbour coordinates of a point among scattered sites,
+  the interpolant they give, his smooth second one, which takes a gradient at each site, and
+  gradients fitted to the values (#143).
 
 ### 0.3.8 - 2026-12-23
 

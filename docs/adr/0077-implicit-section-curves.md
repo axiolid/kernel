@@ -673,3 +673,24 @@ pair section, and trims were sampled that much too finely.
   and angle graphs and the sections in space take the same path.
 - **A distance.** The bound is one of distance from the chord, as `chord_bound2` states, and
   not of the difference at an equal parameter; for a graph the two differ by its slope.
+
+## Amendment 2026-12-23: two planes on a cone or a cylinder in closed form (#521)
+
+A block cut from a cone just past its axis took up to 13 s: its sides cut the cone in
+hyperbolas that turn within the distance `d` of the axis, and the chain spent its whole
+budget on each pair of them and then refused, for the box enclosures do not settle where the
+curve turns.
+
+- **Decision.** The roots of a plane along a plane section of a cylinder or a round cone are
+  those of the two planes' line on the carrier, a quadratic. They are taken from it with
+  outward rounded intervals, with the apex as the origin. The chain is asked only where that
+  is not certain: a discriminant of no certain sign (a tangent line, whose multiplicity the
+  chain knows), a root whose place on the stretch is in doubt, a stretch with a bridge.
+  Parallel planes, a block's opposite faces, are apart where their distance is more than
+  their tilt over the stretch.
+- **Rejected:** a larger budget or a better enclosure at the turn. The chain would still
+  search for what a square root gives.
+- **Effect.** `benches/cone_apex.rs`, for `d` of 1e-3, 1e-5, 1e-6 and 1e-9: 760 ms, 4.1 s,
+  8.9 s and 12.8 s before, 18, 173, 35 and 27 ms after, with the same results: the
+  volumes agree to their last bits, and the boolean at 1e-9 is refused by its assembly in both.
+- **Not covered:** a quadric's section by a second quadric or torus keeps the chain.

@@ -111,9 +111,7 @@
 //! family whose flattening is not certified
 //! ([`axiolid_reference::bound::certifies_flattening2`]: implicit and banked
 //! curves, a 3D intrinsic curve with torsion, other numerically evaluated
-//! curves), a point or arc-length trim selector, or a Cartesian preference,
-//! on a trim of a relation (#432), a trim across the closing joint of a
-//! closed composite (selectors against its sense, #433), a trim of a
+//! curves), a point or arc-length trim selector on a trim of an offset (#432), a trim of a
 //! composite measured in plan distance, holding an instanced curve or a
 //! p-curve, or ending inside an offset segment, an offset of a trimmed
 //! composite cut inside a piece whose length is a quadrature, a composite
@@ -226,8 +224,20 @@ fn node(
         return Err(too_deep());
     }
     match graph.get(id) {
-        Some(GeometryNode::Curve3(curve)) => atomic3(curve, window, chord, offset),
-        Some(GeometryNode::Curve2(curve)) => atomic2(curve, window, chord, offset),
+        Some(GeometryNode::Curve3(curve)) => round_the_seam(
+            StationCurve::Three(curve),
+            window,
+            chord,
+            options,
+            |window, chord| atomic3(curve, window, chord, offset),
+        ),
+        Some(GeometryNode::Curve2(curve)) => round_the_seam(
+            StationCurve::Two(curve),
+            window,
+            chord,
+            options,
+            |window, chord| atomic2(curve, window, chord, offset),
+        ),
         Some(GeometryNode::CurveRelation(relation)) => {
             curve_relation(graph, id, relation, window, chord, options, depth, offset)
         }
@@ -273,6 +283,31 @@ fn node(
             "a collection: a polyline is one curve, so compile each member on its own",
         )),
         other => Err(not_a_curve(id, other.is_some())),
+    }
+}
+
+/// An atomic curve over its `window` by `compile`, on either side of its seam where the
+/// window of a closed one runs through it (#524).
+fn round_the_seam(
+    curve: StationCurve<'_>,
+    window: Option<(Scalar, Scalar)>,
+    chord: Scalar,
+    options: &ExecutionOptions,
+    compile: impl Fn(Option<(Scalar, Scalar)>, Scalar) -> GeomResult<(Vec<Point3>, Scalar)>,
+) -> GeomResult<(Vec<Point3>, Scalar)> {
+    let round = window.and_then(|window| {
+        let seam = crate::station::Seam::of(curve)?;
+        seam.period_on(window).map(|_| seam.laps(window))
+    });
+    match round {
+        Some(laps) => joined(
+            chord,
+            options.tolerance().linear(),
+            0.0,
+            laps.len(),
+            |k, budget| compile(Some(laps[k]), budget),
+        ),
+        None => compile(window, chord),
     }
 }
 

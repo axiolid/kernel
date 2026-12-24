@@ -301,7 +301,8 @@ pub fn implicit_view(curve: &Curve3, span: Interval) -> Option<ImplicitSection3>
 /// its whole traced extent for an [`ImplicitSection3`]); the surface's
 /// equation on that carrier is a second field, and its roots along the
 /// curve are isolated with interval bounds by a Rolle chain on the
-/// derivatives along the curve (ADR 0077). A root where the second field
+/// derivatives along the curve (ADR 0077). Two planes on a cone or a cylinder meet it
+/// where their line does, in closed form, unless the line touches it (#521). A root where the second field
 /// changes sign is a crossing (multiplicity 1); a root of higher
 /// multiplicity, up to eight, is a touch or a flat crossing and reports its
 /// order; a curve on which the second field vanishes identically is
@@ -323,20 +324,28 @@ pub fn section_curve_surface_intersection(
         section_field(&view.carrier, surface).ok_or(ExactCurveRefusal::UnsupportedSurface)?;
     let own = &view.curve;
     // Contained: the second field vanishes along the whole curve, to the
-    // rounding of its own size.
-    let scale = 1e-9 * other.magnitude().max(1.0);
-    let samples: Vec<Scalar> = (0..=32)
-        .filter_map(|i| {
-            let p = own.point(own.end() * i as Scalar / 32.0)?;
-            Some(other.value(p))
-        })
-        .collect();
-    if samples.len() == 33 && samples.iter().all(|h| h.abs() <= scale) {
+    // rounding of its own size there. The coefficients' size is no measure of it: on a cone
+    // near flat it is the square of the slope, and a curve a metre off would pass (#470).
+    let vanishes = (0..=32).all(|i| {
+        own.point(own.end() * Scalar::from(i) / 32.0)
+            .is_some_and(|p| other.value(p).abs() <= 1e-9 * other.scale_at(p).max(1.0))
+    });
+    if vanishes {
         return Ok(ExactCurveIntersection::Contained);
     }
     let (pu, pv) = view.carrier.periodic();
     let closed = own.closure(pu, pv).is_some();
-    let roots = roots_along(own, &other, closed).map_err(|_| ExactCurveRefusal::Undecided)?;
+    // A plane section of a cone or a cylinder meets a second plane in closed form.
+    let conic = match (&view.carrier, surface) {
+        (Carrier::Ruled(carrier), Surface::Plane(_)) => {
+            crate::conic_roots::along_plane_section(carrier, own, &other)
+        }
+        _ => None,
+    };
+    let roots = match conic {
+        Some(roots) => roots.into_iter().map(|t| (t, 1)).collect(),
+        None => roots_along(own, &other, closed).map_err(|_| ExactCurveRefusal::Undecided)?,
+    };
     let mut hits = Vec::new();
     for (t, multiplicity) in roots {
         let Some(p) = own.point(t) else { continue };

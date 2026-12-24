@@ -52,10 +52,17 @@
 //! remove elements mark them removed instead of renumbering, so ids held by
 //! a caller stay valid across edits; [`HalfedgeMesh::compact`] renumbers
 //! densely and returns the mapping.
+//!
+//! # Data
+//!
+//! The mesh holds positions and links. Anything else a caller knows about a vertex, an edge, a
+//! face or a face's corner it holds in an [`ElementMap`] beside the mesh (#140).
 
 mod build;
 mod check;
 mod edit;
+mod map;
+mod remove;
 
 use core::fmt;
 
@@ -66,6 +73,7 @@ use crate::TriMesh;
 pub use build::HalfedgeBuildError;
 pub use check::HalfedgeInvariantError;
 pub use edit::HalfedgeEditError;
+pub use map::{ElementId, ElementMap};
 
 /// Sentinel for "no element" in the link arrays.
 const NONE: u32 = u32::MAX;
@@ -175,12 +183,35 @@ pub struct HalfedgeRemap {
     pub faces: Vec<Option<FaceId>>,
 }
 
+impl HalfedgeRemap {
+    /// New id of an old halfedge.
+    #[must_use]
+    pub fn halfedge(&self, old: HalfedgeId) -> Option<HalfedgeId> {
+        let edge = self.edges.get(old.index() / 2).copied().flatten()?;
+        Some(HalfedgeId(edge.0 * 2 + (old.0 & 1)))
+    }
+}
+
+/// A triangle mesh of the live elements and where it came from
+/// ([`HalfedgeMesh::export_tri_mesh`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TriMeshExport {
+    /// The mesh: positions and indices only.
+    pub mesh: TriMesh,
+    /// The vertex each position is.
+    pub vertices: Vec<VertexId>,
+    /// The halfedge each corner of the index buffer is the source of, in its face; the face is
+    /// the triangle's.
+    pub corners: Vec<HalfedgeId>,
+}
+
 impl HalfedgeMesh {
     /// Build from an indexed triangle mesh.
     ///
-    /// Vertex `i` is `mesh.positions[i]` and face `j` is triangle `j`.
-    /// Normals and attribute channels are not carried: the halfedge mesh is
-    /// connectivity plus positions.
+    /// Vertex `i` is `mesh.positions[i]` and face `j` is triangle `j`, and the corners of the
+    /// triangle are the sources of [`HalfedgeMesh::face_halfedges`], in order. Normals and
+    /// attribute channels are not carried: hold them in an [`ElementMap`] by vertex or by
+    /// halfedge, and lay them out again by [`HalfedgeMesh::export_tri_mesh`].
     ///
     /// # Errors
     ///
@@ -223,24 +254,40 @@ impl HalfedgeMesh {
     /// triangle; split it with [`HalfedgeMesh::split_face`] or
     /// [`HalfedgeMesh::split_face_diagonal`] first.
     pub fn to_tri_mesh(&self) -> Result<TriMesh, HalfedgeEditError> {
+        self.export_tri_mesh().map(|export| export.mesh)
+    }
+
+    /// [`HalfedgeMesh::to_tri_mesh`] with the vertex of each position and the halfedge of each
+    /// corner, by which values per vertex, corner or face are carried over.
+    ///
+    /// # Errors
+    ///
+    /// As [`HalfedgeMesh::to_tri_mesh`].
+    pub fn export_tri_mesh(&self) -> Result<TriMeshExport, HalfedgeEditError> {
         let mut remap = vec![NONE; self.positions.len()];
-        let mut positions = Vec::with_capacity(self.live_vertices);
-        for v in self.vertices() {
+        let vertices: Vec<VertexId> = self.vertices().collect();
+        let mut positions = Vec::with_capacity(vertices.len());
+        for v in &vertices {
             remap[v.index()] = positions.len() as u32;
             positions.push(self.positions[v.index()]);
         }
         let mut indices = Vec::with_capacity(self.live_faces * 3);
+        let mut corners = Vec::with_capacity(self.live_faces * 3);
         for f in self.faces() {
             let degree = self.face_degree(f);
             if degree != 3 {
                 return Err(HalfedgeEditError::NotATriangle { face: f, degree });
             }
-            let h = self.face_halfedge(f);
-            for corner in [self.source(h), self.target(h), self.target(self.next(h))] {
-                indices.push(remap[corner.index()]);
+            for h in self.face_halfedges(f) {
+                indices.push(remap[self.source(h).index()]);
+                corners.push(h);
             }
         }
-        Ok(TriMesh::new(positions, indices))
+        Ok(TriMeshExport {
+            mesh: TriMesh::new(positions, indices),
+            vertices,
+            corners,
+        })
     }
 
     // ---- counts -----------------------------------------------------------
@@ -547,7 +594,7 @@ impl HalfedgeMesh {
 
     /// Renumber live elements densely in their current order and drop the
     /// removed ones. Returns the old-to-new mapping so per-element data held
-    /// by a caller can follow.
+    /// by a caller can follow ([`ElementMap::compact`]).
     pub fn compact(&mut self) -> HalfedgeRemap {
         let vertices = dense_map(&self.vertex_live);
         let edges = dense_map(&self.edge_live);

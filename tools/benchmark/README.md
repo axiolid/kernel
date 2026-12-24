@@ -21,6 +21,7 @@ so it stays out of the release.
 | `benches/scenario.rs` | End-to-end cost through the public `axiolid::application` facade |
 | `benches/audit.rs` | How the mesh audit scales with triangle count |
 | `benches/exact_openings.rs` | Cost per placed opening cut exactly from a placed wall, by openings already cut (#228) |
+| `benches/cone_apex.rs` | A block cut exactly from a cone past its axis, from a millimetre to a nanometre, whose sides cut it in hyperbolas that turn within that (#521) |
 | `benches/boundary_distance.rs` | Exact boundary distance between building elements that touch or cross, and a control pair apart (#273); the same pairs at georeferenced coordinates (450012, 5599993), and two regular 8- and 128-gon prisms 1.1 m apart at the origin and there (#318) |
 | `benches/minkowski_plan.rs` | Time and peak memory of the exact Minkowski sum and erosion of a floor's walls by a 0.9 m square, against corner count (#292) |
 | `benches/minkowski_furniture.rs` | Time, peak memory and result hash of the exact Minkowski sum and erosion of furniture outlines by a 1.7 m by 0.9 m rectangle, axis-aligned and turned, against corner count (#344) |
@@ -29,8 +30,9 @@ so it stays out of the release.
 | `benches/triangulate_constraints.rs` | Planar triangulation of a jittered grid of 10k and 50k points with 4,950 and 12,432 zigzag breaklines, whose constraint recovery follows the edges a constraint crosses (#355) |
 | `benches/certified_length.rs` | Certified joint distances along an offset by distances beside an ellipse at window tolerances, `1e-6` to `1e-9` (#307) |
 | `benches/overlay_soup.rs` | The exact union of soups whose rings share no edges (2,000 random triangles, two 1000-gons) and of two meshes given as soups, against the grid backend `i_overlay` (#218) |
-| `benches/boolean_deviation.rs` | A boolean's mesh with and without its measured deviation report, for an all-planar wall less two doors, measured in both directions (#329), a wall with a round window (#314), and a box intersected with a bent tube that meets its face obliquely (#380) |
+| `benches/boolean_deviation.rs` | A boolean's mesh with and without its measured deviation report, for an all-planar wall less two doors, measured in both directions (#329), a wall with a round window (#314), a box intersected with a bent tube that meets its face obliquely (#380), and a wall whose top is warped by 0.02 mm less an opening flush with its sides or 0.03 mm out of them (#525, #526) |
 | `benches/overlay_slender.rs` | The plan footprint of `k` = 100, 200, 400 overlapping slender boxes: the soup's union with itself and its intersection with a 5 cm square, against `k` (#315) |
+| `benches/shared_volumes.rs` | The certified volume a column of 44 to 4,028 triangles shares with each of 200 small ones, both checked on every call and each prepared once (#527) |
 | `tests/scaling.rs` | Growth rate asserted from operation counts, run by `cargo test` |
 | `examples/filter_probe.rs` | Which `orient3d` inputs actually escalate past the floating-point filter |
 | `examples/grouping_probe.rs` | How much independent work the grouped wall subtraction exposes |
@@ -41,6 +43,7 @@ so it stays out of the release.
 cargo bench -p axiolid-benchmark --bench micro      # wall clock
 cargo bench -p axiolid-benchmark --bench scenario   # end to end
 cargo bench -p axiolid-benchmark --bench exact_openings  # exact placed openings
+cargo bench -p axiolid-benchmark --bench cone_apex  # a cone cut past its axis
 cargo bench -p axiolid-benchmark --bench boundary_distance  # touching elements
 cargo bench -p axiolid-benchmark --bench minkowski_plan  # plan morphology, time and peak memory
 cargo bench -p axiolid-benchmark --bench minkowski_furniture  # furniture morphology, time, memory, hash
@@ -51,6 +54,7 @@ cargo bench -p axiolid-benchmark --bench overlay_soup  # exact soup unions again
 cargo bench -p axiolid-benchmark --bench overlay_slender  # overlapping slender parts against their count
 cargo bench -p axiolid-benchmark --bench certified_length  # certified lengths at window tolerances
 cargo bench -p axiolid-benchmark --bench boolean_deviation  # a boolean's measured deviation report
+cargo bench -p axiolid-benchmark --bench shared_volumes  # one body's volumes shared with many
 scripts/bench-regression.sh                         # instruction counts
 cargo test -p axiolid-benchmark                     # scaling assertions
 ```

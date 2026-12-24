@@ -58,6 +58,13 @@
 //! sliver's area times its height, and the bound only ever narrows an
 //! interval that already holds the true value, so exactly coplanar faces
 //! cancel as before.
+//!
+//! # One solid against many (#527)
+//!
+//! Nearly all the time of one call goes into checking the two meshes, above all for
+//! self-intersections. A [`PreparedSolid`] is checked once and keeps its faces' shadows in
+//! a search tree. The sum is symmetric in the two solids, so the one with fewer faces is
+//! walked against the other's tree.
 
 use axiolid_core::{Aabb, Point2, Point3, Tolerance};
 use axiolid_exact::{certify, Arith, SignExpr};
@@ -66,6 +73,7 @@ use axiolid_heal::self_intersections;
 use axiolid_mesh::{audit_mesh, TriangleMeshView};
 use axiolid_spatial::{Bvh, SpatialIndex, SpatialItem};
 use core::ops::ControlFlow;
+use std::sync::Arc;
 
 /// A closed interval of volumes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -140,8 +148,39 @@ pub enum OverlapError {
 pub fn enclosed_volume<M: TriangleMeshView + ?Sized>(
     mesh: &M,
 ) -> Result<VolumeInterval, OverlapError> {
-    let solid = Solid::new(mesh, Operand::First, None)?;
-    Ok(clamp(solid.volume, 0.0, f64::INFINITY))
+    Ok(PreparedSolid::new(mesh)?.enclosed_volume())
+}
+
+/// A closed mesh checked once, for its volume shared with many others.
+///
+/// Holds what [`intersection_volume`] and [`difference_volume`] derive from a mesh, so
+/// that a query of one body against many checks each once. The mesh may be dropped.
+///
+/// ```
+/// use axiolid_core::Point3;
+/// use axiolid_inspect::PreparedSolid;
+/// use axiolid_mesh::TriMesh;
+///
+/// let corner = |s: f64| {
+///     let p = [Point3::ZERO, Point3::X * s, Point3::Y * s, Point3::Z * s];
+///     TriMesh::new(p.to_vec(), vec![0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3])
+/// };
+/// let body = PreparedSolid::new(&corner(1.0))?;
+/// for s in [0.25, 0.5] {
+///     let other = PreparedSolid::new(&corner(s))?;
+///     assert!(body.intersection_volume(&other).contains(s * s * s / 6.0));
+/// }
+/// # Ok::<(), axiolid_inspect::OverlapError>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct PreparedSolid {
+    /// The faces that cast a shadow, wound outward.
+    faces: Vec<Face>,
+    /// Their shadows, by index.
+    shadows: Arc<Bvh<u32>>,
+    volume: Iv,
+    /// The lowest corner.
+    base: f64,
 }
 
 /// The volume two closed meshes share, certified.
@@ -156,7 +195,7 @@ where
     B: TriangleMeshView + ?Sized,
 {
     let (a, b) = solids(first, second)?;
-    Ok(shared(&a, &b))
+    Ok(a.intersection_volume(&b))
 }
 
 /// The volume of the first mesh outside the second, certified.
@@ -170,37 +209,34 @@ where
     B: TriangleMeshView + ?Sized,
 {
     let (a, b) = solids(first, second)?;
-    let both = shared(&a, &b);
-    let rest = a.volume.sub(Iv::new(both.lower, both.upper));
-    Ok(clamp(rest, 0.0, a.volume.hi))
+    Ok(a.difference_volume(&b))
 }
 
-fn solids<A, B>(first: &A, second: &B) -> Result<(Solid, Solid), OverlapError>
+fn solids<A, B>(first: &A, second: &B) -> Result<(PreparedSolid, PreparedSolid), OverlapError>
 where
     A: TriangleMeshView + ?Sized,
     B: TriangleMeshView + ?Sized,
 {
-    let base = lowest(first).min(lowest(second));
-    let a = Solid::new(first, Operand::First, Some(base))?;
-    let b = Solid::new(second, Operand::Second, Some(base))?;
-    Ok((a, b))
-}
-
-/// The shared volume, clamped to what either solid holds.
-fn shared(a: &Solid, b: &Solid) -> VolumeInterval {
-    let total = pair_sum(&a.faces, &b.faces, a.base);
-    clamp(total, 0.0, a.volume.hi.min(b.volume.hi))
+    Ok((
+        PreparedSolid::checked(first, Operand::First)?,
+        PreparedSolid::checked(second, Operand::Second)?,
+    ))
 }
 
 /// `sum over f, g of  s_f s_g * integral over f' and g' of (min(h_f, h_g) - base)`,
 /// unclamped.
 pub(crate) fn pair_sum(first: &[Face], second: &[Face], base: f64) -> Iv {
-    let items: Vec<SpatialItem<u32>> = second
-        .iter()
-        .enumerate()
-        .map(|(i, f)| SpatialItem::new(i as u32, f.shadow()))
-        .collect();
-    let bvh = Bvh::build(items);
+    sum_over(first, second, &shadows(second), base)
+}
+
+/// The shadows of `faces`, by index.
+fn shadows(faces: &[Face]) -> Bvh<u32> {
+    let items = faces.iter().enumerate();
+    Bvh::build(items.map(|(i, f)| SpatialItem::new(i as u32, f.shadow())))
+}
+
+/// [`pair_sum`] with the shadows of `second`.
+fn sum_over(first: &[Face], second: &[Face], bvh: &Bvh<u32>, base: f64) -> Iv {
     let mut total = Iv::point(0.0);
     for f in first {
         bvh.visit_aabb(&f.shadow(), &mut |j: &u32| {
@@ -299,17 +335,46 @@ impl Face {
     }
 }
 
-struct Solid {
-    faces: Vec<Face>,
-    volume: Iv,
-    base: f64,
-}
+impl PreparedSolid {
+    /// Checks `mesh` and prepares it. Either winding is accepted.
+    ///
+    /// # Errors
+    ///
+    /// As [`enclosed_volume`]; the operand named is [`Operand::First`].
+    pub fn new<M: TriangleMeshView + ?Sized>(mesh: &M) -> Result<Self, OverlapError> {
+        Self::checked(mesh, Operand::First)
+    }
 
-impl Solid {
-    fn new<M: TriangleMeshView + ?Sized>(
+    /// The volume the solid encloses, as [`enclosed_volume`].
+    #[must_use]
+    pub fn enclosed_volume(&self) -> VolumeInterval {
+        clamp(self.volume, 0.0, f64::INFINITY)
+    }
+
+    /// The volume the two solids share, as [`intersection_volume`].
+    #[must_use]
+    pub fn intersection_volume(&self, other: &Self) -> VolumeInterval {
+        let (few, many) = if other.faces.len() < self.faces.len() {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let base = self.base.min(other.base);
+        let total = sum_over(&few.faces, &many.faces, &many.shadows, base);
+        clamp(total, 0.0, self.volume.hi.min(other.volume.hi))
+    }
+
+    /// The volume of the solid outside `other`, as [`difference_volume`].
+    #[must_use]
+    pub fn difference_volume(&self, other: &Self) -> VolumeInterval {
+        let both = self.intersection_volume(other);
+        let rest = self.volume.sub(Iv::new(both.lower, both.upper));
+        clamp(rest, 0.0, self.volume.hi)
+    }
+
+    fn checked<M: TriangleMeshView + ?Sized>(
         mesh: &M,
         operand: Operand,
-        base: Option<f64>,
     ) -> Result<Self, OverlapError> {
         if (0..mesh.position_count()).any(|i| !mesh.position(i).is_finite()) {
             return Err(OverlapError::NonFinite { operand });
@@ -323,7 +388,7 @@ impl Solid {
                 triangles: [pair.first, pair.second],
             });
         }
-        let base = base.unwrap_or_else(|| lowest(mesh));
+        let base = lowest(mesh);
         let mut faces = faces_as_given(mesh);
         let mut volume = signed_volume(&faces, base);
         // Wound inward: turn every face over.
@@ -336,6 +401,7 @@ impl Solid {
             return Err(OverlapError::NoVolume { operand });
         }
         Ok(Self {
+            shadows: Arc::new(shadows(&faces)),
             faces,
             volume,
             base,

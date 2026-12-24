@@ -34,7 +34,7 @@ MUTANTS = [
      "        Some(range) => range_on_periodic_arc((lo, hi), total, range, tolerance),\n    }\n}\n\n/// The fallback",
      "        Some((s, e)) => Ok((s.min(e).max(0.0), s.max(e))),\n    }\n}\n\n/// The fallback"),
     ("a window on the trim has no period", T,
-     "            Ok((round, (round.1 > hi).then_some(hi)))\n", "            Ok((round, None))\n"),
+     "            Ok((round, (round.1 > hi).then_some(length)))\n", "            Ok((round, None))\n"),
     ("a selector at the end does not name the joint", T,
      "        (false, true) => (0.0, x),\n", "        (false, true) => (y, length),\n"),
     ("a selector at the start does not name the joint", T,

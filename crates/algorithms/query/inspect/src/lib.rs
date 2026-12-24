@@ -13,6 +13,7 @@ pub mod clearance;
 pub mod containment;
 pub mod coplanar;
 pub mod genus;
+pub mod homotopy;
 pub mod overlap;
 pub mod planes;
 pub mod sheet;
@@ -26,8 +27,10 @@ pub use clearance::{min_gap, surface_gap};
 pub use containment::{contains, winding_number};
 pub use coplanar::{near_coplanar, NearCoplanar};
 pub use genus::{genus, GenusError};
+pub use homotopy::{PathError, PathHomotopy};
 pub use overlap::{
-    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, VolumeInterval,
+    difference_volume, enclosed_volume, intersection_volume, Operand, OverlapError, PreparedSolid,
+    VolumeInterval,
 };
 pub use planes::{detect_planes, DetectedPlane, PlaneError, PlaneTolerance};
 pub use sheet::{thin_sheet, ThinSheet};

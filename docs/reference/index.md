@@ -19,11 +19,11 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | Crate | Role | Latest release | Description |
 | --- | --- | --- | --- |
 | [`axiolid-brep`](./crates/axiolid-brep) | `representation.composed` | 0.3.7 | Exact analytic B-rep result contracts over neutral topology |
-| [`axiolid-curve`](./crates/axiolid-curve) | `representation.atomic` | 0.3.12 | Exact, format-neutral curve values: lines, conics, B-splines, natural-equation and elevated curves. |
+| [`axiolid-curve`](./crates/axiolid-curve) | `representation.atomic` | 0.3.13 | Exact, format-neutral curve values: lines, conics, B-splines, natural-equation and elevated curves. |
 | [`axiolid-field`](./crates/axiolid-field) | `representation.sampled` | 0.3.4 | Frame-neutral layered spatial-field values and validated sampling configuration. |
 | [`axiolid-fixtures`](./crates/axiolid-fixtures) | `representation.fixtures` | 0.3.3 | Shared adversarial and degenerate geometry fixtures with provenance |
 | [`axiolid-linear`](./crates/axiolid-linear) | `representation.atomic` | 0.3.5 | Format-neutral line, ray, segment, and polyline representations |
-| [`axiolid-mesh`](./crates/axiolid-mesh) | `representation.discrete` | 0.3.6 | Triangle meshes: the discrete representation every backend consumes. |
+| [`axiolid-mesh`](./crates/axiolid-mesh) | `representation.discrete` | 0.3.7 | Triangle meshes: the discrete representation every backend consumes. |
 | [`axiolid-model`](./crates/axiolid-model) | `representation.graph` | 0.3.19 | Format-neutral geometry item tree. The currency between a format reader and a kernel. |
 | [`axiolid-pointcloud`](./crates/axiolid-pointcloud) | `representation.discrete` | 0.3.4 | Portable point-sampled geometry values with optional per-point channels. |
 | [`axiolid-primitive`](./crates/axiolid-primitive) | `representation.atomic` | 0.3.5 | Exact parametric primitive solids used as CSG leaves |
@@ -53,27 +53,27 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | --- | --- | --- | --- |
 | [`axiolid-arrangement`](./crates/axiolid-arrangement) | `algorithm.planar` | 0.3.3 | Editable planar subdivision with persistent half-edge topology |
 | [`axiolid-brep-audit`](./crates/axiolid-brep-audit) | `algorithm.repair` | 0.3.4 | Geometric consistency auditing for exact boundary representations |
-| [`axiolid-brep-boolean`](./crates/axiolid-brep-boolean) | `algorithm.construction` | 0.1.16 | General exact B-rep booleans over analytic faces (ADR 0075) |
+| [`axiolid-brep-boolean`](./crates/axiolid-brep-boolean) | `algorithm.construction` | 0.1.17 | General exact B-rep booleans over analytic faces (ADR 0075) |
 | [`axiolid-collide`](./crates/axiolid-collide) | `algorithm.query` | 0.3.3 | Convex collision queries: separating axis, overlap, and separation distance |
 | [`axiolid-constraint2d`](./crates/axiolid-constraint2d) | `algorithm.planar` | 0.1.3 | Apollonius and tangent-circle constructions: circles tangent to three points, lines or circles in any combination |
-| [`axiolid-construct`](./crates/axiolid-construct) | `algorithm.construction` | 0.4.2 | Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping |
-| [`axiolid-decimate`](./crates/axiolid-decimate) | `algorithm.discrete` | 0.3.4 | Edge-collapse mesh decimation with a bounded, reported deviation |
+| [`axiolid-construct`](./crates/axiolid-construct) | `algorithm.construction` | 0.4.3 | Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping |
+| [`axiolid-decimate`](./crates/axiolid-decimate) | `algorithm.discrete` | 0.3.5 | Edge-collapse mesh decimation with a bounded, reported deviation |
 | [`axiolid-decompose`](./crates/axiolid-decompose) | `algorithm.discrete` | 0.3.3 | Convex decomposition of a solid, exact or approximate and always labelled |
-| [`axiolid-evaluate`](./crates/axiolid-evaluate) | `algorithm.parametric` | 0.3.27 | Analytic and spline curve/surface evaluation, jets, and inversion |
+| [`axiolid-evaluate`](./crates/axiolid-evaluate) | `algorithm.parametric` | 0.3.28 | Analytic and spline curve/surface evaluation, jets, and inversion |
 | [`axiolid-exact`](./crates/axiolid-exact) | `algorithm.reference` | 0.1.5 | Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c) |
 | [`axiolid-exact-arrangement`](./crates/axiolid-exact-arrangement) | `algorithm.planar` | 0.1.3 | Exact arrangement of straight segments on rational points, with face tracing |
 | [`axiolid-field-ops`](./crates/axiolid-field-ops) | `algorithm.sampled` | 0.3.4 | Sampling, morphology, clearance, and navigation over Axiolid layered fields. |
 | [`axiolid-heal`](./crates/axiolid-heal) | `algorithm.repair` | 0.3.4 | Explicit diagnosis and opt-in repair contracts for dirty geometry |
 | [`axiolid-height-field`](./crates/axiolid-height-field) | `algorithm.planar` | 0.1.0 | Exact envelopes of piecewise-linear height fields, their switch curves and the solids between them |
 | [`axiolid-hidden-lines`](./crates/axiolid-hidden-lines) | `algorithm.discrete` | 0.1.7 | Exact scalar hidden-line drawings of triangle meshes in orthographic and perspective views, and visible face regions in orthographic views |
-| [`axiolid-inspect`](./crates/axiolid-inspect) | `algorithm.query` | 0.3.13 | Mesh queries: clearance, containment, ray casting, and genus |
+| [`axiolid-inspect`](./crates/axiolid-inspect) | `algorithm.query` | 0.3.14 | Mesh queries: clearance, containment, ray casting, and genus |
 | [`axiolid-levelset`](./crates/axiolid-levelset) | `algorithm.sampled` | 0.3.3 | Level-set extraction: a closed manifold mesh from a sampled scalar field |
 | [`axiolid-linear-intersection`](./crates/axiolid-linear-intersection) | `algorithm.query` | 0.3.3 | Portable, deterministic intersections for linear geometry |
 | [`axiolid-measure`](./crates/axiolid-measure) | `algorithm.query` | 0.3.18 | Metric properties: area, volume, centroid, moments of inertia. |
 | [`axiolid-minkowski`](./crates/axiolid-minkowski) | `algorithm.discrete` | 0.3.3 | Minkowski sum and difference of planar-faced solids |
 | [`axiolid-numeric`](./crates/axiolid-numeric) | `algorithm.numeric` | 0.1.4 | Numeric substrate: bracketed and polynomial root finding, adaptive quadrature, dense least squares, and minimisation, each with error estimates |
-| [`axiolid-nurbs`](./crates/axiolid-nurbs) | `algorithm.parametric` | 0.3.11 | General polynomial and rational B-spline analysis and transformation algorithms |
-| [`axiolid-overlay`](./crates/axiolid-overlay) | `algorithm.planar` | 0.4.4 | Deterministic validated planar overlay contract |
+| [`axiolid-nurbs`](./crates/axiolid-nurbs) | `algorithm.parametric` | 0.3.12 | General polynomial and rational B-spline analysis and transformation algorithms |
+| [`axiolid-overlay`](./crates/axiolid-overlay) | `algorithm.planar` | 0.4.5 | Deterministic validated planar overlay contract |
 | [`axiolid-predicates`](./crates/axiolid-predicates) | `algorithm.reference` | 0.3.5 | Certified exact-arithmetic geometric predicates |
 | [`axiolid-project`](./crates/axiolid-project) | `algorithm.planar` | 0.4.0 | Projection of triangle meshes onto a plane, and prism intersection |
 | [`axiolid-ray-mesh`](./crates/axiolid-ray-mesh) | `algorithm.query` | 0.4.2 | Narrow-phase ray/triangle-mesh nearest-hit intersection |
@@ -82,7 +82,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-route`](./crates/axiolid-route) | `algorithm.planar` | 0.4.0 | Exact planar shortest path over a visibility graph |
 | [`axiolid-spatial`](./crates/axiolid-spatial) | `algorithm.query` | 0.3.8 | Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates. |
 | [`axiolid-tetrahedralize`](./crates/axiolid-tetrahedralize) | `algorithm.discrete` | 0.1.2 | Exact 3D Delaunay tetrahedralization with symbolic perturbation |
-| [`axiolid-triangulate`](./crates/axiolid-triangulate) | `algorithm.planar` | 0.3.8 | Constrained Delaunay triangulation with bounded quality refinement |
+| [`axiolid-triangulate`](./crates/axiolid-triangulate) | `algorithm.planar` | 0.3.9 | Constrained Delaunay triangulation with bounded quality refinement |
 
 ## Providers
 
@@ -98,7 +98,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-backend-cpu`](./crates/axiolid-backend-cpu) | `execution.context` | 0.3.4 | Portable and runtime-optimized CPU execution context for Axiolid geometry |
 | [`axiolid-backend-gpu`](./crates/axiolid-backend-gpu) | `execution.context` | 0.3.3 | GPU executor adapter contract for batched Axiolid geometry |
 | [`axiolid-dispatch`](./crates/axiolid-dispatch) | `execution.dispatch` | 0.3.15 | Provider registration, ordering, fallback, and execution policy |
-| [`axiolid-mesh-compile`](./crates/axiolid-mesh-compile) | `execution.orchestration` | 0.3.59 | Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch. |
+| [`axiolid-mesh-compile`](./crates/axiolid-mesh-compile) | `execution.orchestration` | 0.3.60 | Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch. |
 
 ## Facade
 

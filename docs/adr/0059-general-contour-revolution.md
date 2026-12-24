@@ -232,3 +232,32 @@ refused. The exact compiler uses it and reports the move as a
 | Read residues inside `revolve_profile_exact` | It promises the input as given and has no way to say otherwise. |
 | Read up to the linear tolerance | A tilt within an angular tolerance moves geometry by its reach, 14 mm over 10 m at 1.4 mrad; and a corner a micrometre off the axis is a pinhole somebody may have drawn. |
 | Report through a new type in construct | The reading is one length. The boolean's report already has a kind for each thing read and is what consumers widen by. |
+
+## Amendment 2026-12-23: an edge a hair from level (#470)
+
+A rectangle turned about an axis tilted by a milliradian has four walls that are cones. The
+revolver called an edge whose ends differ by no more than the tolerance in radius a cylinder,
+and in height a plane, and left its circles and corners where they are: a B-rep built as exact
+was off its own surfaces by up to the tolerance, and said nothing. The boolean, which reads two
+features as one or as apart, found the corners apart and refused the cut.
+
+- **Decision.** Such an edge is level only within the rounding of its coordinates, the gate of a
+  sphere's centre, and otherwise sweeps its cone, in a whole turn and in a partial one.
+- **The parameters of a steep cone's ends** are read from its radius. `tan` of an angle near a
+  right one loses the last digits of the slope. At the true height the circle would be a
+  nanometre off the cone's parameters; at the height the radius gives it is off the cone by its
+  rise times those digits.
+- **The steepest cone** has a slope of `2^20`. A point's rounding along it is a million times its
+  own, and past it an inverted point and a traced section have too few digits to be told from
+  their neighbours. `revolve_profile_exact` refuses such an edge by name.
+- **`revolve_profile_within_rounding`** reads an edge past that slope, or as near to parallel, as
+  level, moves the corners with it, and adds the moves to what it reports. The exact compiler
+  uses it, so an axis tilted by a rounded matrix still cuts as an upright one, and the report
+  says by how much it was moved.
+- **Downstream,** three places measured an equation on such a cone by its coefficients, which are
+  the slope squared, or a point by its height. They now read the size of the equation's terms
+  where the curve runs, and the foot of the point on the slant.
+- **Rejected:** keeping the snap and moving the corners onto the surface. It moves geometry by up
+  to the tolerance inside a function that promises the input as given.
+- **Tests and probe.** `revolve_axis_exact.rs`, the ring groove of `boolean_deviation.rs`, and
+  `scripts/probe_slight_tilt_mutants.py`.
