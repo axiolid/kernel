@@ -474,6 +474,7 @@ graph TD
     axiolid_tetrahedralize --> axiolid_exact
     axiolid_tetrahedralize --> axiolid_guarantees
     axiolid_tetrahedralize --> axiolid_predicates
+    axiolid_tetrahedralize --> axiolid_spatial
     axiolid_topology --> axiolid_core
     axiolid_triangulate --> axiolid_core
     axiolid_triangulate --> axiolid_guarantees

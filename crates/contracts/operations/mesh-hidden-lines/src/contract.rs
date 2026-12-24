@@ -92,6 +92,11 @@ pub struct HiddenLineMesh<'a> {
     /// [`Occlusion::SeeThrough`] flag the outcome is exactly that of
     /// [`TriangleOcclusion::AllOpaque`].
     pub occlusion: TriangleOcclusion<'a>,
+    /// Whether two triangles of the mesh may cross: `false` declares that none
+    /// do, and [`MeshHiddenLines::cut_lines`] then looks for crossings with
+    /// other meshes only (#546). The declaration is not checked. A crossing
+    /// within a mesh so declared is not listed.
+    pub may_cross_itself: bool,
 }
 
 impl<'a> HiddenLineMesh<'a> {
@@ -104,7 +109,15 @@ impl<'a> HiddenLineMesh<'a> {
             mesh,
             groups: FaceGroups::Single,
             occlusion: TriangleOcclusion::AllOpaque,
+            may_cross_itself: true,
         }
+    }
+
+    /// Declare that no two triangles of the mesh cross, as of one part modelled
+    /// as one closed surface. See [`may_cross_itself`](Self::may_cross_itself).
+    pub const fn not_crossing_itself(mut self) -> Self {
+        self.may_cross_itself = false;
+        self
     }
 
     /// Give every triangle its own [`Occlusion`]; `occlusion.len()` must equal
@@ -630,7 +643,9 @@ pub trait MeshHiddenLines: Backend {
     /// listed. The provider obligations of [`hidden_lines`](Self::hidden_lines)
     /// apply, and `request.limits` bounds the pairs of triangles examined with
     /// those of a line and a triangle, and the pieces returned ([`CutLine`](crate::CutLine)
-    /// states the rest).
+    /// states the rest). Pairs within a mesh that is declared
+    /// [`not_crossing_itself`](HiddenLineMesh::not_crossing_itself) are neither
+    /// examined nor counted.
     ///
     /// The default returns [`GeomError::Unsupported`], so a provider written
     /// before the operation existed does not claim it. One that implements it

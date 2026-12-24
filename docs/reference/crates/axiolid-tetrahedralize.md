@@ -8,7 +8,7 @@ Exact 3D Delaunay tetrahedralization with symbolic perturbation.
 
 | | |
 | --- | --- |
-| Latest release | 0.1.3 (2026-12-24) |
+| Latest release | 0.1.4 (2026-12-24) |
 | crates.io | [`axiolid-tetrahedralize`](https://crates.io/crates/axiolid-tetrahedralize) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_tetrahedralize/index.html) · [docs.rs](https://docs.rs/axiolid-tetrahedralize) |
@@ -32,19 +32,17 @@ are not recovered.
 - [`axiolid-exact`](./axiolid-exact)
 - [`axiolid-guarantees`](./axiolid-guarantees)
 - [`axiolid-predicates`](./axiolid-predicates)
+- [`axiolid-spatial`](./axiolid-spatial)
 
 ## Changes
 
-Latest release, 0.1.3 (2026-12-24):
+Latest release, 0.1.4 (2026-12-24):
 
 ### Added
 
-- `conforming_delaunay`: a Delaunay tetrahedralization with a given surface among its faces, with
-  points added where it needs them, and how often the surface winds round each tetrahedron (#126).
-- `Regular3`: the regular triangulation of points with weights, exact, with the hidden points
-  named (#126).
-- `PowerDiagram3` and `PowerDiagram2`: Voronoi and power diagrams in space and in the plane, cell by
-  cell in a box (#128).
-- `alpha_shape3`: the alpha shape of points in space, with its closed surface (#128).
+- `alpha_wrap`: a closed two-manifold round any triangles, however broken, at an offset from them and
+  closed over holes narrower than a ball of a radius given (#128).
+- `tetrahedral_mesh`: the inside of a closed surface as tetrahedra of bounded size, evenness and
+  angle, with those over a bound listed (#127, ADR 0118).
 
 Full history: [`crates/algorithms/discrete/tetrahedralize/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/tetrahedralize/CHANGELOG.md)

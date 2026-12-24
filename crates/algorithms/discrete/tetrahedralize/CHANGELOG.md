@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
+### Added
+
+- `alpha_wrap`: a closed two-manifold round any triangles, however broken, at an offset from them and
+  closed over holes narrower than a ball of a radius given (#128).
+- `tetrahedral_mesh`: the inside of a closed surface as tetrahedra of bounded size, evenness and
+  angle, with those over a bound listed (#127, ADR 0118).
+
 ## [0.1.3] - 2026-12-24
 
 ### Added

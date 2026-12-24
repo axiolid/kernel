@@ -168,6 +168,10 @@ name = "station_quadrature"
 harness = false
 
 [[bench]]
+name = "cut_lines"
+harness = false
+
+[[bench]]
 name = "visible_site"
 harness = false
 

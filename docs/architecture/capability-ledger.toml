@@ -73,20 +73,6 @@ effort = "Medium"
 number = 124
 
 [[issue]]
-key = "tet-meshing"
-title = "Tetrahedral volume meshing with quality bounds"
-priority = "Low"
-effort = "High"
-number = 127
-
-[[issue]]
-key = "voronoi-alpha"
-title = "Voronoi and power diagrams, alpha shapes and alpha wrapping"
-priority = "Low"
-effort = "Medium"
-number = 128
-
-[[issue]]
 key = "mesh-hole-subdivision"
 title = "Mesh hole filling with fairing, and subdivision surfaces"
 priority = "Medium"
@@ -886,12 +872,11 @@ cgal = ["Constrained_triangulation_3"]
 id = "E5"
 area = "triangulation"
 name = "volume (tetrahedral) meshing"
-level = "absent"
-summary = "No tet-mesh generator; no TetMesh type exists in representations."
-evidence = []
+level = "implemented"
+summary = "tetrahedral_mesh fills a closed surface, with cavities and nested solids, by Delaunay refinement (Shewchuk 1998, ADR 0118): every tetrahedron's sphere is no larger than a radius and no larger than a multiple of its shortest edge, and no angle between its faces is less than one given, down to a least size at sharp edges; tetrahedra over a bound are listed. The input's corners stay and its faces are only cut. An angle of 15 degrees was reached for every shape tried without sharp edges, which nothing proves. Not covered: sizes that vary over space, input that is a smooth or implicit surface (E6), several materials in one mesh, and remeshing a tetrahedral mesh."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/mesh.rs::tetrahedral_mesh", "crates/algorithms/discrete/tetrahedralize/tests/mesh.rs", "scripts/probe_tetrahedral_mesh_mutants.py"]
 occt = []
 cgal = ["Mesh_3", "Tetrahedral_remeshing"]
-issue = "tet-meshing"
 
 [[capability]]
 id = "E6"
@@ -908,12 +893,11 @@ cgal = ["Surface_mesher", "Mesh_3"]
 id = "E7"
 area = "triangulation"
 name = "alpha shapes / alpha wrap"
-level = "narrow"
-summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). alpha_shape3 is the same in space: the Delaunay tetrahedra whose spheres are no larger than the radius, compared exactly, with their closed surface (#128). Not covered: alpha wrapping, a shape's isolated edges and faces, weighted points, and the family of shapes over all radii."
-evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/alpha.rs::alpha_shape3", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py"]
+level = "implemented"
+summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). alpha_shape3 is the same in space: the Delaunay tetrahedra whose spheres are no larger than the radius, compared exactly, with their closed surface (#128). alpha_wrap gives a closed two-manifold round any triangles, open, crossing, doubled or flat, at an offset from them, with holes a ball of the radius does not fit into closed over (Portaneri et al. 2022); no cell that touches the input is carved, which is decided exactly, so the input is always inside. Not covered: a shape's isolated edges and faces, weighted points, the family of shapes over all radii, and wrapping in the plane."
+evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/alpha.rs::alpha_shape3", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/wrap.rs::alpha_wrap", "crates/algorithms/discrete/tetrahedralize/tests/wrap.rs", "scripts/probe_wrap_mutants.py"]
 occt = []
 cgal = ["Alpha_shapes_2", "Alpha_shapes_3", "Alpha_wrap_2", "Alpha_wrap_3"]
-issue = "voronoi-alpha"
 
 [[capability]]
 id = "E8"

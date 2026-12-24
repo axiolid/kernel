@@ -256,10 +256,10 @@
       "description": "Exact scalar hidden-line drawings of triangle meshes in orthographic and perspective views, and visible face regions in orthographic views",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/hidden-lines",
-      "released": "0.1.8",
-      "released_date": "2026-12-23",
+      "released": "0.1.9",
+      "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.1.8"
+      "version": "0.1.9"
     },
     "axiolid-inspect": {
       "description": "Mesh queries: clearance, containment, ray casting, and genus",
@@ -373,10 +373,10 @@
       "description": "Portable hidden-line drawing request, result, and conformance contract for triangle meshes",
       "layer": "contracts",
       "path": "crates/contracts/operations/mesh-hidden-lines",
-      "released": "0.1.9",
-      "released_date": "2026-12-23",
+      "released": "0.1.10",
+      "released_date": "2026-12-24",
       "role": "contract.operation",
-      "version": "0.1.9"
+      "version": "0.1.10"
     },
     "axiolid-mesh-section-contract": {
       "description": "Portable mesh plane-section request, result, and evidence contract",
@@ -562,10 +562,10 @@
       "description": "Exact 3D Delaunay tetrahedralization with symbolic perturbation",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/tetrahedralize",
-      "released": "0.1.3",
+      "released": "0.1.4",
       "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.1.3"
+      "version": "0.1.4"
     },
     "axiolid-topology": {
       "description": "Typed-handle B-rep topology independent of curve and surface implementations",

@@ -733,3 +733,109 @@ fn the_limits_bound_the_search_and_the_output() {
         GeomError::BudgetExceeded { resource: "memory" }
     );
 }
+
+/// Boxes about a grid, some through each other: declared, none of them asks for its own pairs, and
+/// the lines are the same (#546).
+#[test]
+fn meshes_that_do_not_cross_themselves_are_not_searched() {
+    let mut state = 546_u64;
+    let mut below = |n: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) % n) as f64
+    };
+    let boxes: Vec<TriMesh> = (0..40)
+        .map(|_| {
+            let lo = Point3::new(below(12), below(12), below(12)) * 0.5;
+            let hi = lo + Vec3::new(1.0 + below(5), 1.0 + below(5), 1.0 + below(5)) * 0.35;
+            box_mesh(lo.to_array(), hi.to_array())
+        })
+        .collect();
+    let plain = solids(&boxes);
+    let declared: Vec<_> = plain
+        .iter()
+        .map(|mesh| mesh.not_crossing_itself())
+        .collect();
+    // Every other one, so that a mesh that asks and one that does not meet both ways.
+    let mixed: Vec<_> = plain
+        .iter()
+        .enumerate()
+        .map(|(k, mesh)| {
+            if k % 2 == 0 {
+                *mesh
+            } else {
+                mesh.not_crossing_itself()
+            }
+        })
+        .collect();
+    for frame in [plan_frame(), isometric_frame(Point3::ZERO)] {
+        let view = View::new(frame);
+        let all = cut(&plain, view);
+        assert!(all.lines.len() > 20, "{}", all.lines.len());
+        for meshes in [&declared, &mixed] {
+            let found = cut(meshes, view);
+            assert_eq!(found.lines, all.lines);
+            assert!(found.evidence.candidate_pairs < all.evidence.candidate_pairs);
+        }
+    }
+
+    // Apart, they cost nothing at all.
+    let apart: Vec<TriMesh> = (0..9)
+        .map(|k| {
+            let x = f64::from(k) * 2.0;
+            box_mesh([x, 0.0, 0.0], [x + 1.0, 1.0, 1.0])
+        })
+        .collect();
+    let apart: Vec<_> = solids(&apart)
+        .iter()
+        .map(|mesh| mesh.not_crossing_itself())
+        .collect();
+    let none = CutLineSelection::all().with_caps(false);
+    let mut limits = LIMITS;
+    limits.max_candidate_pairs = 0;
+    let found = try_cut(
+        &ScalarHiddenLines::new(),
+        &apart,
+        View::new(plan_frame()),
+        none,
+        limits,
+        &options(),
+    );
+    let found = found.expect("no pair to examine");
+    assert_eq!((found.lines.len(), found.evidence.candidate_pairs), (0, 0));
+}
+
+/// A mesh that crosses itself: listed as before, left out when it is declared not to, and its
+/// crossings with another mesh stay.
+#[test]
+fn a_declared_mesh_keeps_its_crossings_with_others() {
+    let [post, slab] = post_through_slab();
+    let mut both = post.clone();
+    let from = both.positions.len() as u32;
+    both.positions.extend(&slab.positions);
+    both.indices.extend(slab.indices.iter().map(|k| k + from));
+    let sheet = TriMesh::new(
+        [[-9.0, -9.0, 0.3], [9.0, -9.0, 0.4], [0.0, 9.0, 0.5]]
+            .map(Point3::from)
+            .to_vec(),
+        vec![0, 1, 2],
+    );
+    let own = HiddenLineMesh::new(MeshId(1), MeshRole::Solid, &both);
+    let other = HiddenLineMesh::new(MeshId(2), MeshRole::Sheet, &sheet);
+    let view = View::new(plan_frame());
+    let within = |outcome: &CutLineOutcome| {
+        let same = |line: &&CutLine| match line.source {
+            CutLineSource::Intersection { first, second } => first.mesh == second.mesh,
+            _ => false,
+        };
+        let count = outcome.lines.iter().filter(same).count();
+        (count, outcome.lines.len() - count)
+    };
+    let all = within(&cut(&[own, other], view));
+    assert!(all.0 > 0 && all.1 > 0, "{all:?}");
+    assert_eq!(
+        within(&cut(&[own.not_crossing_itself(), other], view)),
+        (0, all.1)
+    );
+}
