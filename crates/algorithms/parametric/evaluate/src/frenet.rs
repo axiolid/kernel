@@ -45,8 +45,8 @@
 //! rather than folded into the rotation step.
 
 use axiolid_contracts::{BackendId, GeomError, GeomResult, Operation};
-use axiolid_core::{Frame3, Point3, Scalar, Vec3};
-use axiolid_curve::Intrinsic3;
+use axiolid_core::{Frame2, Frame3, Point2, Point3, Scalar, Vec2, Vec3};
+use axiolid_curve::{CurvatureLaw, Intrinsic2, Intrinsic3};
 
 use crate::arc_length::harmonic_phase;
 
@@ -170,24 +170,45 @@ fn exp_skew(w: Vec3) -> Rotation {
     }
 }
 
+/// Both laws on a stretch between seams: each a law that is not in pieces, and
+/// the arc length its own starts at.
+#[derive(Clone, Copy)]
+struct Stretch<'a> {
+    curvature: (Scalar, &'a CurvatureLaw),
+    torsion: (Scalar, &'a CurvatureLaw),
+}
+
+/// The laws that are not in pieces within a law, and where each starts.
+fn leaves<'a>(law: &'a CurvatureLaw, from: Scalar, out: &mut Vec<(Scalar, &'a CurvatureLaw)>) {
+    match law {
+        CurvatureLaw::Piecewise { breaks, laws } if !laws.is_empty() => {
+            for (index, piece) in laws.iter().enumerate() {
+                let start = index.checked_sub(1).map_or(0.0, |before| breaks[before]);
+                leaves(piece, from + start, out);
+            }
+        }
+        _ => out.push((from, law)),
+    }
+}
+
 /// The Frenet rotation-rate vector at arc length `s`.
 ///
 /// `skew(omega)` is the Frenet matrix: the tangent turns toward the normal at
 /// rate `k`, and the normal turns toward the binormal at rate `tau`.
-fn omega_at(curve: &Intrinsic3, s: Scalar) -> GeomResult<Vec3> {
-    let k = law_at(&curve.curvature, s)?;
-    let tau = law_at(&curve.torsion, s)?;
+fn omega_at(on: &Stretch, s: Scalar) -> GeomResult<Vec3> {
+    let k = law_at(on.curvature.1, s - on.curvature.0)?;
+    let tau = law_at(on.torsion.1, s - on.torsion.0)?;
     Ok(Vec3::new(tau, 0.0, k))
 }
 
 /// Value of a scalar law at `s`, by differentiating its exact integral.
-fn law_at(law: &axiolid_curve::CurvatureLaw, s: Scalar) -> GeomResult<Scalar> {
+fn law_at(law: &CurvatureLaw, s: Scalar) -> GeomResult<Scalar> {
     law_value(law, s).ok_or_else(|| invalid("law is not defined at that arc length"))
 }
 
 /// Pointwise value of a `CurvatureLaw`.
-pub(crate) fn law_value(law: &axiolid_curve::CurvatureLaw, s: Scalar) -> Option<Scalar> {
-    use axiolid_curve::CurvatureLaw as L;
+pub(crate) fn law_value(law: &CurvatureLaw, s: Scalar) -> Option<Scalar> {
+    use CurvatureLaw as L;
     match law {
         L::Constant { curvature } => Some(*curvature),
         L::Polynomial { coefficients } => Some(horner(coefficients, s)),
@@ -235,9 +256,9 @@ fn horner(coefficients: &[Scalar], s: Scalar) -> Scalar {
 ///
 /// The commutator term is the whole point: dropping it leaves the
 /// `exp(int Omega)` answer, which is wrong whenever `tau/k` varies.
-fn magnus_generator(curve: &Intrinsic3, s0: Scalar, h: Scalar) -> GeomResult<Vec3> {
-    let a = omega_at(curve, s0 + C1 * h)?;
-    let b = omega_at(curve, s0 + C2 * h)?;
+fn magnus_generator(on: &Stretch, s0: Scalar, h: Scalar) -> GeomResult<Vec3> {
+    let a = omega_at(on, s0 + C1 * h)?;
+    let b = omega_at(on, s0 + C2 * h)?;
     // [skew(b), skew(a)] = skew(b x a), so the commutator stays a vector.
     let cross = Vec3::new(
         b.y * a.z - b.z * a.y,
@@ -247,42 +268,33 @@ fn magnus_generator(curve: &Intrinsic3, s0: Scalar, h: Scalar) -> GeomResult<Vec
     Ok((a + b) * (h / 2.0) - cross * (MAGNUS_COMMUTATOR * h * h))
 }
 
-/// How many panels to spend on `[lo, hi]`.
+/// A bound on how far a law turns over `[0, span]`.
+fn turning(law: &CurvatureLaw, span: Scalar) -> Option<Scalar> {
+    let own = Frame2 {
+        origin: Point2::ZERO,
+        x: Vec2::X,
+        y: Vec2::Y,
+    };
+    Intrinsic2::new(own, law.clone(), span).turning_variation_bound(span)
+}
+
+/// How many panels to spend on a stretch `[lo, hi]`.
 ///
-/// Budgeted from the total variation of BOTH laws over `[0, hi]`, since either
+/// Budgeted from the total variation of BOTH laws there, since either
 /// one rotating the frame is work the quadrature has to resolve, and from the
-/// phase their harmonics run through on `[lo, hi]`: a law of small amplitude
+/// phase their harmonics run through: a law of small amplitude
 /// and high frequency turns through little and wiggles often (#480).
-fn panel_count(curve: &Intrinsic3, lo: Scalar, hi: Scalar) -> GeomResult<usize> {
-    let s = hi;
-    let planar = axiolid_curve::Intrinsic2::new(
-        axiolid_core::Frame2 {
-            origin: axiolid_core::Point2::new(0.0, 0.0),
-            x: axiolid_core::Vec2::X,
-            y: axiolid_core::Vec2::Y,
-        },
-        curve.curvature.clone(),
-        s,
-    );
-    let twist = axiolid_curve::Intrinsic2::new(
-        axiolid_core::Frame2 {
-            origin: axiolid_core::Point2::new(0.0, 0.0),
-            x: axiolid_core::Vec2::X,
-            y: axiolid_core::Vec2::Y,
-        },
-        curve.torsion.clone(),
-        s,
-    );
-    let bend = planar
-        .turning_variation_bound(s)
-        .ok_or_else(|| invalid("curvature law does not integrate over the requested span"))?;
-    let twist = twist
-        .turning_variation_bound(s)
-        .ok_or_else(|| invalid("torsion law does not integrate over the requested span"))?;
-    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);
-    let wanted = ((bend + twist) * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE)
-        .ceil()
-        .max(1.0);
+fn panel_count(on: &Stretch, lo: Scalar, hi: Scalar) -> GeomResult<usize> {
+    let mut wanted = 0.0;
+    for (start, law) in [on.curvature, on.torsion] {
+        let here = law
+            .shifted(lo - start)
+            .and_then(|law| turning(&law, hi - lo))
+            .ok_or_else(|| invalid("a natural equation does not integrate over a stretch"))?;
+        let phase = harmonic_phase(law, lo - start, hi - start);
+        wanted += here * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE;
+    }
+    let wanted = wanted.ceil().max(1.0);
     if !wanted.is_finite() || wanted > MAX_PANELS as Scalar {
         return Err(invalid(
             "natural equations need an unbounded number of panels",
@@ -339,6 +351,20 @@ fn integrate(curve: &Intrinsic3, s: Scalar) -> GeomResult<(Rotation, Point3)> {
     bounds.push(s);
     bounds.sort_by(Scalar::total_cmp);
     bounds.dedup();
+    if turning(&curve.curvature, s).is_none() {
+        return Err(invalid(
+            "curvature law does not integrate over the requested span",
+        ));
+    }
+    if turning(&curve.torsion, s).is_none() {
+        return Err(invalid(
+            "torsion law does not integrate over the requested span",
+        ));
+    }
+    let (mut bends, mut twists) = (Vec::new(), Vec::new());
+    leaves(&curve.curvature, 0.0, &mut bends);
+    leaves(&curve.torsion, 0.0, &mut twists);
+    let (mut bend, mut twist) = (0, 0);
     let mut rotation = Rotation::identity_of(&curve.start);
     let mut position = curve.start.origin;
 
@@ -348,10 +374,20 @@ fn integrate(curve: &Intrinsic3, s: Scalar) -> GeomResult<(Rotation, Point3)> {
             continue;
         }
         let span = hi - lo;
-        // The variation is taken over [0, hi]: an upper bound for this
-        // sub-span, since variation is monotone in the span. Never from
-        // `span` alone, which would ignore how far along the curve we are.
-        let panels = panel_count(curve, lo, hi)?;
+        // The laws that hold here, found once as the stretches go along: the
+        // work grows with the pieces, and not with their cube.
+        let middle = lo.midpoint(hi);
+        while bends.get(bend + 1).is_some_and(|next| next.0 <= middle) {
+            bend += 1;
+        }
+        while twists.get(twist + 1).is_some_and(|next| next.0 <= middle) {
+            twist += 1;
+        }
+        let on = Stretch {
+            curvature: bends[bend],
+            torsion: twists[twist],
+        };
+        let panels = panel_count(&on, lo, hi)?;
         let h = span / panels as Scalar;
         for panel in 0..panels {
             let s0 = lo + panel as Scalar * h;
@@ -361,11 +397,11 @@ fn integrate(curve: &Intrinsic3, s: Scalar) -> GeomResult<(Rotation, Point3)> {
                 let u = 0.5 * h * (node + 1.0);
                 // Sub-generator from the panel start to this node, so the
                 // tangent is the true one there rather than a frozen estimate.
-                let sub = magnus_generator(curve, s0, u)?;
+                let sub = magnus_generator(&on, s0, u)?;
                 tangent_integral += exp_skew(sub).tangent * *weight;
             }
             position += rotation.apply(tangent_integral * (0.5 * h));
-            rotation = rotation.compose(exp_skew(magnus_generator(curve, s0, h)?));
+            rotation = rotation.compose(exp_skew(magnus_generator(&on, s0, h)?));
         }
     }
 

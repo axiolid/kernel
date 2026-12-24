@@ -134,7 +134,7 @@ fn validate_finite(points: &[Point3]) -> FitResult<()> {
     Ok(())
 }
 
-fn validate_degree(degree: u16) -> FitResult<usize> {
+pub(crate) fn validate_degree(degree: u16) -> FitResult<usize> {
     if degree == 0 {
         return Err(GeomError::InvalidInput(
             "fitting degree must be at least 1".to_owned(),
@@ -281,7 +281,7 @@ fn evaluate_derivative(
     acc
 }
 
-fn from_numeric(err: NumericError) -> GeomError {
+pub(crate) fn from_numeric(err: NumericError) -> GeomError {
     match err {
         NumericError::RankDeficient {
             name,
@@ -642,11 +642,11 @@ pub struct SurfaceFit {
 /// least-squares fit along `u` sharing one design matrix and one global
 /// `u` knot vector (parameters averaged across rows), producing an
 /// intermediate `u_control_count x cols` net; each column of that net is
-/// then least-squares fit along `v` the same way. The result is not the
-/// global two-dimensional optimum a single joint solve would give, but
-/// it is deterministic, reuses the already-certified curve fit, and
-/// matches how `axiolid-nurbs` already builds surfaces from curve data
-/// (`loft_surface`).
+/// then least-squares fit along `v` the same way. Over a full grid, every
+/// point counting alike, that is the least-squares surface of a joint
+/// solve for the whole net: the system is the product of the two.
+/// Points in no order go to
+/// [`fit_surface_scattered`](crate::fit_surface_scattered).
 ///
 /// # Errors
 ///
@@ -696,14 +696,15 @@ pub fn fit_surface_grid(
         )));
     }
 
-    // Average u-parameters across rows (one chord-length/centripetal/
-    // uniform assignment per row, then averaged column-wise), as Piegl
-    // and Tiller eq. 9.71-9.72 do for interpolation; the same averaging
-    // keeps every row sharing one design matrix for approximation.
+    // One u-parameter per row: each column runs along u and assigns its
+    // own, and those are averaged, as Piegl and Tiller eq. 9.71-9.72 do
+    // for interpolation, so that all columns share one design matrix.
+    // The rows give the v-parameters the same way.
     let mut u_params = vec![0.0; rows];
-    for row in points {
-        let per_row = parameters_for(row, options.parameterisation)?;
-        for (acc, value) in u_params.iter_mut().zip(&per_row) {
+    for j in 0..cols {
+        let column: Vec<Point3> = points.iter().map(|row| row[j]).collect();
+        let along = parameters_for(&column, options.parameterisation)?;
+        for (acc, value) in u_params.iter_mut().zip(&along) {
             *acc += value / cols as Scalar;
         }
     }
@@ -711,10 +712,9 @@ pub fn fit_surface_grid(
     *u_params.last_mut().expect("rows checked non-empty") = 1.0;
 
     let mut v_params = vec![0.0; cols];
-    for j in 0..cols {
-        let column: Vec<Point3> = points.iter().map(|row| row[j]).collect();
-        let per_col = parameters_for(&column, options.parameterisation)?;
-        for (acc, value) in v_params.iter_mut().zip(&per_col) {
+    for row in points {
+        let along = parameters_for(row, options.parameterisation)?;
+        for (acc, value) in v_params.iter_mut().zip(&along) {
             *acc += value / rows as Scalar;
         }
     }
@@ -724,7 +724,7 @@ pub fn fit_surface_grid(
     let u_knots = approximation_knots(&u_params, u_degree, options.u_control_count);
     let v_knots = approximation_knots(&v_params, v_degree, options.v_control_count);
 
-    // Fit each row along u: one design matrix shared by every row and
+    // Fit each column along u: one design matrix shared by every row and
     // every coordinate.
     let u_design = design_matrix(&u_params, &u_knots, u_degree, options.u_control_count);
     let mut intermediate: Vec<Vec<Point3>> =
@@ -818,7 +818,7 @@ pub fn fit_surface_grid(
 
 /// Evaluate a tensor-product B-spline surface at `(u, v)` from its
 /// expanded knot vectors and control net.
-fn evaluate_surface(
+pub(crate) fn evaluate_surface(
     net: &[Vec<Point3>],
     u_knots: &[Scalar],
     u_degree: usize,

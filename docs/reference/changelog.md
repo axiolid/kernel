@@ -3026,6 +3026,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-evaluate
 
+### 0.3.30 - 2026-12-24
+
+### Changed
+
+- `intrinsic_point` integrates each piece of a law by the piece's own turning, and carries the heading
+  over. A point on a law of thousands of pieces took time by their cube, minutes and more (#151). `frenet_frame` and `frenet_point` do the same in space (#551).
+
 ### 0.3.29 - 2026-12-23
 
 ### Changed
@@ -9142,6 +9149,22 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-nurbs
+
+### 0.3.17 - 2026-12-24
+
+### Added
+
+- `CurveFitter`: least-squares curves open or closed, with a weight per point; `fit_within` meets a
+  deviation with knots where the curve is farthest off (#150).
+- `fit_surface_scattered`: a surface fitted to points in no order at given parameters, weighted and
+  smoothed (#150).
+- `FairCurve`: the plane curve through points with the least bending or the least variation of
+  curvature, open or closed, as an `Intrinsic2` (#151).
+
+### Fixed
+
+- `fit_surface_grid` assigned the parameters of each way by the distances along the other. On a grid
+  with unlike sides or spacings the surface missed its points or the fit was refused (#150).
 
 ### 0.3.16 - 2026-12-24
 

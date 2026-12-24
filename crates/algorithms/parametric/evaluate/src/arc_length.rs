@@ -115,7 +115,7 @@ fn panel_count(curve: &Intrinsic2, lo: Scalar, hi: Scalar) -> GeomResult<usize> 
     Ok(wanted as usize)
 }
 
-/// The phase the harmonic terms of a law run through on `[lo, hi]`, summed.
+/// The phase the harmonic terms of a law not in pieces run through on `[lo, hi]`, summed.
 pub(crate) fn harmonic_phase(law: &CurvatureLaw, lo: Scalar, hi: Scalar) -> Scalar {
     let span = hi - lo;
     let swept = |amplitude: Scalar, frequency: Scalar| {
@@ -136,22 +136,8 @@ pub(crate) fn harmonic_phase(law: &CurvatureLaw, lo: Scalar, hi: Scalar) -> Scal
             .iter()
             .map(|h| swept(h.amplitude, h.angular_frequency))
             .sum(),
-        CurvatureLaw::Piecewise { breaks, laws } => laws
-            .iter()
-            .enumerate()
-            .map(|(index, piece)| {
-                let start = index.checked_sub(1).map_or(0.0, |before| {
-                    breaks.get(before).copied().unwrap_or(Scalar::INFINITY)
-                });
-                let end = breaks.get(index).copied().unwrap_or(Scalar::INFINITY);
-                let (from, to) = (lo.max(start), hi.min(end));
-                if from < to {
-                    harmonic_phase(piece, from - start, to - start)
-                } else {
-                    0.0
-                }
-            })
-            .sum(),
+        // Panels are counted piece by piece, so this one is empty and turns nothing.
+        CurvatureLaw::Piecewise { .. } => 0.0,
         // A law this crate cannot resolve is refused by the panel limit.
         _ => Scalar::INFINITY,
     }
@@ -165,41 +151,64 @@ pub fn intrinsic_point(curve: &Intrinsic2, s: Scalar) -> GeomResult<Point2> {
     if !s.is_finite() {
         return Err(invalid("arc length must be finite"));
     }
-    // Panels must break at curvature seams: Gauss-Legendre assumes a smooth
-    // integrand across a panel, and a piecewise law is only piecewise-smooth.
-    let mut bounds = vec![0.0];
-    bounds.extend(curve.curvature.seams_within(s));
-    bounds.push(s);
-    let mut x = 0.0;
-    let mut y = 0.0;
-    for window in bounds.windows(2) {
-        let (lo, hi) = (window[0], window[1]);
-        if hi <= lo {
-            continue;
+    let mut at = Vec2::ZERO;
+    if s > 0.0 {
+        if curve.heading_at(s).is_none() {
+            return Err(invalid(
+                "curvature law does not integrate over the requested span",
+            ));
         }
-        let span = hi - lo;
-        // The variation is taken over [0, hi]: an upper bound for this
-        // sub-span, since variation is monotone in the span. Never from
-        // `span` alone, which would ignore how far along the curve we are.
-        let panels = panel_count(curve, lo, hi)?;
-        let step = span / panels as Scalar;
-        for panel in 0..panels {
-            let a = lo + step * panel as Scalar;
-            let half = step / 2.0;
-            let mid = a + half;
-            for (node, weight) in GAUSS_NODES.iter().zip(GAUSS_WEIGHTS.iter()) {
-                let u = mid + half * node;
-                let heading = curve
-                    .heading_at(u)
-                    .ok_or_else(|| invalid("curvature law does not integrate to the sample"))?;
-                x += weight * half * heading.cos();
-                y += weight * half * heading.sin();
-            }
-        }
+        travel(&curve.curvature, s, 0.0, &mut at)?;
     }
     // The integral is taken in the start frame, whose x axis is the start
     // tangent, then placed into world coordinates by that frame.
-    Ok(place2(&curve.start, Vec2::new(x, y)))
+    Ok(place2(&curve.start, at))
+}
+
+/// Go `span` along a law that integrates over it, from a heading, and give the heading there.
+///
+/// Panels must break at curvature seams: Gauss-Legendre assumes a smooth
+/// integrand across a panel, and a piecewise law is only piecewise-smooth. Each
+/// piece is a law of its own from its seam on, so it gets the panels its own
+/// turning asks for and the heading is carried over: the work grows with the
+/// pieces, and not with their cube.
+fn travel(law: &CurvatureLaw, span: Scalar, heading: Scalar, at: &mut Vec2) -> GeomResult<Scalar> {
+    if let CurvatureLaw::Piecewise { breaks, laws } = law {
+        if !laws.is_empty() {
+            let mut heading = heading;
+            let mut start = 0.0;
+            for (index, piece) in laws.iter().enumerate() {
+                let end = breaks.get(index).copied().unwrap_or(span).min(span);
+                if end > start {
+                    heading = travel(piece, end - start, heading, at)?;
+                    start = end;
+                }
+            }
+            return Ok(heading);
+        }
+    }
+    let own = Frame2 {
+        origin: Point2::ZERO,
+        x: Vec2::X,
+        y: Vec2::Y,
+    };
+    let leaf = Intrinsic2::new(own, law.clone(), span);
+    let turned = |s: Scalar| {
+        leaf.heading_at(s)
+            .ok_or_else(|| invalid("curvature law does not integrate to the sample"))
+    };
+    let panels = panel_count(&leaf, 0.0, span)?;
+    let step = span / panels as Scalar;
+    for panel in 0..panels {
+        let half = step / 2.0;
+        let mid = step * panel as Scalar + half;
+        for (node, weight) in GAUSS_NODES.iter().zip(GAUSS_WEIGHTS.iter()) {
+            let along = heading + turned(mid + half * node)?;
+            at.x += weight * half * along.cos();
+            at.y += weight * half * along.sin();
+        }
+    }
+    Ok(heading + turned(span)?)
 }
 
 /// Unit tangent of an intrinsic curve at arc length `s`.

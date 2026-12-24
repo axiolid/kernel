@@ -81,17 +81,14 @@ MUTANTS = [
     ('a ripple gets no panels of its own', A,
      '    let wanted = (variation * PANELS_PER_RADIAN + phase * PANELS_PER_PHASE)\n',
      '    let wanted = (variation * PANELS_PER_RADIAN + 0.0 * phase * PANELS_PER_PHASE)\n', RIPPLE),
-    ('a piece reads its phase from the curve start', A,
-     '                    harmonic_phase(piece, from - start, to - start)\n',
-     '                    harmonic_phase(piece, from.min(0.0), to.min(0.0))\n', RIPPLE),
     ('a term of no amplitude asks for panels', A,
      '        if amplitude == 0.0 {\n', '        if false && amplitude == 0.0 {\n', RIPPLE),
     ('a space curve gets no panels for a ripple in its curvature', F,
-     '    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);\n',
-     '    let phase = harmonic_phase(&curve.torsion, lo, hi);\n', RIPPLE),
+     '        let phase = harmonic_phase(law, lo - start, hi - start);\n',
+     '        let phase = if std::ptr::eq(law, on.curvature.1) { 0.0 } else { harmonic_phase(law, lo - start, hi - start) };\n', RIPPLE),
     ('a space curve gets no panels for a ripple in its torsion', F,
-     '    let phase = harmonic_phase(&curve.curvature, lo, hi) + harmonic_phase(&curve.torsion, lo, hi);\n',
-     '    let phase = harmonic_phase(&curve.curvature, lo, hi);\n', RIPPLE),
+     '        let phase = harmonic_phase(law, lo - start, hi - start);\n',
+     '        let phase = if std::ptr::eq(law, on.torsion.1) { 0.0 } else { harmonic_phase(law, lo - start, hi - start) };\n', RIPPLE),
 ]
 
 probe_lib.main(MUTANTS, timeout=1200)
