@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `SectionProfile` states where each section's outline lies to the profile's origin and what its
+  widths measure. Nothing moved (#541).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added

@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A centre-line profile's ring turns counter-clockwise, so its extrusion closes and faces out. The
+  sides faced inwards and the solid was reported open (#543).
+- A straight centre line of two points is a bar; it was refused as a contour of too few (#543).
+- A centre line back to its start is refused as the annulus it denotes, as the exact path does. Its
+  last stretch was dropped without a word (#543).
+
 ## [0.4.4] - 2026-12-24
 
 ### Fixed

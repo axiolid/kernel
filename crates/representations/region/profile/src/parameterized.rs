@@ -59,6 +59,15 @@ pub struct EllipseProfile {
 /// yields a section whose area, second moment and mass are all wrong while
 /// still looking like the right shape.
 ///
+/// # Where the outline lies
+///
+/// Each variant says where its outline lies to the profile's origin, with `x`
+/// to the right and `y` up, and what its widths measure. The origins differ:
+/// the middle of the bounding box for `I`, `AsymmetricI`, `T` and `Z`, the
+/// back of the web at mid-depth for `U` and `C`, and the lower left corner for
+/// `L` and `Trapezium`. A source with another convention, such as the middle
+/// of the bounding box throughout, needs a translation.
+///
 /// Angles are radians, lengths are model units. `None` means the source did
 /// not state the value, which is distinct from stating zero.
 #[non_exhaustive]
@@ -70,6 +79,8 @@ pub struct EllipseProfile {
 )]
 pub enum SectionProfile {
     /// Symmetric I section: equal top and bottom flanges.
+    ///
+    /// The origin is the middle of the bounding box, `width` by `depth`.
     I {
         depth: Scalar,
         width: Scalar,
@@ -87,6 +98,9 @@ pub enum SectionProfile {
     /// Separate from `I` because collapsing the two flange widths into one
     /// silently symmetrises the section: the shape stays plausible while the
     /// neutral axis, and therefore every bending result, moves.
+    ///
+    /// The origin is the middle of the bounding box, the wider flange by
+    /// `depth`; both flanges are centred on the web.
     AsymmetricI {
         depth: Scalar,
         web_thickness: Scalar,
@@ -103,6 +117,10 @@ pub enum SectionProfile {
         top_flange_slope: Option<Scalar>,
     },
     /// L or angle section.
+    ///
+    /// The origin is the outer corner where the legs meet: one runs along
+    /// `+x` for `width`, the other along `+y` for `depth`, each measured from
+    /// that corner and so with the other's thickness.
     L {
         depth: Scalar,
         /// Defaults to the depth when absent, giving an equal angle.
@@ -114,6 +132,9 @@ pub enum SectionProfile {
         leg_slope: Option<Scalar>,
     },
     /// T section.
+    ///
+    /// The origin is the middle of the bounding box, `flange_width` by
+    /// `depth`. The flange is at the top.
     T {
         depth: Scalar,
         flange_width: Scalar,
@@ -126,6 +147,10 @@ pub enum SectionProfile {
         flange_slope: Option<Scalar>,
     },
     /// U or channel section.
+    ///
+    /// The origin is on the back of the web at mid-depth, and the flanges run
+    /// along `+x`. `flange_width` is measured from the back of the web: it
+    /// includes `web_thickness`.
     U {
         depth: Scalar,
         flange_width: Scalar,
@@ -136,6 +161,11 @@ pub enum SectionProfile {
         flange_slope: Option<Scalar>,
     },
     /// C or lipped-channel section.
+    ///
+    /// The origin is on the back of the web at mid-depth, and the opening
+    /// faces `+x`. `width` is measured from the back of the web to the outside
+    /// of the lips, `girth` from the outside of a flange to the lip's end:
+    /// both include the wall.
     C {
         depth: Scalar,
         width: Scalar,
@@ -145,6 +175,11 @@ pub enum SectionProfile {
         internal_fillet_radius: Option<Scalar>,
     },
     /// Z section.
+    ///
+    /// The origin is the middle of the bounding box, which is the middle of
+    /// the web. The bottom flange runs along `+x` and the top one along `-x`.
+    /// `flange_width` is measured from the face of the web, unlike `U`'s: the
+    /// outline is `2 * flange_width + web_thickness` wide.
     Z {
         depth: Scalar,
         flange_width: Scalar,
@@ -154,6 +189,10 @@ pub enum SectionProfile {
         edge_radius: Option<Scalar>,
     },
     /// Trapezium.
+    ///
+    /// The origin is the left end of the bottom edge, which runs along `+x`
+    /// for `bottom_x`. The top edge is `y` higher, from `top_offset` to
+    /// `top_offset + top_x`.
     Trapezium {
         bottom_x: Scalar,
         top_x: Scalar,
