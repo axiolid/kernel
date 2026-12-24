@@ -19,7 +19,7 @@
 //!   (`axiolid_brep_boolean::boolean`) on the two operands' exact B-reps,
 //!   each placed by [`ExactBRep::transformed`]. An operand, subject or
 //!   tool, is whatever [`ExactCompilation::compile`] builds exactly (#378):
-//!   an extrusion, a revolution (its cylinders, cones and tori), another
+//!   a primitive, an extrusion, a revolution (its cylinders, cones and tori), another
 //!   boolean, or whatever else it builds exactly, under any rigid
 //!   placement. Openings compose: `((wall - o1) - o2) - o3` is three such
 //!   differences.
@@ -33,7 +33,7 @@
 //!
 //! # Refused, by name
 //!
-//! An operand the exact compiler refuses (a primitive, a tapered
+//! An operand the exact compiler refuses (a tapered
 //! revolution, a mesh, a half-space as subject) is refused with its own
 //! family named. So are a union or symmetric difference with a half-space, a
 //! region without a solid to clip, a symmetric difference of placed operands, a scaled

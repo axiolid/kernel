@@ -5,9 +5,10 @@
 //! exact boolean of that operand's triangle mesh: the operand flattened
 //! within its slab width (`crate::planar`), the perturbed operand of
 //! ADR 0080. This module turns that mesh into the exact B-rep the general
-//! boolean takes. It is only reached from the measuring path of
+//! boolean takes. Meshes only reach it from the measuring path of
 //! `crate::deviation::of_boolean`; the public exact compiler keeps refusing
-//! meshes by name.
+//! them by name. Primitives of flat faces come as rings of corners
+//! (`super::primitive`, #559).
 //!
 //! Every triangle is one planar face: its plane through its first corner,
 //! `x` along its first edge, `z` along its normal, so every corner lies in
@@ -53,11 +54,21 @@ pub(crate) fn from_triangles(mesh: &TriMesh) -> GeomResult<ExactBRep> {
         .map(|t| [t[0], t[1], t[2]])
         .filter(|[a, b, c]| a != b && b != c && c != a)
         .collect();
-    if triangles.len() < 4 {
+    from_rings(&mesh.positions, &triangles)
+}
+
+/// The exact B-rep of a closed body of flat faces, each a ring of corner
+/// indices, counter-clockwise from outside, its first three corners not in a
+/// line.
+pub(crate) fn from_rings<R: AsRef<[u32]>>(
+    positions: &[Point3],
+    rings: &[R],
+) -> GeomResult<ExactBRep> {
+    if rings.len() < 4 {
         return Err(unsupported(NOT_CLOSED));
     }
     let position = |index: u32| -> GeomResult<Point3> {
-        mesh.positions
+        positions
             .get(index as usize)
             .copied()
             .filter(|p| p.is_finite())
@@ -67,9 +78,10 @@ pub(crate) fn from_triangles(mesh: &TriMesh) -> GeomResult<ExactBRep> {
     // Each undirected edge once each way: a closed, consistently wound
     // two-manifold, the mesh compiler's own closure test.
     let mut directed: HashMap<(u32, u32), usize> = HashMap::new();
-    for t in &triangles {
-        for k in 0..3 {
-            *directed.entry((t[k], t[(k + 1) % 3])).or_default() += 1;
+    for ring in rings {
+        let t = ring.as_ref();
+        for k in 0..t.len() {
+            *directed.entry((t[k], t[(k + 1) % t.len()])).or_default() += 1;
         }
     }
     let manifold = directed
@@ -81,9 +93,12 @@ pub(crate) fn from_triangles(mesh: &TriMesh) -> GeomResult<ExactBRep> {
 
     // Outward: six times the enclosed volume is positive.
     let mut volume: Scalar = 0.0;
-    for t in &triangles {
-        let [a, b, c] = [position(t[0])?, position(t[1])?, position(t[2])?];
-        volume += a.dot(b.cross(c));
+    for ring in rings {
+        let t = ring.as_ref();
+        for k in 1..t.len() - 1 {
+            let [a, b, c] = [position(t[0])?, position(t[k])?, position(t[k + 1])?];
+            volume += a.dot(b.cross(c));
+        }
     }
     if volume.is_nan() || volume <= 0.0 {
         return Err(unsupported(
@@ -94,8 +109,9 @@ pub(crate) fn from_triangles(mesh: &TriMesh) -> GeomResult<ExactBRep> {
     let mut builder = ExactBRepBuilder::default();
     let mut vertices = HashMap::new();
     let mut edges: HashMap<(u32, u32), EdgeId> = HashMap::new();
-    let mut faces = Vec::with_capacity(triangles.len());
-    for t in &triangles {
+    let mut faces = Vec::with_capacity(rings.len());
+    for ring in rings {
+        let t = ring.as_ref();
         let corners = [position(t[0])?, position(t[1])?, position(t[2])?];
         let frame = triangle_frame(corners)
             .ok_or_else(|| unsupported("exact boolean over a mesh triangle without area"))?;
@@ -104,10 +120,10 @@ pub(crate) fn from_triangles(mesh: &TriMesh) -> GeomResult<ExactBRep> {
             let offset = p - frame.origin;
             Point2::new(offset.dot(frame.x), offset.dot(frame.y))
         };
-        let mut uses = Vec::with_capacity(3);
-        let mut intervals = Vec::with_capacity(3);
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
+        let mut uses = Vec::with_capacity(t.len());
+        let mut intervals = Vec::with_capacity(t.len());
+        for k in 0..t.len() {
+            let (a, b) = (t[k], t[(k + 1) % t.len()]);
             // The edge runs from its lower corner index to its higher; the
             // triangle walking it the other way uses it reversed.
             let (start, end) = (a.min(b), a.max(b));

@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that
+  cannot be evaluated: the cut's rulings could end a rounding past the apex (#559).
+
 ## [0.1.22] - 2026-12-24
 
 ### Added

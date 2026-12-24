@@ -614,8 +614,8 @@ fn a_chain_of_cuts_carries_the_slab_width() {
 }
 
 /// Where the exact boolean cannot take the flattened operand, the report
-/// names why, and still names the warp: here the tool is a
-/// primitive, which the exact compiler refuses.
+/// names why, and still names the warp: here the tool is placed at a
+/// scale, which the exact compiler refuses.
 #[test]
 fn a_refused_flattened_boolean_is_unbounded_by_name() {
     let mut g = GeometryGraphBuilder::new();
@@ -624,8 +624,14 @@ fn a_refused_flattened_boolean_is_unbounded_by_name() {
         .unwrap();
     let tool = g
         .push(GeometryNode::Primitive(
-            axiolid_primitive::Primitive::Sphere { radius: 0.2 },
+            axiolid_primitive::Primitive::Sphere { radius: 0.1 },
         ))
+        .unwrap();
+    let tool = g
+        .push(GeometryNode::Instance(Instance {
+            source: tool,
+            transform: Transform3::from_scale(Vec3::splat(2.0)),
+        }))
         .unwrap();
     let root = boolean(&mut g, warped, tool, BooleanOperator::Difference);
     let graph = g.finish(vec![root]).unwrap();
@@ -636,7 +642,7 @@ fn a_refused_flattened_boolean_is_unbounded_by_name() {
     let refused: Vec<_> = report.unbounded().collect();
     assert_eq!(refused.len(), 1, "{report:?}");
     assert!(
-        matches!(refused[0].bound, DeviationBound::Unbounded(reason) if reason.contains("primitive")),
+        matches!(refused[0].bound, DeviationBound::Unbounded(reason) if reason.contains("scaled")),
         "{report:?}"
     );
     assert!(contribution(&report, DeviationPath::AuthoredMesh, WARPED_AUTHORED).is_some());

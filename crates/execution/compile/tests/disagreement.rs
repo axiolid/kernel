@@ -264,8 +264,10 @@ fn a_boolean_with_no_exact_result() {
         );
         let ball = push(
             g,
-            GeometryNode::Primitive(Primitive::Sphere { radius: 0.6 }),
+            GeometryNode::Primitive(Primitive::Sphere { radius: 0.3 }),
         );
+        // No exact boundary is placed at a scale.
+        let ball = place(g, ball, Transform3::from_scale(Vec3::splat(2.0)));
         boolean(g, block, ball, Difference)
     };
     let built = compile(build);

@@ -971,6 +971,22 @@ fn affine_pcurve(
     // rounding would say which way it goes (#123).
     let b = uv(tb, uv(0.5 * (t0 + t1), a)?)?;
     let direction = (b - a) / (tb - ta);
+    if let Surface::Cone(c) = surface {
+        // A ruling ends at the apex. Read a rounding past it, it would end
+        // where the surface has no point (#559).
+        let apex = -c.radius / c.semi_angle.tan();
+        let [from, to] = [t0, t1].map(|t| a + direction * (t - ta));
+        let there = |p: Point2| (p.y - apex).abs() <= report::rounding();
+        if there(from) || there(to) {
+            let onto = |p: Point2| Point2::new(p.x, if there(p) { apex } else { p.y });
+            let (from, to) = (onto(from), onto(to));
+            let line = Line2 {
+                origin: from,
+                direction: to - from,
+            };
+            return Ok((Curve2::Line(line), Interval::UNIT));
+        }
+    }
     Ok((
         Curve2::Line(Line2 {
             origin: a - direction * ta,
