@@ -263,6 +263,20 @@ pub(crate) fn read_view(view: &AxiolidView) -> Result<View, Refusal> {
     Ok(result)
 }
 
+/// The view, cut by `clip` where there is one.
+pub(crate) fn read_clipped_view(
+    view: &AxiolidView,
+    clip: Option<&AxiolidClipPlane>,
+) -> Result<View, Refusal> {
+    let view = read_view(view)?;
+    let Some(clip) = clip else {
+        return Ok(view);
+    };
+    finite(&clip.point, "clip plane must be finite")?;
+    finite(&clip.normal, "clip plane must be finite")?;
+    Ok(view.with_clip(vec3(clip.point), vec3(clip.normal)))
+}
+
 fn read_edges(edges: &AxiolidEdgeSelection) -> Result<EdgeSelection, Refusal> {
     if edges.reserved != [0; 3] {
         return Err(Refusal::invalid(
@@ -596,12 +610,7 @@ unsafe fn draw(
             );
         };
         let decoded = (|| {
-            let mut view = read_view(&view)?;
-            if let Some(clip) = clip {
-                finite(&clip.point, "clip plane must be finite")?;
-                finite(&clip.normal, "clip plane must be finite")?;
-                view = view.with_clip(vec3(clip.point), vec3(clip.normal));
-            }
+            let view = read_clipped_view(&view, clip)?;
             let edges = read_edges(&edges)?;
             let region = region.map(read_region).transpose()?;
             let meshes = entries

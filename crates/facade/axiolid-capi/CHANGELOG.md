@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of a view cut by a plane lying
+  any way (#476). `abi_patch` is 3; existing symbols and layouts are unchanged.
+
 ## [0.4.1] - 2026-12-24
 
 ### Added

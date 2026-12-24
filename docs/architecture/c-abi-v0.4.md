@@ -48,6 +48,8 @@ A refusal that concerns one input mesh keeps that mesh's `id`: `axiolid_v0_4_con
 
 `axiolid_v0_4_visible_faces` finds, for the same borrowed meshes and orthographic view as `hidden_lines`, the regions of the image where each face group is frontmost (ADR 0094). It takes no edge selection and has its own `AxiolidVisibleFaceLimits`: the six bounds are meshes, source vertices, source triangles, candidate pairs, output regions and output ring vertices. Arguments are validated, and refusals recorded with their mesh id, exactly as for `hidden_lines`; the recorded operation is `MeshVisibleFaces`. A group mode of `SINGLE` puts every triangle in group 0, `PER_TRIANGLE` takes the caller's ids and `PLANAR` derives planar patches exactly (ADR 0106).
 
+`axiolid_v0_4_visible_faces_clipped` takes an `AxiolidClipPlane` besides; the caps it leaves are regions with the source `ClipCap` (3), counted in `cap_regions`. `abi_patch` is 3 since it was added.
+
 The result is a set of flat tables read with `visible_faces_counts` (`regions`, `rings`, `points`, `triangles`) and `visible_faces_copy`, which fills four caller arrays:
 
 - `AxiolidVisibleRegion` (48 bytes): the caller's `mesh_id`, a run of rings (`first_ring`, `ring_count`), a run of triangle indices (`first_triangle`, `triangle_count`), the face `group` and the `source`. The first ring of a region is its outer ring, counter-clockwise; the remaining rings are holes, clockwise. `AxiolidFaceSource` is `Group` (the region of one face group; `group` names it) or `Cap` (the near-plane section of a solid; `group` is 0 and there are no triangles). Triangle indices are the mesh's own, ascending.

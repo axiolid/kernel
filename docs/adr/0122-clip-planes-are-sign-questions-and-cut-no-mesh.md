@@ -33,13 +33,13 @@ vertices before anything is decided, and would give edges and faces that no inpu
 
 - A plane parallel to the image gives the drawing of the near depth, to the bit.
 - Views without a plane do the work they did.
-- The C ABI has a function of its own for it, as the call signatures of 0.4 are fixed.
+- The C ABI has functions of their own for it, as the call signatures of 0.4 are fixed.
 - Where the near depth and the clip plane meet inside a solid, its two caps share an edge that is on no triangle.
   `cut_lines` lists it as `CapEdge`: the outline of the near cap crosses the clip plane at its ends.
 - Visible faces compare depths with the plane as with a triangle's, and list its caps as `FaceSource::ClipCap`. A
   plane seen edge-on is a line of the image, like a side of the crop box. The shared edges of caps join the
   arrangement there.
-- Several planes at once, and visible faces of a clipped view through the C ABI, are left for #476.
+- Several planes at once are left for #476.
 
 ## Alternatives considered
 

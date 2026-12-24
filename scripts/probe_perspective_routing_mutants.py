@@ -63,8 +63,8 @@ MUTANTS = [
     ('visible faces: the default claims every projection', F, DEFAULT_CLAIM, '        true\n    }\n', PROVIDERS),
     ('hidden lines: the default claims no projection', C, DEFAULT_CLAIM, '        false\n    }\n', PROVIDERS),
     # Providers refuse by name.
-    ('the providers draw a perspective view', VW, '    let input = if view.projection != ViewProjection::Orthographic {', '    let input = if false {', PROVIDERS),
-    ('the providers refuse an orthographic view', VW, '    let input = if view.projection != ViewProjection::Orthographic {', '    let input = if view.projection == ViewProjection::Orthographic {', PROVIDERS),
+    ('the providers draw a perspective view', VW, '    if view.projection == ViewProjection::Orthographic {', '    if true {', PROVIDERS),
+    ('the providers refuse an orthographic view', VW, '    if view.projection == ViewProjection::Orthographic {', '    if view.projection != ViewProjection::Orthographic {', PROVIDERS),
     # The suite.
     ('the suite never infers a hidden-line claim', S, CLAIM_LINES, CLAIM_LINES.replace('provider.supports_projection(ViewProjection::Perspective)', 'false'), CONTRACT),
     ('the suite never infers a visible-face claim', S, CLAIM_FACES, CLAIM_FACES.replace('provider.supports_projection(ViewProjection::Perspective)', 'false'), CONTRACT),
@@ -75,9 +75,9 @@ MUTANTS = [
     ('visible faces: registration ignores the perspective report', VF, '                .map(PerspectiveConformanceFailure::VisibleFacesBase),\n        );\n        if !report.is_success() {', '                .map(PerspectiveConformanceFailure::VisibleFacesBase),\n        );\n        if false && !report.is_success() {', FACES),
 
     # The visible-face providers' own refusal, one mutant per provider.
-    ('ScalarVisibleFaces draws a perspective view', FP, '        require_plain(&request.view, Self::ID, Operation::MeshVisibleFaces)?;\n        run(BroadPhase::Tree, true, request, options)', '        run(BroadPhase::Tree, true, request, options)', PROVIDERS),
-    ('ScanVisibleFaces draws a perspective view', FP, '        require_plain(\n            &request.view,\n            self.descriptor().id,\n            Operation::MeshVisibleFaces,\n        )?;\n        run(BroadPhase::Scan, true, request, options)', '        run(BroadPhase::Scan, true, request, options)', PROVIDERS),
-    ('UnprunedVisibleFaces draws a perspective view', FP, '        require_plain(\n            &request.view,\n            self.descriptor().id,\n            Operation::MeshVisibleFaces,\n        )?;\n        run(BroadPhase::Tree, false, request, options)', '        run(BroadPhase::Tree, false, request, options)', PROVIDERS),
+    ('ScalarVisibleFaces draws a perspective view', FP, '        require_parallel(&request.view, Self::ID, Operation::MeshVisibleFaces)?;\n        run(BroadPhase::Tree, true, request, options)', '        run(BroadPhase::Tree, true, request, options)', PROVIDERS),
+    ('ScanVisibleFaces draws a perspective view', FP, '        require_parallel(\n            &request.view,\n            self.descriptor().id,\n            Operation::MeshVisibleFaces,\n        )?;\n        run(BroadPhase::Scan, true, request, options)', '        run(BroadPhase::Scan, true, request, options)', PROVIDERS),
+    ('UnprunedVisibleFaces draws a perspective view', FP, '        require_parallel(\n            &request.view,\n            self.descriptor().id,\n            Operation::MeshVisibleFaces,\n        )?;\n        run(BroadPhase::Tree, false, request, options)', '        run(BroadPhase::Tree, false, request, options)', PROVIDERS),
     # The default claim of visible faces.
     ('visible faces: the default claims no projection', F, DEFAULT_CLAIM, '        false\n    }\n', PROVIDERS),
     # Registration.
