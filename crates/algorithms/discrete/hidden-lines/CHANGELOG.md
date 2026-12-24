@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-24
+
 ### Added
 
 - `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others

@@ -4329,6 +4329,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-hidden-lines
 
+### 0.1.9 - 2026-12-24
+
+### Added
+
+- `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others
+  first, and its triangles with other meshes' only. 742 tubes apart, 190,000 triangles, take 0.9 s and
+  no candidate pair, where they took 8.6 s and 3.1 million (#546).
+
 ### 0.1.8 - 2026-12-23
 
 ### Added
@@ -8318,6 +8326,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-hidden-lines-contract
 
+### 0.1.10 - 2026-12-24
+
+### Added
+
+- `HiddenLineMesh::not_crossing_itself` declares that no two triangles of a mesh cross: `cut_lines`
+  then neither examines nor counts pairs within it (#546).
+
 ### 0.1.9 - 2026-12-23
 
 ### Added
@@ -11461,6 +11476,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-tetrahedralize
+
+### 0.1.4 - 2026-12-24
+
+### Added
+
+- `alpha_wrap`: a closed two-manifold round any triangles, however broken, at an offset from them and
+  closed over holes narrower than a ball of a radius given (#128).
+- `tetrahedral_mesh`: the inside of a closed surface as tetrahedra of bounded size, evenness and
+  angle, with those over a bound listed (#127, ADR 0118).
 
 ### 0.1.3 - 2026-12-24
 

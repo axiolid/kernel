@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.8 (2026-12-23) |
+| Latest release | 0.1.9 (2026-12-24) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -77,18 +77,12 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.8 (2026-12-23):
+Latest release, 0.1.9 (2026-12-24):
 
 ### Added
 
-- `ScalarHiddenLines` lists the lines where triangles cross and the outlines of near-plane caps
-  (`cut_lines`), exactly, in orthographic and perspective views. With the edges they are the
-  outlines of the visible regions (#474).
-
-### Changed
-
-- A visible region is split where its boundary meets itself at a vertex: an occluder that touches
-  its outline leaves a hole that touches the outer ring, and no ring visits a vertex twice (#478).
-- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-hidden-lines-contract` 0.1.9.
+- `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others
+  first, and its triangles with other meshes' only. 742 tubes apart, 190,000 triangles, take 0.9 s and
+  no candidate pair, where they took 8.6 s and 3.1 million (#546).
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)
