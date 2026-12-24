@@ -88,8 +88,6 @@ struct EdgeRecord {
     low: u64,
     high: u64,
     direction: i8,
-    /// Of a triangle without area: it counts for the balance of all edges only.
-    flat: bool,
 }
 
 impl EdgeRecord {
@@ -99,7 +97,6 @@ impl EdgeRecord {
         low: 0,
         high: 0,
         direction: 0,
-        flat: false,
     };
 }
 
@@ -129,13 +126,13 @@ struct EdgeSummary {
     unbalanced: usize,
     /// Smallest `(low, high)` among the unbalanced edges.
     first_unbalanced: Option<(u64, u64)>,
-    /// Edges whose net direction is not zero with the degenerate triangles.
-    unbalanced_of_all: usize,
 }
 
 trait EdgeSink {
-    fn record(&mut self, edge: EdgeRecord);
+    fn record(&mut self, low: u64, high: u64, direction: i8);
     fn summarize(&mut self) -> EdgeSummary;
+    /// Forget every edge and keep the memory.
+    fn clear(&mut self);
 }
 
 #[derive(Debug)]
@@ -223,8 +220,16 @@ fn counting_sort_edges(edges: &mut Vec<EdgeRecord>, scratch: &mut Vec<EdgeRecord
 }
 
 impl EdgeSink for VecEdgeSink {
-    fn record(&mut self, edge: EdgeRecord) {
-        self.edges.push(edge);
+    fn clear(&mut self) {
+        self.edges.clear();
+    }
+
+    fn record(&mut self, low: u64, high: u64, direction: i8) {
+        self.edges.push(EdgeRecord {
+            low,
+            high,
+            direction,
+        });
     }
 
     fn summarize(&mut self) -> EdgeSummary {
@@ -238,23 +243,17 @@ impl EdgeSink for VecEdgeSink {
         let mut start = 0;
         while start < self.edges.len() {
             let key = (self.edges[start].low, self.edges[start].high);
-            let mut end = start;
-            let (mut uses, mut winding, mut of_all) = (0_usize, 0_i128, 0_i128);
+            let mut end = start + 1;
+            let mut winding = i128::from(self.edges[start].direction);
             while end < self.edges.len() && (self.edges[end].low, self.edges[end].high) == key {
-                let edge = self.edges[end];
-                of_all += i128::from(edge.direction);
-                if !edge.flat {
-                    winding += i128::from(edge.direction);
-                    uses += 1;
-                }
+                winding += i128::from(self.edges[end].direction);
                 end += 1;
             }
-            summary.unbalanced_of_all += usize::from(of_all != 0);
             if winding != 0 {
                 summary.unbalanced += 1;
                 summary.first_unbalanced.get_or_insert(key);
             }
-            match uses {
+            match end - start {
                 1 => summary.boundary += 1,
                 2 if winding != 0 => summary.inconsistent_winding += 1,
                 count if count > 2 => summary.non_manifold += 1,
@@ -268,45 +267,37 @@ impl EdgeSink for VecEdgeSink {
 
 #[derive(Debug, Default)]
 struct MapEdgeSink {
-    /// Uses and net direction by usable triangles, and net direction by all.
-    edges: BTreeMap<(u64, u64), (usize, i128, i128)>,
+    edges: BTreeMap<(u64, u64), (usize, i128)>,
 }
 
 impl EdgeSink for MapEdgeSink {
-    fn record(&mut self, edge: EdgeRecord) {
-        let entry = self.edges.entry((edge.low, edge.high)).or_default();
-        entry.2 += i128::from(edge.direction);
-        if !edge.flat {
-            entry.0 = entry.0.saturating_add(1);
-            entry.1 += i128::from(edge.direction);
-        }
+    fn clear(&mut self) {
+        self.edges.clear();
+    }
+
+    fn record(&mut self, low: u64, high: u64, direction: i8) {
+        let entry = self.edges.entry((low, high)).or_default();
+        entry.0 = entry.0.saturating_add(1);
+        entry.1 += i128::from(direction);
     }
 
     fn summarize(&mut self) -> EdgeSummary {
-        let mut unbalanced = self
-            .edges
-            .iter()
-            .filter(|(_, &(_, winding, _))| winding != 0);
+        let mut unbalanced = self.edges.iter().filter(|(_, &(_, winding))| winding != 0);
         let first_unbalanced = unbalanced.next().map(|(&key, _)| key);
         let unbalanced = usize::from(first_unbalanced.is_some()) + unbalanced.count();
         EdgeSummary {
             unbalanced,
             first_unbalanced,
-            unbalanced_of_all: self.edges.values().filter(|edge| edge.2 != 0).count(),
             boundary: self
                 .edges
                 .values()
-                .filter(|&&(count, ..)| count == 1)
+                .filter(|&&(count, _)| count == 1)
                 .count(),
-            non_manifold: self
-                .edges
-                .values()
-                .filter(|&&(count, ..)| count > 2)
-                .count(),
+            non_manifold: self.edges.values().filter(|&&(count, _)| count > 2).count(),
             inconsistent_winding: self
                 .edges
                 .values()
-                .filter(|&&(count, winding, _)| count == 2 && winding != 0)
+                .filter(|&&(count, winding)| count == 2 && winding != 0)
                 .count(),
         }
     }
@@ -457,32 +448,52 @@ fn audit_with_edges<M: TriangleMeshView + ?Sized, E: EdgeSink>(
             continue;
         }
         let squared_double_area = (b - a).cross(c - a).length_squared();
-        let flat = squared_double_area <= squared_double_area_limit;
-        if flat {
+        if squared_double_area <= squared_double_area_limit {
             degenerate_triangles += 1;
-        } else {
-            usable_triangles += 1;
+            continue;
         }
+        usable_triangles += 1;
         for (left, right) in [
             (triangle[0], triangle[1]),
             (triangle[1], triangle[2]),
             (triangle[2], triangle[0]),
         ] {
-            // A corner named twice makes an edge of no length and the other
-            // two cancel.
-            if left == right {
-                continue;
-            }
-            edges.record(EdgeRecord {
-                low: left.min(right),
-                high: left.max(right),
-                direction: if left < right { 1 } else { -1 },
-                flat,
-            });
+            let direction = if left < right { 1 } else { -1 };
+            edges.record(left.min(right), left.max(right), direction);
         }
     }
 
     let edge_summary = edges.summarize();
+    // The triangles without area are few or none, so the audit that runs before
+    // every measure does not carry them: they get a pass of their own.
+    let unbalanced_edges_with_degenerate = if degenerate_triangles == 0 {
+        edge_summary.unbalanced
+    } else {
+        edges.clear();
+        for triangle_index in 0..triangles {
+            let triangle = mesh.triangle(triangle_index);
+            let usable = triangle.iter().all(|&corner| {
+                usize::try_from(corner)
+                    .is_ok_and(|index| index < positions && mesh.position(index).is_finite())
+            });
+            if !usable {
+                continue;
+            }
+            for (left, right) in [
+                (triangle[0], triangle[1]),
+                (triangle[1], triangle[2]),
+                (triangle[2], triangle[0]),
+            ] {
+                // A corner named twice makes an edge of no length, and the
+                // other two cancel.
+                if left != right {
+                    let direction = if left < right { 1 } else { -1 };
+                    edges.record(left.min(right), left.max(right), direction);
+                }
+            }
+        }
+        edges.summarize().unbalanced
+    };
     MeshCycleHealth {
         health: MeshHealth {
             positions,
@@ -499,7 +510,7 @@ fn audit_with_edges<M: TriangleMeshView + ?Sized, E: EdgeSink>(
         },
         unbalanced_edges: edge_summary.unbalanced,
         first_unbalanced_edge: edge_summary.first_unbalanced,
-        unbalanced_edges_with_degenerate: edge_summary.unbalanced_of_all,
+        unbalanced_edges_with_degenerate,
     }
 }
 
@@ -547,7 +558,6 @@ mod tests {
                     low: a.min(b),
                     high: a.max(b),
                     direction: if next() % 2 == 0 { 1 } else { -1 },
-                    flat: false,
                 }
             })
             .collect();

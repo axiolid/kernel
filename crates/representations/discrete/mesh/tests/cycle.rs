@@ -194,3 +194,12 @@ fn an_invalid_index_is_not_a_cycle() {
     let mesh = TriMesh::new(cube_positions([0.0; 3]), vec![0, 1, 99]);
     assert!(!audit_mesh_cycle(&mesh, TOL).is_closed_oriented_cycle());
 }
+
+#[test]
+fn a_corner_named_twice_cancels_itself() {
+    let mut indices = CUBE.to_vec();
+    indices.extend([0, 1, 1, 2, 2, 2]);
+    let audit = audit_mesh_cycle(&TriMesh::new(cube_positions([0.0; 3]), indices), TOL);
+    assert_eq!(audit.health.degenerate_triangles, 2);
+    assert!(audit.is_closed_oriented_cycle_with_degenerate());
+}
