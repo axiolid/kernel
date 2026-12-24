@@ -14,6 +14,10 @@ caret rule for `0.x` versions.
 - `FairingOrder::Triharmonic`: fairing that continues the curvature of the surroundings. A cap cut from a
   ball comes out 4 to 26 times nearer to the ball than by the biharmonic order (#129).
 - `HoleFillError::Crossing`, `WHOLE_LOOP`.
+- `RemeshOptions::with_curvature_sizing`: edges shorter where the surface bends more, by the deviation
+  aimed at (#149).
+- `RemeshOptions::with_relaxed_features`: vertices of curved feature lines, such as the rim of a cylinder,
+  slide and merge along them (#149).
 
 ### Changed
 

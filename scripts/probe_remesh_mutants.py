@@ -31,6 +31,8 @@ import probe_lib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 R = "crates/algorithms/discrete/refine/src/remesh.rs"
 E = "crates/algorithms/discrete/refine/src/remesh/edits.rs"
+Z = "crates/algorithms/discrete/refine/src/remesh/sizing.rs"
+L = "crates/algorithms/discrete/refine/src/remesh/lines.rs"
 P = "crates/algorithms/discrete/refine/src/remesh/reference.rs"
 T = ["-p", "axiolid-refine", "--lib", "--test", "remesh"]
 
@@ -86,8 +88,8 @@ MUTANTS = [
     (
         "reported band counts every short edge",
         R,
-        "        if (low..=high).contains(&length) {",
-        "        if length <= high {",
+        "        if (goal * 4.0 / 5.0..=goal * 4.0 / 3.0).contains(&length) {",
+        "        if length <= goal * 4.0 / 3.0 {",
     ),
     (
         "projection may land on any patch",
@@ -110,20 +112,20 @@ MUTANTS = [
     (
         "long edges split only past twice the high threshold",
         E,
-        "                .filter(|&e| self.length(e) > self.high)",
-        "                .filter(|&e| self.length(e) > 2.0 * self.high)",
+        "        self.length(e) > self.goal(e) * 4.0 / 3.0",
+        "        self.length(e) > self.goal(e) * 8.0 / 3.0",
     ),
     (
         "short edges collapsed only below half the target",
         E,
-        "            low: target * 4.0 / 5.0,",
-        "            low: target * 0.5,",
+        "        self.length(e) < self.goal(e) * 4.0 / 5.0",
+        "        self.length(e) < self.goal(e) * 0.5",
     ),
     (
         "collapse may create long edges",
         E,
-        "&& (self.mesh.position(n) - position).length() > self.high",
-        "&& (self.mesh.position(n) - position).length() > Scalar::INFINITY",
+        "                        > own.min(self.size_of(n)) * 4.0 / 3.0",
+        "                        > own.min(self.size_of(n)) * 4.0e3",
     ),
     (
         "split edge's second half loses its protection",
@@ -220,6 +222,60 @@ MUTANTS = [
         E,
         "        Some(p + shift - normal * shift.dot(normal))",
         "        Some(p + 0.0 * (shift - normal * shift.dot(normal)))",
+    ),
+    (
+        "one length however the surface bends",
+        Z,
+        "size[v] = size[v].min(length(sum / area, target, sizing));",
+        "size[v] = size[v].min(length(0.0 * sum / area, target, sizing));",
+    ),
+    (
+        "the mean curvature for the larger one",
+        Z,
+        "middle.abs() + half.hypot(form.y)",
+        "middle.abs() + 0.0 * half.hypot(form.y)",
+    ),
+    (
+        "normals across sharp edges",
+        Z,
+        "around.push((v, patch[face], face, k));",
+        "around.push((v, 0 * patch[face], face, k));",
+    ),
+    (
+        "lengths that jump",
+        Z,
+        "const GRADE: Scalar = 0.5;",
+        "const GRADE: Scalar = 5.0e3;",
+    ),
+    (
+        "the least length not kept",
+        Z,
+        "squared.max(0.0).sqrt().clamp(least, target)",
+        "squared.max(0.0).sqrt().clamp(0.5 * least, target)",
+    ),
+    (
+        "smooth turns taken for corners",
+        L,
+        "mesh.position(v), other(y)) > TURN",
+        "mesh.position(v), other(y)) > 0.0 * TURN",
+    ),
+    (
+        "lines left with sharp turns",
+        E,
+        "lines::turn(at(next), at(v), at(other)) <= lines::TURN",
+        "lines::turn(at(next), at(v), at(other)) <= 9.0 * lines::TURN",
+    ),
+    (
+        "vertices put beside their line",
+        E,
+        "Some((v, self.on_line(line, p.lerp(q, x / (x + y)))?))",
+        "self.on_line(line, p).map(|_| (v, p.lerp(q, x / (x + y))))",
+    ),
+    (
+        "vertices that do not slide",
+        E,
+        "        self.slide();",
+        "        let _ = Self::slide;",
     ),
 ]
 
