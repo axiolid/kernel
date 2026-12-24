@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-24
+
 ### Added
 
 - Feature `form`: `blend::blend_edges` rounds or bevels edges of exact solids, straight and circular,
