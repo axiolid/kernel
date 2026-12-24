@@ -115,8 +115,8 @@ fn divergence_volume<M: TriangleMeshView + ?Sized>(mesh: &M) -> Option<VolumePro
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CycleVolumeError {
     /// The mesh is not a closed oriented cycle: an index or position is
-    /// invalid, no triangle is usable, a triangle is degenerate, or an edge
-    /// is used unequally often in each direction. The audit says which.
+    /// invalid, no triangle is usable, or an edge is used unequally often in
+    /// each direction. The audit says which.
     NotClosedOrientedCycle(Box<MeshCycleHealth>),
     /// The sum is zero or not finite.
     ZeroSignedVolume,
@@ -143,6 +143,11 @@ impl std::error::Error for CycleVolumeError {}
 /// the integral of the integer winding number `w` of the surface; on
 /// two-manifold input the result is bit-identical to [`volume_properties`].
 ///
+/// Triangles without area count for the edges and add nothing to the volume
+/// (#545): one whose corners lie in a line closes a straight edge that has a
+/// vertex in it on one side only. One that closes nothing is refused like any
+/// open mesh.
+///
 /// The result is the enclosed volume only when `w` is 0 or 1 everywhere,
 /// which is the contract [`volume_properties`] has always had: overlapping or
 /// duplicated shells count twice and an inverted shell subtracts. No edge
@@ -159,7 +164,7 @@ pub fn cycle_volume_properties<M: TriangleMeshView + ?Sized>(
     tolerance: Tolerance,
 ) -> Result<VolumeProperties, CycleVolumeError> {
     let audit = audit_mesh_cycle(mesh, tolerance);
-    if !audit.is_closed_oriented_cycle() {
+    if !audit.is_closed_oriented_cycle_with_degenerate() {
         return Err(CycleVolumeError::NotClosedOrientedCycle(Box::new(audit)));
     }
     divergence_volume(mesh).ok_or(CycleVolumeError::ZeroSignedVolume)

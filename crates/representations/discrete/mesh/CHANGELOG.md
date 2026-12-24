@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `MeshCycleHealth::is_closed_oriented_cycle_with_degenerate` and `unbalanced_edges_with_degenerate`:
+  whether a mesh is closed once its triangles without area count too (#545).
+
 ## [0.3.7] - 2026-12-23
 
 ### Added

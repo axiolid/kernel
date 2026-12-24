@@ -133,6 +133,42 @@ fn a_degenerate_triangle_refuses_even_when_balanced() {
     assert_eq!(audit.unbalanced_edges, 0);
     assert_eq!(audit.health.degenerate_triangles, 2);
     assert!(!audit.is_closed_oriented_cycle());
+    // Counted with the others they are one.
+    assert_eq!(audit.unbalanced_edges_with_degenerate, 0);
+    assert!(audit.is_closed_oriented_cycle_with_degenerate());
+}
+
+#[test]
+fn a_triangle_without_area_counts_in_the_second_balance_only() {
+    // The box's edge 0-1 cut at 8 for one of its faces, and the gap closed by the flat triangle.
+    let mut positions = cube_positions([0.0; 3]);
+    positions.push(positions[0].midpoint(positions[1]));
+    let mut indices = CUBE.to_vec();
+    let at = indices
+        .chunks(3)
+        .position(|t| (0..3).any(|k| (t[k], t[(k + 1) % 3]) == (0, 1)))
+        .expect("an edge of the box");
+    let apex = *indices[3 * at..3 * at + 3]
+        .iter()
+        .find(|&&v| v > 1)
+        .expect("a third corner");
+    indices.splice(3 * at..3 * at + 3, [0, 8, apex, 8, 1, apex]);
+    let open = audit_mesh_cycle(&TriMesh::new(positions.clone(), indices.clone()), TOL);
+    assert_eq!(
+        (open.unbalanced_edges, open.unbalanced_edges_with_degenerate),
+        (3, 3)
+    );
+    indices.extend([0, 1, 8]);
+    let shut = audit_mesh_cycle(&TriMesh::new(positions, indices), TOL);
+    assert_eq!(
+        (shut.unbalanced_edges, shut.unbalanced_edges_with_degenerate),
+        (3, 0)
+    );
+    assert_eq!(
+        (shut.health.boundary_edges, shut.health.degenerate_triangles),
+        (3, 1)
+    );
+    assert!(!shut.is_closed_oriented_cycle() && shut.is_closed_oriented_cycle_with_degenerate());
 }
 
 #[test]

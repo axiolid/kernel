@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `cycle_volume_properties` measures a mesh that is closed by triangles without area, as exporters
+  close a straight edge with a vertex in it. It refused them. Requires `axiolid-mesh` 0.3.8 (#545).
+
 ## [0.3.20] - 2026-12-23
 
 ### Changed

@@ -88,6 +88,8 @@ struct EdgeRecord {
     low: u64,
     high: u64,
     direction: i8,
+    /// Of a triangle without area: it counts for the balance of all edges only.
+    flat: bool,
 }
 
 impl EdgeRecord {
@@ -97,6 +99,7 @@ impl EdgeRecord {
         low: 0,
         high: 0,
         direction: 0,
+        flat: false,
     };
 }
 
@@ -126,10 +129,12 @@ struct EdgeSummary {
     unbalanced: usize,
     /// Smallest `(low, high)` among the unbalanced edges.
     first_unbalanced: Option<(u64, u64)>,
+    /// Edges whose net direction is not zero with the degenerate triangles.
+    unbalanced_of_all: usize,
 }
 
 trait EdgeSink {
-    fn record(&mut self, low: u64, high: u64, direction: i8);
+    fn record(&mut self, edge: EdgeRecord);
     fn summarize(&mut self) -> EdgeSummary;
 }
 
@@ -218,12 +223,8 @@ fn counting_sort_edges(edges: &mut Vec<EdgeRecord>, scratch: &mut Vec<EdgeRecord
 }
 
 impl EdgeSink for VecEdgeSink {
-    fn record(&mut self, low: u64, high: u64, direction: i8) {
-        self.edges.push(EdgeRecord {
-            low,
-            high,
-            direction,
-        });
+    fn record(&mut self, edge: EdgeRecord) {
+        self.edges.push(edge);
     }
 
     fn summarize(&mut self) -> EdgeSummary {
@@ -237,17 +238,23 @@ impl EdgeSink for VecEdgeSink {
         let mut start = 0;
         while start < self.edges.len() {
             let key = (self.edges[start].low, self.edges[start].high);
-            let mut end = start + 1;
-            let mut winding = i128::from(self.edges[start].direction);
+            let mut end = start;
+            let (mut uses, mut winding, mut of_all) = (0_usize, 0_i128, 0_i128);
             while end < self.edges.len() && (self.edges[end].low, self.edges[end].high) == key {
-                winding += i128::from(self.edges[end].direction);
+                let edge = self.edges[end];
+                of_all += i128::from(edge.direction);
+                if !edge.flat {
+                    winding += i128::from(edge.direction);
+                    uses += 1;
+                }
                 end += 1;
             }
+            summary.unbalanced_of_all += usize::from(of_all != 0);
             if winding != 0 {
                 summary.unbalanced += 1;
                 summary.first_unbalanced.get_or_insert(key);
             }
-            match end - start {
+            match uses {
                 1 => summary.boundary += 1,
                 2 if winding != 0 => summary.inconsistent_winding += 1,
                 count if count > 2 => summary.non_manifold += 1,
@@ -261,33 +268,45 @@ impl EdgeSink for VecEdgeSink {
 
 #[derive(Debug, Default)]
 struct MapEdgeSink {
-    edges: BTreeMap<(u64, u64), (usize, i128)>,
+    /// Uses and net direction by usable triangles, and net direction by all.
+    edges: BTreeMap<(u64, u64), (usize, i128, i128)>,
 }
 
 impl EdgeSink for MapEdgeSink {
-    fn record(&mut self, low: u64, high: u64, direction: i8) {
-        let entry = self.edges.entry((low, high)).or_default();
-        entry.0 = entry.0.saturating_add(1);
-        entry.1 += i128::from(direction);
+    fn record(&mut self, edge: EdgeRecord) {
+        let entry = self.edges.entry((edge.low, edge.high)).or_default();
+        entry.2 += i128::from(edge.direction);
+        if !edge.flat {
+            entry.0 = entry.0.saturating_add(1);
+            entry.1 += i128::from(edge.direction);
+        }
     }
 
     fn summarize(&mut self) -> EdgeSummary {
-        let mut unbalanced = self.edges.iter().filter(|(_, &(_, winding))| winding != 0);
+        let mut unbalanced = self
+            .edges
+            .iter()
+            .filter(|(_, &(_, winding, _))| winding != 0);
         let first_unbalanced = unbalanced.next().map(|(&key, _)| key);
         let unbalanced = usize::from(first_unbalanced.is_some()) + unbalanced.count();
         EdgeSummary {
             unbalanced,
             first_unbalanced,
+            unbalanced_of_all: self.edges.values().filter(|edge| edge.2 != 0).count(),
             boundary: self
                 .edges
                 .values()
-                .filter(|&&(count, _)| count == 1)
+                .filter(|&&(count, ..)| count == 1)
                 .count(),
-            non_manifold: self.edges.values().filter(|&&(count, _)| count > 2).count(),
+            non_manifold: self
+                .edges
+                .values()
+                .filter(|&&(count, ..)| count > 2)
+                .count(),
             inconsistent_winding: self
                 .edges
                 .values()
-                .filter(|&&(count, winding)| count == 2 && winding != 0)
+                .filter(|&&(count, winding, _)| count == 2 && winding != 0)
                 .count(),
         }
     }
@@ -336,6 +355,9 @@ pub struct MeshCycleHealth {
     pub unbalanced_edges: usize,
     /// Smallest unbalanced edge as ascending `(low, high)` source indices.
     pub first_unbalanced_edge: Option<(u64, u64)>,
+    /// Undirected edges among all triangles with valid corners, those without
+    /// area too, whose net direction is not zero (#545).
+    pub unbalanced_edges_with_degenerate: usize,
 }
 
 impl MeshCycleHealth {
@@ -349,6 +371,18 @@ impl MeshCycleHealth {
         self.health.is_surface_usable()
             && self.health.degenerate_triangles == 0
             && self.unbalanced_edges == 0
+    }
+
+    /// Whether the mesh is a closed oriented cycle once its triangles without
+    /// area count too.
+    ///
+    /// An exporter closes a straight edge that has a vertex in it by a triangle
+    /// whose corners lie in one line. Its area is nothing and its three edges are
+    /// what makes the others meet. A divergence sum over all the triangles does
+    /// not depend on its base point where this holds. It holds for every mesh
+    /// [`is_closed_oriented_cycle`](Self::is_closed_oriented_cycle) holds for.
+    pub fn is_closed_oriented_cycle_with_degenerate(&self) -> bool {
+        self.health.is_surface_usable() && self.unbalanced_edges_with_degenerate == 0
     }
 }
 
@@ -423,18 +457,28 @@ fn audit_with_edges<M: TriangleMeshView + ?Sized, E: EdgeSink>(
             continue;
         }
         let squared_double_area = (b - a).cross(c - a).length_squared();
-        if squared_double_area <= squared_double_area_limit {
+        let flat = squared_double_area <= squared_double_area_limit;
+        if flat {
             degenerate_triangles += 1;
-            continue;
+        } else {
+            usable_triangles += 1;
         }
-        usable_triangles += 1;
         for (left, right) in [
             (triangle[0], triangle[1]),
             (triangle[1], triangle[2]),
             (triangle[2], triangle[0]),
         ] {
-            let direction = if left < right { 1 } else { -1 };
-            edges.record(left.min(right), left.max(right), direction);
+            // A corner named twice makes an edge of no length and the other
+            // two cancel.
+            if left == right {
+                continue;
+            }
+            edges.record(EdgeRecord {
+                low: left.min(right),
+                high: left.max(right),
+                direction: if left < right { 1 } else { -1 },
+                flat,
+            });
         }
     }
 
@@ -455,6 +499,7 @@ fn audit_with_edges<M: TriangleMeshView + ?Sized, E: EdgeSink>(
         },
         unbalanced_edges: edge_summary.unbalanced,
         first_unbalanced_edge: edge_summary.first_unbalanced,
+        unbalanced_edges_with_degenerate: edge_summary.unbalanced_of_all,
     }
 }
 
@@ -502,6 +547,7 @@ mod tests {
                     low: a.min(b),
                     high: a.max(b),
                     direction: if next() % 2 == 0 { 1 } else { -1 },
+                    flat: false,
                 }
             })
             .collect();
@@ -525,15 +571,17 @@ mod tests {
     #[test]
     fn both_sinks_agree_on_a_defective_mesh() {
         // Two triangles sharing an edge, plus a third fin on that same
-        // edge: boundary, non-manifold and winding counts all exercised.
+        // edge: boundary, non-manifold and winding counts all exercised. Two
+        // triangles without area: one closes an edge of its own with another.
         let positions = vec![
             Point3::new(0.0, 0.0, 0.0),
             Point3::new(1.0, 0.0, 0.0),
             Point3::new(0.0, 1.0, 0.0),
             Point3::new(0.0, 0.0, 1.0),
             Point3::new(0.0, -1.0, 0.0),
+            Point3::new(0.5, 0.0, 0.0),
         ];
-        let indices = vec![0, 1, 2, 0, 1, 3, 0, 1, 4];
+        let indices = vec![0, 1, 2, 0, 1, 3, 0, 1, 4, 1, 0, 5, 2, 0, 2];
         let mesh = TriMesh::new(positions, indices);
 
         let tolerance = Tolerance::MILLIMETRE;
@@ -548,5 +596,7 @@ mod tests {
         assert_eq!(via_counting, via_map, "sinks must report identical health");
         assert!(via_counting.unbalanced_edges > 0);
         assert!(via_counting.first_unbalanced_edge.is_some());
+        assert_eq!(via_counting.health.degenerate_triangles, 2);
+        assert!(via_counting.unbalanced_edges_with_degenerate > via_counting.unbalanced_edges);
     }
 }
