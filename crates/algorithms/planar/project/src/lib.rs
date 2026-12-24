@@ -15,6 +15,11 @@
 //! "this mesh is edge-on" and "this mesh is empty".
 //! The count is therefore reported in [`ProjectionEvidence`].
 //!
+//! Edge-on means just that: as flat as rounding can make a triangle whose plane
+//! holds the direction of the projection. A triangle that is merely narrower or
+//! smaller than the tolerance stays in (#564). A finely divided bar has no
+//! others, and it covers its rectangle all the same.
+//!
 //! # A projection is geometry, not a footprint
 //!
 //! [`project_mesh`] answers exactly one question: which points of the plane
@@ -38,7 +43,8 @@
 use axiolid_core::{PlaneFrame, Point2, Tolerance};
 use axiolid_mesh::TriangleMeshView;
 use axiolid_overlay::{
-    overlay, union_soup, FillRule, OverlayError, OverlayInput, OverlayOperation, Polygon, Ring,
+    overlay, overlay_with, union_soup_with, FillRule, OverlayError, OverlayInput, OverlayOperation,
+    OverlayOptions, Polygon, Ring,
 };
 
 /// Why a projection could not be produced.
@@ -71,7 +77,7 @@ impl From<OverlayError> for ProjectionError {
 pub struct ProjectionEvidence {
     /// Triangles read from the source mesh.
     pub input_triangles: usize,
-    /// Triangles whose projection had zero area and were dropped.
+    /// Triangles seen edge-on, but for rounding, and dropped.
     ///
     /// Reported rather than silently skipped: a fully edge-on mesh projects to
     /// nothing, and that is a different fact from an empty mesh.
@@ -112,8 +118,8 @@ pub fn project_mesh<M: TriangleMeshView + ?Sized>(
     plane: Plane,
     tolerance: Tolerance,
 ) -> Result<Projection, ProjectionError> {
-    let triangles = collect_triangles(mesh, plane, tolerance)?;
-    let polygons = union_all(triangles.rings, tolerance)?;
+    let triangles = collect_triangles(mesh, plane)?;
+    let polygons = union_all(&triangles, tolerance)?;
     let evidence = ProjectionEvidence {
         input_triangles: mesh.triangle_count(),
         degenerate_triangles: triangles.degenerate,
@@ -123,23 +129,32 @@ pub fn project_mesh<M: TriangleMeshView + ?Sized>(
     Ok(Projection { polygons, evidence })
 }
 
+/// Bounds the rounding in twice the area of a projected triangle, times its
+/// longest edge and its corners' distance from the origins: about ten roundings
+/// in a projected coordinate, on either end of an edge and along both axes.
+const ROUNDING: f64 = 32.0 * f64::EPSILON;
+
 struct Collected {
     rings: Vec<Ring>,
     degenerate: usize,
+    /// How far off rounding may have put a projected corner.
+    rounding: f64,
 }
 
 fn collect_triangles<M: TriangleMeshView + ?Sized>(
     mesh: &M,
     plane: Plane,
-    tolerance: Tolerance,
 ) -> Result<Collected, ProjectionError> {
     let mut rings = Vec::new();
     let mut degenerate = 0;
     let positions = mesh.position_count();
+    let origin = plane.origin().length();
+    let mut furthest = origin;
 
     for index in 0..mesh.triangle_count() {
         let corners = mesh.triangle(index);
         let mut projected = [Point2::new(0.0, 0.0); 3];
+        let mut reach = origin;
         for (slot, corner) in corners.iter().enumerate() {
             let corner = usize::try_from(*corner).map_err(|_| ProjectionError::IndexOutOfRange)?;
             if corner >= positions {
@@ -150,14 +165,24 @@ fn collect_triangles<M: TriangleMeshView + ?Sized>(
                 return Err(ProjectionError::NonFinitePosition);
             }
             projected[slot] = plane.project(point);
+            reach = reach.max(origin + point.length());
         }
 
+        furthest = furthest.max(reach);
+
         // Twice the signed area. A triangle seen edge-on lands at zero here,
-        // and is counted rather than quietly skipped.
+        // but for rounding, and is counted rather than quietly skipped.
         let cross = (projected[1] - projected[0]).perp_dot(projected[2] - projected[0]);
-        // The ring validator rejects a zero-area ring, so the threshold here
-        // matches the area threshold it applies rather than a looser one.
-        if cross.abs() <= 2.0 * tolerance.linear().powi(2) {
+        let edges = [
+            projected[1] - projected[0],
+            projected[2] - projected[1],
+            projected[0] - projected[2],
+        ];
+        let longest = edges.iter().map(|edge| edge.length()).fold(0.0, f64::max);
+        // Past this the sign of `cross` is that of the triangle's facing, which
+        // decides its winding below. A gap as narrow as what is left out here is
+        // closed by the union, which takes what is within the tolerance as one.
+        if cross.abs() <= ROUNDING * reach * longest {
             degenerate += 1;
             continue;
         }
@@ -172,7 +197,11 @@ fn collect_triangles<M: TriangleMeshView + ?Sized>(
         rings.push(Ring { points });
     }
 
-    Ok(Collected { rings, degenerate })
+    Ok(Collected {
+        rings,
+        degenerate,
+        rounding: ROUNDING * furthest,
+    })
 }
 
 fn plane_frame() -> axiolid_core::Frame2 {
@@ -185,13 +214,82 @@ fn plane_frame() -> axiolid_core::Frame2 {
 
 /// Union already-CCW triangle rings into a normalised polygon set.
 ///
-/// Delegates to `union_soup`, which validates each ring on its own but does
+/// Delegates to `union_soup_with`, which validates each ring on its own but does
 /// not require the set to be mutually disjoint. Folding pairwise through
 /// `overlay` instead fails: the accumulator becomes self-touching as soon as
 /// two triangles share an edge, and `overlay` rejects a self-intersecting
 /// operand.
-fn union_all(rings: Vec<Ring>, tolerance: Tolerance) -> Result<Vec<Polygon>, ProjectionError> {
-    Ok(union_soup(&rings, tolerance)?)
+///
+/// The triangles are united first, where only corners that rounding may have
+/// told apart are taken as one, and only the outline is then cleaned to the
+/// tolerance. In one step, corners of a fine mesh would move onto each other by
+/// up to the tolerance, and its outline with them. With nothing taken as one,
+/// the front and the back of a body would cross in every edge they share in
+/// the plane but for rounding.
+fn union_all(triangles: &Collected, tolerance: Tolerance) -> Result<Vec<Polygon>, ProjectionError> {
+    let rounding = triangles.rounding.max(f64::MIN_POSITIVE);
+    let least = Tolerance::new(rounding.min(tolerance.linear()), tolerance.angular())
+        .map_err(|_| ProjectionError::Planar(OverlayError::NonFinitePoint))?;
+    let small = OverlayOptions::new().keeping_small_rings();
+    let operand = |polygons| OverlayInput {
+        frame: plane_frame(),
+        polygons,
+    };
+    let mut outline = union_soup_with(&triangles.rings, least, small)?.polygons;
+    for polygon in &mut outline {
+        for ring in std::iter::once(&mut polygon.outer).chain(&mut polygon.holes) {
+            straighten(&mut ring.points, 0.5 * least.linear());
+        }
+    }
+    let cleaned = overlay_with(
+        &operand(outline),
+        &operand(Vec::new()),
+        OverlayOperation::Union,
+        FillRule::NonZero,
+        tolerance,
+        small,
+    )?;
+    Ok(cleaned.result.polygons)
+}
+
+/// Leave out the corners of a ring that lie within `slack` of the straight edge
+/// put in their place.
+///
+/// The corners a mesh has along a straight side of its outline are on it but
+/// for rounding. Cleaning to a tolerance would take one of them for the true
+/// corner beside it. Two parts of the ring are further apart than twice
+/// `slack`, so none crosses another by this.
+fn straighten(points: &mut Vec<Point2>, slack: f64) {
+    let off = |p: Point2, a: Point2, b: Point2| {
+        let along = b - a;
+        let t = ((p - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        // Of two equal ends `t` is no number, and nothing is left out.
+        (p - a - along * t).length()
+    };
+    // From a corner that is one for certain: the furthest from another.
+    let Some(&any) = points.first() else {
+        return;
+    };
+    let distance = |p: &Point2| (*p - any).length_squared();
+    let start = (0..points.len())
+        .max_by(|&i, &j| distance(&points[i]).total_cmp(&distance(&points[j])))
+        .unwrap_or(0);
+    points.rotate_left(start);
+    let mut kept = vec![points[0]];
+    let mut from = 0;
+    for k in 1..points.len() {
+        let next = points[(k + 1) % points.len()];
+        if !points[from + 1..=k]
+            .iter()
+            .all(|&p| off(p, points[from], next) <= slack)
+        {
+            kept.push(points[k]);
+            from = k;
+        }
+    }
+    if kept.len() > 2 {
+        *points = kept;
+    }
 }
 
 /// Intersect a mesh footprint with a vertical prism over a 2D region.
