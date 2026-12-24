@@ -18,6 +18,7 @@
 use axiolid_core::{Point3, Scalar, Vec3};
 use axiolid_mesh::{EdgeId, FaceId, HalfedgeMesh, VertexId};
 
+use super::lines::{self, Lines};
 use super::reference::Reference;
 use super::RemeshError;
 
@@ -56,8 +57,12 @@ pub(super) struct Remesher<'a> {
     /// Per face id: the input patch the face lies on.
     patch: Vec<u32>,
     reference: &'a Reference,
-    low: Scalar,
-    high: Scalar,
+    target: Scalar,
+    /// Per vertex id the edge length asked for, unless it is one for all.
+    size: Vec<Scalar>,
+    /// Feature lines, where vertices may slide along them, and per edge id
+    /// the line it is on.
+    lines: Option<Lines>,
     max_triangles: usize,
     pub(super) counts: Counts,
 }
@@ -76,11 +81,109 @@ impl<'a> Remesher<'a> {
             protected,
             patch,
             reference,
-            low: target * 4.0 / 5.0,
-            high: target * 4.0 / 3.0,
+            target,
+            size: Vec::new(),
+            lines: None,
             max_triangles,
             counts: Counts::default(),
         }
+    }
+
+    /// Let vertices slide along the feature lines.
+    pub(super) fn slide_along(&mut self, lines: Lines) {
+        self.lines = Some(lines);
+    }
+
+    /// Read the length asked for at every vertex.
+    pub(super) fn read_sizes(&mut self) {
+        let all: Vec<VertexId> = self.mesh.vertices().collect();
+        all.into_iter().for_each(|v| self.resize(v));
+    }
+
+    /// The length asked for at a vertex if it lay at `position`: the least of
+    /// its patches'.
+    fn size_at(&self, v: VertexId, position: Point3) -> Scalar {
+        let mut patches: Vec<u32> = self
+            .mesh
+            .vertex_faces(v)
+            .map(|f| self.face_patch(f))
+            .collect();
+        patches.sort_unstable();
+        patches.dedup();
+        patches
+            .into_iter()
+            .filter_map(|p| self.reference.size(p, position))
+            .fold(self.target, Scalar::min)
+    }
+
+    /// Note the length asked for where a vertex lies now.
+    fn resize(&mut self, v: VertexId) {
+        if !self.reference.has_sizes() {
+            return;
+        }
+        if self.size.len() <= v.index() {
+            self.size.resize(v.index() + 1, self.target);
+        }
+        self.size[v.index()] = self.size_at(v, self.mesh.position(v));
+    }
+
+    fn size_of(&self, v: VertexId) -> Scalar {
+        self.size.get(v.index()).copied().unwrap_or(self.target)
+    }
+
+    /// The length asked for of an edge: the lesser of its ends'.
+    pub(super) fn goal(&self, e: EdgeId) -> Scalar {
+        let [a, b] = self.mesh.edge_vertices(e);
+        self.size_of(a).min(self.size_of(b))
+    }
+
+    fn is_long(&self, e: EdgeId) -> bool {
+        self.length(e) > self.goal(e) * 4.0 / 3.0
+    }
+
+    fn is_short(&self, e: EdgeId) -> bool {
+        self.length(e) < self.goal(e) * 4.0 / 5.0
+    }
+
+    /// The line an edge is on.
+    fn line(&self, e: EdgeId) -> u32 {
+        let lines = self.lines.as_ref();
+        lines
+            .and_then(|l| l.of.get(e.index()).copied())
+            .unwrap_or(lines::NONE)
+    }
+
+    fn set_line(&mut self, e: EdgeId, line: u32) {
+        if let Some(lines) = &mut self.lines {
+            if lines.of.len() <= e.index() {
+                lines.of.resize(e.index() + 1, lines::NONE);
+            }
+            lines.of[e.index()] = line;
+        }
+    }
+
+    /// The line a vertex may slide along, and the vertices before and after
+    /// it there: it lies on one line and is no corner.
+    fn slides(&self, v: VertexId) -> Option<(u32, [VertexId; 2])> {
+        let lines = self.lines.as_ref()?;
+        if lines.corner.get(v.index()).copied().unwrap_or(false) {
+            return None;
+        }
+        let on: Vec<(u32, VertexId)> = self
+            .mesh
+            .outgoing_halfedges(v)
+            .filter(|&h| self.is_protected(self.mesh.edge(h)))
+            .map(|h| (self.line(self.mesh.edge(h)), self.mesh.target(h)))
+            .collect();
+        match on[..] {
+            [(x, a), (y, b)] if x == y && x != lines::NONE => Some((x, [a, b])),
+            _ => None,
+        }
+    }
+
+    /// A point of a feature line, if there are lines to slide along.
+    fn on_line(&self, line: u32, point: Point3) -> Option<Point3> {
+        (line != lines::NONE).then(|| self.lines.as_ref().map(|l| l.closest(line, point)))?
     }
 
     pub(super) fn is_protected(&self, e: EdgeId) -> bool {
@@ -135,11 +238,7 @@ impl<'a> Remesher<'a> {
     /// protected edge's midpoint stays on the straight segment it divides.
     pub(super) fn split_long_edges(&mut self) -> Result<(), RemeshError> {
         loop {
-            let long: Vec<EdgeId> = self
-                .mesh
-                .edges()
-                .filter(|&e| self.length(e) > self.high)
-                .collect();
+            let long: Vec<EdgeId> = self.mesh.edges().filter(|&e| self.is_long(e)).collect();
             if long.is_empty() {
                 return Ok(());
             }
@@ -161,6 +260,7 @@ impl<'a> Remesher<'a> {
         let [a, b] = self.mesh.edge_vertices(e);
         let midpoint = self.mesh.position(a).midpoint(self.mesh.position(b));
         let protected = self.is_protected(e);
+        let line = self.line(e);
         let side_h = self.mesh.face(h).map(|f| self.face_patch(f));
         let side_o = self.mesh.face(o).map(|f| self.face_patch(f));
 
@@ -177,6 +277,7 @@ impl<'a> Remesher<'a> {
             },
         ))?;
         self.set_protected(self.mesh.edge(g), protected);
+        self.set_line(self.mesh.edge(g), line);
         for (halfedge, side) in [
             (h, side_h),
             (g, side_h),
@@ -196,6 +297,7 @@ impl<'a> Remesher<'a> {
             .collect();
         for s in spokes {
             self.set_protected(s, false);
+            self.set_line(s, lines::NONE);
         }
 
         if !protected {
@@ -205,7 +307,12 @@ impl<'a> Remesher<'a> {
                     self.mesh.set_position(m, projected);
                 }
             }
+        } else if let Some(on) = self.on_line(line, midpoint) {
+            if self.move_keeps_shape(m, on) {
+                self.mesh.set_position(m, on);
+            }
         }
+        self.resize(m);
         Ok(())
     }
 
@@ -215,14 +322,10 @@ impl<'a> Remesher<'a> {
     /// creates no edge longer than `4/3` of it and folds no triangle.
     pub(super) fn collapse_short_edges(&mut self) {
         loop {
-            let short: Vec<EdgeId> = self
-                .mesh
-                .edges()
-                .filter(|&e| self.length(e) < self.low)
-                .collect();
+            let short: Vec<EdgeId> = self.mesh.edges().filter(|&e| self.is_short(e)).collect();
             let mut changed = false;
             for e in short {
-                if self.mesh.contains_edge(e) && self.length(e) < self.low && self.try_collapse(e) {
+                if self.mesh.contains_edge(e) && self.is_short(e) && self.try_collapse(e) {
                     changed = true;
                 }
             }
@@ -244,6 +347,12 @@ impl<'a> Remesher<'a> {
             }
             if self.is_straight_feature_vertex(b, e) {
                 candidates.push((b, a, pa));
+            }
+            // Or one that may slide, where the line stays smooth.
+            for (remove, keep, at) in [(a, b, pb), (b, a, pa)] {
+                if self.line_stays_smooth(remove, keep) {
+                    candidates.push((remove, keep, at));
+                }
             }
         } else {
             match (self.is_free(a), self.is_free(b)) {
@@ -276,13 +385,16 @@ impl<'a> Remesher<'a> {
                 continue;
             }
             self.mesh.set_position(keep, position);
+            self.resize(keep);
             // Each removed triangle's two other sides merge into one edge,
             // which stays protected if either side was.
             for [x, y] in sides {
                 let merged = self.is_protected(x) || self.is_protected(y);
+                let line = self.line(x).min(self.line(y));
                 for side in [x, y] {
                     if self.mesh.contains_edge(side) {
                         self.set_protected(side, merged);
+                        self.set_line(side, line);
                     }
                 }
             }
@@ -328,14 +440,39 @@ impl<'a> Remesher<'a> {
         incoming.dot(outgoing) > 0.0 && incoming.cross(outgoing).length() <= COLLINEAR * scale
     }
 
+    /// Whether `remove` may slide onto its neighbour `keep` along their line
+    /// without leaving the line a sharper turn than [`lines::TURN`].
+    fn line_stays_smooth(&self, remove: VertexId, keep: VertexId) -> bool {
+        let Some((_, [a, b])) = self.slides(remove) else {
+            return false;
+        };
+        let beyond = if a == keep { b } else { a };
+        let at = |v: VertexId| self.mesh.position(v);
+        // At each end of the new edge, where the line goes on smoothly.
+        let smooth = |v: VertexId, other: VertexId| {
+            let Some((_, [x, y])) = self.slides(v) else {
+                return true;
+            };
+            let next = if x == remove { y } else { x };
+            next != other && lines::turn(at(next), at(v), at(other)) <= lines::TURN
+        };
+        beyond != keep && smooth(keep, beyond) && smooth(beyond, keep)
+    }
+
     /// Whether merging `remove` into `keep` at `position` keeps every edge
     /// at most `4/3` of the target and every surviving triangle unfolded.
     fn collapse_is_acceptable(&self, remove: VertexId, keep: VertexId, position: Point3) -> bool {
+        let own = if self.reference.has_sizes() {
+            self.size_at(keep, position)
+        } else {
+            self.target
+        };
         for v in [remove, keep] {
             for n in self.mesh.vertex_vertices(v) {
                 if n != remove
                     && n != keep
-                    && (self.mesh.position(n) - position).length() > self.high
+                    && (self.mesh.position(n) - position).length()
+                        > own.min(self.size_of(n)) * 4.0 / 3.0
                 {
                     return false;
                 }
@@ -466,9 +603,34 @@ impl<'a> Remesher<'a> {
                 }
                 if self.move_keeps_shape(v, candidate) {
                     self.mesh.set_position(v, candidate);
+                    self.resize(v);
                     self.counts.moves += 1;
                     break;
                 }
+            }
+        }
+        self.slide();
+    }
+
+    /// Move each vertex that may along its line, to the middle of its
+    /// neighbours there, nearer to the one where shorter edges are asked for.
+    fn slide(&mut self) {
+        let targets: Vec<(VertexId, Point3)> = self
+            .mesh
+            .vertices()
+            .filter_map(|v| {
+                let (line, [a, b]) = self.slides(v)?;
+                let to =
+                    |n: VertexId| (self.mesh.position(n), self.size_of(v).min(self.size_of(n)));
+                let ((p, x), (q, y)) = (to(a), to(b));
+                Some((v, self.on_line(line, p.lerp(q, x / (x + y)))?))
+            })
+            .collect();
+        for (v, target) in targets {
+            if target != self.mesh.position(v) && self.move_keeps_shape(v, target) {
+                self.mesh.set_position(v, target);
+                self.resize(v);
+                self.counts.moves += 1;
             }
         }
     }
@@ -481,7 +643,14 @@ impl<'a> Remesher<'a> {
         for f in self.mesh.vertex_faces(v) {
             let t = triangle(self.mesh.face_vertices(f).map(|u| self.mesh.position(u)));
             let n = (t[1] - t[0]).cross(t[2] - t[0]);
-            let area = n.length();
+            // Triangles meant to be larger pull less than their area.
+            let area = if self.reference.has_sizes() {
+                let sizes = self.mesh.face_vertices(f).map(|u| self.size_of(u));
+                let size = sizes.sum::<Scalar>() / 3.0;
+                n.length() / (size * size)
+            } else {
+                n.length()
+            };
             weighted += (t[0] + t[1] + t[2]) / 3.0 * area;
             total += area;
             normal += n;

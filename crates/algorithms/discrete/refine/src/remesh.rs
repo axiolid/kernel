@@ -73,7 +73,9 @@
 //! give a bit-identical output on every run.
 
 mod edits;
+mod lines;
 mod reference;
+mod sizing;
 
 use axiolid_core::{Point3, Scalar};
 use axiolid_mesh::{
@@ -81,6 +83,7 @@ use axiolid_mesh::{
 };
 
 use edits::Remesher;
+use lines::Lines;
 use reference::Reference;
 
 /// Why a remeshing could not be performed.
@@ -90,6 +93,15 @@ pub enum RemeshError {
     /// The target edge length must be a positive, finite length.
     #[error("target edge length {0} is not a positive finite length")]
     InvalidTarget(Scalar),
+    /// The deviation and the least edge length of a sizing by curvature must
+    /// be positive, finite lengths.
+    #[error("sizing by curvature needs a positive finite deviation and least edge, got {deviation} and {min_edge_length}")]
+    InvalidSizing {
+        /// The deviation asked for.
+        deviation: Scalar,
+        /// The least edge length asked for.
+        min_edge_length: Scalar,
+    },
     /// The feature angle must lie in `[0, pi]` radians.
     #[error("feature angle {0} is not within [0, pi] radians")]
     InvalidFeatureAngle(Scalar),
@@ -123,6 +135,18 @@ pub enum RemeshError {
     Internal(HalfedgeEditError),
 }
 
+/// Shorter edges where the surface bends more; see
+/// [`RemeshOptions::with_curvature_sizing`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct CurvatureSizing {
+    /// How far the middle of a triangle may be from the surface its corners
+    /// lie on.
+    pub deviation: Scalar,
+    /// The shortest edge length asked for, however much the surface bends.
+    pub min_edge_length: Scalar,
+}
+
 /// What to remesh towards.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -135,6 +159,10 @@ pub struct RemeshOptions {
     /// feature and protected like a boundary edge. `None` protects only the
     /// boundary.
     pub feature_angle: Option<Scalar>,
+    /// Shorter edges by curvature; `None` asks for one length everywhere.
+    pub sizing: Option<CurvatureSizing>,
+    /// Let vertices slide and merge along curved feature lines.
+    pub relax_features: bool,
 }
 
 impl RemeshOptions {
@@ -152,7 +180,35 @@ impl RemeshOptions {
             target_edge_length,
             iterations: Self::DEFAULT_ITERATIONS,
             feature_angle: Some(Self::DEFAULT_FEATURE_ANGLE),
+            sizing: None,
+            relax_features: false,
         }
+    }
+
+    /// The same options with edges shorter than the target where the surface
+    /// bends: as long as keeps the middle of a triangle within `deviation` of
+    /// it, but no shorter than `min_edge_length`. Lengths change over the
+    /// surface by no more than half of the way.
+    ///
+    /// Curvature is read from the input mesh, and edges come out up to `4/3`
+    /// of their length, so the deviation is aimed at and no bound.
+    #[must_use]
+    pub fn with_curvature_sizing(mut self, deviation: Scalar, min_edge_length: Scalar) -> Self {
+        self.sizing = Some(CurvatureSizing {
+            deviation,
+            min_edge_length,
+        });
+        self
+    }
+
+    /// The same options, with vertices of curved feature lines sliding along
+    /// them and merging if `relax`. Their corners stay, turns of more than
+    /// 45 degrees among them, and all vertices stay on the input's lines;
+    /// between vertices a line is then a chord of the input's.
+    #[must_use]
+    pub fn with_relaxed_features(mut self, relax: bool) -> Self {
+        self.relax_features = relax;
+        self
     }
 
     /// The same options with another iteration count.
@@ -189,7 +245,8 @@ pub struct RemeshReport {
     pub moves: usize,
     /// Protected (boundary or sharp feature) edges of the output.
     pub protected_edges: usize,
-    /// Fraction of output edges with length in `[4/5 L, 4/3 L]`.
+    /// Fraction of output edges with length in `[4/5 L, 4/3 L]`, `L` the
+    /// length asked for at the end where it is less.
     pub edges_in_band: Scalar,
     /// Mean absolute distance of the input's vertex valences from optimal
     /// (6 inside, 4 on a boundary).
@@ -231,6 +288,19 @@ pub fn remesh(
             return Err(RemeshError::InvalidFeatureAngle(angle));
         }
     }
+    if let Some(CurvatureSizing {
+        deviation,
+        min_edge_length,
+    }) = options.sizing
+    {
+        let length = |x: Scalar| x.is_finite() && x > 0.0;
+        if !(length(deviation) && length(min_edge_length)) {
+            return Err(RemeshError::InvalidSizing {
+                deviation,
+                min_edge_length,
+            });
+        }
+    }
     let input = HalfedgeMesh::from_tri_mesh(mesh)?;
     if let Some(vertex) = mesh.positions.iter().position(|p| !p.is_finite()) {
         return Err(RemeshError::NonFinitePosition { vertex });
@@ -248,8 +318,30 @@ pub fn remesh(
         }
         area += n.length() / 2.0;
     }
+    let protected = protected_edges(&input, &triangles, options.feature_angle);
+    let patch = patches(&input, &protected);
+    let sizes = options.sizing.map(|sizing| {
+        let corners = mesh.triangles().map(|t| t.map(|i| i as usize));
+        sizing::sizes(
+            &corners.collect::<Vec<_>>(),
+            &triangles,
+            &patch,
+            target,
+            sizing,
+        )
+    });
     // An equilateral triangle of side L has area sqrt(3)/4 L^2.
-    let expected = area / (3.0_f64.sqrt() / 4.0 * target * target);
+    let equilateral = 3.0_f64.sqrt() / 4.0;
+    let expected = match &sizes {
+        None => area / (equilateral * target * target),
+        Some(sizes) => {
+            let of = |(t, s): (&[Point3; 3], &[Scalar; 3])| {
+                let one = s.iter().map(|s| 1.0 / (s * s)).sum::<Scalar>() / 3.0;
+                edits::normal(*t).length() / 2.0 * one / equilateral
+            };
+            triangles.iter().zip(sizes).map(of).sum()
+        }
+    };
     if !expected.is_finite() || expected > crate::MAX_TRIANGLES as Scalar {
         return Err(RemeshError::BudgetExceeded {
             produced: if expected.is_finite() {
@@ -260,10 +352,13 @@ pub fn remesh(
             limit: crate::MAX_TRIANGLES,
         });
     }
-
-    let protected = protected_edges(&input, &triangles, options.feature_angle);
-    let patch = patches(&input, &protected);
-    let reference = Reference::new(triangles, &patch);
+    let mut reference = Reference::new(triangles, &patch);
+    if let Some(sizes) = sizes {
+        reference = reference.with_sizes(sizes);
+    }
+    let lines = options
+        .relax_features
+        .then(|| Lines::new(&input, &protected));
     let valence_deviation_before = valence_deviation(&input);
     let input_triangles = input.face_count();
 
@@ -275,6 +370,10 @@ pub fn remesh(
         target,
         crate::MAX_TRIANGLES,
     );
+    remesher.read_sizes();
+    if let Some(lines) = lines {
+        remesher.slide_along(lines);
+    }
     for _ in 0..options.iterations {
         remesher.split_long_edges()?;
         remesher.collapse_short_edges();
@@ -283,13 +382,13 @@ pub fn remesh(
     }
 
     let result = &remesher.mesh;
-    let (low, high) = (target * 4.0 / 5.0, target * 4.0 / 3.0);
     let mut in_band = 0usize;
     let mut protected_count = 0usize;
     for e in result.edges() {
         let [a, b] = result.edge_vertices(e);
         let length = (result.position(a) - result.position(b)).length();
-        if (low..=high).contains(&length) {
+        let goal = remesher.goal(e);
+        if (goal * 4.0 / 5.0..=goal * 4.0 / 3.0).contains(&length) {
             in_band += 1;
         }
         if remesher.is_protected(e) {

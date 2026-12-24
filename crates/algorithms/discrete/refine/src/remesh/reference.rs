@@ -19,6 +19,8 @@ const LEAF_SIZE: usize = 4;
 pub(super) struct Reference {
     triangles: Vec<[Point3; 3]>,
     patches: Vec<Bvh>,
+    /// The edge length asked for at each corner, unless it is one for all.
+    sizes: Option<Vec<[Scalar; 3]>>,
 }
 
 impl Reference {
@@ -34,21 +36,50 @@ impl Reference {
             .into_iter()
             .map(|faces| Bvh::build(&triangles, faces))
             .collect();
-        Self { triangles, patches }
+        Self {
+            triangles,
+            patches,
+            sizes: None,
+        }
+    }
+
+    /// With an edge length for each corner of each triangle.
+    pub(super) fn with_sizes(mut self, sizes: Vec<[Scalar; 3]>) -> Self {
+        self.sizes = Some(sizes);
+        self
+    }
+
+    pub(super) fn has_sizes(&self) -> bool {
+        self.sizes.is_some()
+    }
+
+    /// The edge length asked for on a patch where it is closest to `point`,
+    /// linear over each triangle; `None` where it is one for all.
+    pub(super) fn size(&self, patch: u32, point: Point3) -> Option<Scalar> {
+        let sizes = self.sizes.as_ref()?;
+        let bvh = &self.patches[patch as usize];
+        let (_, on, t) = bvh.closest(&self.triangles, point, Scalar::INFINITY)?;
+        let ([a, b, c], [x, y, z]) = (self.triangles[t as usize], sizes[t as usize]);
+        let n = (b - a).cross(c - a);
+        let share = |p: Point3, q: Point3| (q - p).cross(on - p).dot(n) / n.length_squared();
+        let (of_b, of_c) = (share(c, a).clamp(0.0, 1.0), share(a, b).clamp(0.0, 1.0));
+        let of_a = (1.0 - of_b - of_c).max(0.0);
+        let least = x.min(y).min(z);
+        Some((of_a * x + of_b * y + of_c * z).clamp(least, x.max(y).max(z)))
     }
 
     /// Closest point to `point` on the given patch.
     pub(super) fn closest_on_patch(&self, patch: u32, point: Point3) -> Point3 {
         self.patches[patch as usize]
             .closest(&self.triangles, point, Scalar::INFINITY)
-            .map_or(point, |(_, q)| q)
+            .map_or(point, |(_, q, _)| q)
     }
 
     /// Distance from `point` to the whole input surface.
     pub(super) fn distance(&self, point: Point3) -> Scalar {
         let mut best = Scalar::INFINITY;
         for bvh in &self.patches {
-            if let Some((d2, _)) = bvh.closest(&self.triangles, point, best) {
+            if let Some((d2, _, _)) = bvh.closest(&self.triangles, point, best) {
                 best = best.min(d2);
             }
         }
@@ -85,18 +116,18 @@ impl Bvh {
         Self { nodes, order }
     }
 
-    /// Squared distance and closest point, if any triangle is nearer than
+    /// Squared distance, closest point and its triangle, if any triangle is nearer than
     /// `bound` (squared distance).
     fn closest(
         &self,
         triangles: &[[Point3; 3]],
         point: Point3,
         bound: Scalar,
-    ) -> Option<(Scalar, Point3)> {
+    ) -> Option<(Scalar, Point3, u32)> {
         if self.nodes.is_empty() {
             return None;
         }
-        let mut best: Option<(Scalar, Point3)> = None;
+        let mut best: Option<(Scalar, Point3, u32)> = None;
         let mut limit = bound;
         let mut stack = vec![0u32];
         while let Some(index) = stack.pop() {
@@ -111,7 +142,7 @@ impl Bvh {
                     let d2 = (q - point).length_squared();
                     if d2 < limit {
                         limit = d2;
-                        best = Some((d2, q));
+                        best = Some((d2, q, t));
                     }
                 }
             } else {
