@@ -1133,3 +1133,82 @@ fn a_union_under_differently_composed_turns_is_one_solid() {
     }
     assert!(differing > 0, "no case composed its turn differently");
 }
+
+/// The two bodies' exact volume under an operator, compiled from `g`.
+fn compiled_volume(g: Graph, root: NodeId, what: &str) -> f64 {
+    let solid = ReferenceExactCompiler::new()
+        .compile_exact(&g.finish(vec![root]), root, &options())
+        .unwrap_or_else(|error| panic!("{what}: refused: {error}"));
+    volume(&solid)
+}
+
+/// A hollow section turned all the way round has a cavity whose shell uses its
+/// faces reversed. Cut in half it came out at 11.98 for 6.03, without an error
+/// (#137).
+#[test]
+fn a_hollow_ring_is_cut_in_half() {
+    let mut g = Graph::new();
+    let section = g.push(GeometryNode::Profile(Profile::Rectangle(
+        RectangleProfile {
+            x: 1.0,
+            y: 1.0,
+            thickness: Some(0.2),
+            outer_radius: None,
+            inner_radius: None,
+        },
+    )));
+    let ring = g.push(GeometryNode::SolidOperation(SolidOperation::Revolution {
+        profile: section,
+        axis_origin: Point3::new(-3.0, 0.0, 0.0),
+        axis_direction: Vec3::Y,
+        angle: 2.0 * PI,
+    }));
+    let tool = g.extrusion(rect(8.0, 10.0), 18.0);
+    let tool = g.instance(
+        tool,
+        Transform3::from_translation(Vec3::new(1.0, 0.0, -9.0)),
+    );
+    let root = g.boolean(ring, tool, BooleanOperator::Intersection);
+    let got = compiled_volume(g, root, "half a ring");
+    assert!((got - 3.0 * PI * 0.64).abs() < 1e-9, "{got}");
+}
+
+/// Equal pipes whose axes cross only up to rounding: some were said to share
+/// nothing, and more were refused (#121). Taken from a block, a crossing said
+/// to be empty would go unnoticed.
+#[test]
+fn equal_pipes_cross_in_any_position() {
+    for k in [0, 7, 140, 141, 145, 149] {
+        let angle = (40.0 + 0.3 * f64::from(k)).to_radians();
+        let turn = Transform3::from_translation(Vec3::new(1.5, -2.5, 0.75))
+            * Transform3::from_axis_angle(
+                Vec3::new(1.0, 2.0, 3.0).normalize(),
+                0.1 + 0.037 * f64::from(k),
+            );
+        let down = Transform3::from_translation(Vec3::new(0.0, 0.0, -4.0));
+        let shared = 16.0 / 3.0 / angle.sin();
+        for from_a_block in [false, true] {
+            let mut g = Graph::new();
+            let pipe = Profile::Circle(CircleProfile {
+                radius: 1.0,
+                thickness: None,
+            });
+            let pipe = g.extrusion(pipe, 8.0);
+            let one = g.instance(pipe, turn * down);
+            let two = g.instance(pipe, turn * Transform3::from_rotation_x(angle) * down);
+            let mut root = g.boolean(one, two, BooleanOperator::Intersection);
+            let mut want = shared;
+            if from_a_block {
+                let block = g.extrusion(rect(10.0, 10.0), 10.0);
+                let block = g.instance(
+                    block,
+                    turn * Transform3::from_translation(Vec3::new(0.0, 0.0, -5.0)),
+                );
+                root = g.minus(block, root);
+                want = 1000.0 - shared;
+            }
+            let got = compiled_volume(g, root, &format!("pipes {k}, block {from_a_block}"));
+            assert!((got - want).abs() < 1e-6 * want, "{k}: {got} {want}");
+        }
+    }
+}
