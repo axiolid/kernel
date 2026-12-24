@@ -37,15 +37,26 @@ prisms and plane cuts over one arc arrangement (`boolean_exact`). They are
 independent exact paths, and this crate's tests check vertical-column
 results against them.
 
+## Features
+
+Default: none.
+
+| Feature | Enables |
+| --- | --- |
+| `form` | [`axiolid-construct`](./axiolid-construct), [`axiolid-contracts`](./axiolid-contracts), [`axiolid-profile`](./axiolid-profile) |
+
 ## Depends on
 
 - [`axiolid-brep`](./axiolid-brep)
+- [`axiolid-construct`](./axiolid-construct)
+- [`axiolid-contracts`](./axiolid-contracts)
 - [`axiolid-core`](./axiolid-core)
 - [`axiolid-curve`](./axiolid-curve)
 - [`axiolid-evaluate`](./axiolid-evaluate)
 - [`axiolid-exact`](./axiolid-exact)
 - [`axiolid-measure`](./axiolid-measure)
 - [`axiolid-nurbs`](./axiolid-nurbs)
+- [`axiolid-profile`](./axiolid-profile)
 - [`axiolid-surface`](./axiolid-surface)
 - [`axiolid-topology`](./axiolid-topology)
 

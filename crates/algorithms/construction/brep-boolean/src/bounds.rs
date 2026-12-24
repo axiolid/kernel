@@ -24,6 +24,19 @@ pub(crate) struct Aabb {
 }
 
 impl Aabb {
+    /// The eight corners.
+    #[cfg(feature = "form")]
+    pub(crate) fn corners(&self) -> [Point3; 8] {
+        let pick = |k: usize, axis: usize| {
+            if k >> axis & 1 == 1 {
+                self.hi[axis]
+            } else {
+                self.lo[axis]
+            }
+        };
+        core::array::from_fn(|k| Point3::new(pick(k, 0), pick(k, 1), pick(k, 2)))
+    }
+
     /// Whether two boxes share a point.
     pub(crate) fn overlaps(&self, other: &Aabb) -> bool {
         self.lo.cmple(other.hi).all() && other.lo.cmple(self.hi).all()

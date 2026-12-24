@@ -9,6 +9,10 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `ExactBRep::solids`: each solid by itself, with the faces it had (#152).
+
 ## [0.3.7] - 2026-11-13
 
 ### Added

@@ -29,7 +29,7 @@ use axiolid_topology::{
 
 use crate::report::{self, ToleranceDecisionKind};
 use crate::split::{Piece, Region};
-use crate::BooleanError;
+use crate::{BooleanError, Cut, FaceSource};
 
 /// A kept region with what it needs to become a face.
 pub(crate) struct Kept {
@@ -38,6 +38,8 @@ pub(crate) struct Kept {
     pub(crate) region: Region,
     /// Whether the region bounds the result from its other side.
     pub(crate) flip: bool,
+    /// The operand's face it is a piece of.
+    pub(crate) source: FaceSource,
 }
 
 /// The loops of a kept region, outer first, without the collapsed pieces
@@ -233,8 +235,9 @@ fn radial_pairs(
     Ok(pairs)
 }
 
-/// Sew kept regions into an exact B-rep.
-pub(crate) fn assemble(kept: &[Kept], tolerance: Tolerance) -> Result<ExactBRep, BooleanError> {
+/// Sew kept regions into an exact B-rep, and tell which region each of its
+/// faces is.
+pub(crate) fn assemble(kept: &[Kept], tolerance: Tolerance) -> Result<Cut, BooleanError> {
     if kept.is_empty() {
         return Err(BooleanError::EmptyResult);
     }
@@ -317,18 +320,23 @@ pub(crate) fn assemble(kept: &[Kept], tolerance: Tolerance) -> Result<ExactBRep,
         }
     }
     let mut builder = ExactBRepBuilder::default();
+    let mut sources = Vec::with_capacity(kept.len());
+    let mut told = |shell: usize| sources.extend(components[shell].iter().map(|&f| kept[f].source));
     for &outer in &outers {
         let shell = builder.append(&shells[outer].0, false);
+        told(outer);
         let mut cavities = Vec::new();
         for &void in &owners[outer] {
             cavities.extend(builder.append(&shells[void].0, false));
+            told(void);
         }
         builder.topology_mut().add_solid(Solid {
             outer: shell[0],
             voids: cavities,
         });
     }
-    builder.finish().map_err(|_| BooleanError::Assembly)
+    let brep = builder.finish().map_err(|_| BooleanError::Assembly)?;
+    Ok(Cut { brep, sources })
 }
 
 /// One shell's faces as an exact B-rep with a single solid.

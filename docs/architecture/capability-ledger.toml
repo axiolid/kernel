@@ -143,13 +143,6 @@ effort = "Medium"
 number = 149
 
 [[issue]]
-key = "form-features"
-title = "Form features: holes, pockets, slots and ribs on B-rep solids"
-priority = "Medium"
-effort = "High"
-number = 152
-
-[[issue]]
 key = "curved-arrangement-2d"
 title = "2D arrangements of circular arcs and conic curves"
 priority = "Low"
@@ -527,10 +520,9 @@ issue = "offset-draft"
 id = "C14"
 area = "brep"
 name = "features (holes, ribs, local ops, split)"
-issue = "form-features"
-level = "narrow"
-summary = "Only corner-local features (fillet/chamfer on a polygon corner) exist under a feature.rs module; no hole, rib, boss, or general split/local-modification operations found"
-evidence = ["crates/algorithms/construction/construct/src/feature.rs"]
+level = "implemented"
+summary = "Form features on exact solids (axiolid-brep-boolean, feature form, ADR 0119): round holes through, blind, pointed or to the next wall, with counterbore or countersink; pockets, slots and bosses of any profile the exact prism takes, blind, through, to the next wall or up to the body; ribs under a polyline between faces; splitting by a plane into separate solids. Each names the faces it made and refuses what misses, starts inside the body or is not closed by it. boolean_with_sources tells the operand face every result face is a piece of. axiolid-construct fillets and chamfers corners of prisms (C10, C11). Not covered: drafted pockets and bosses (C13), revolved bosses and grooves other than holes, ribs under curves, gluing, and splitting by a surface other than a plane."
+evidence = ["crates/algorithms/construction/brep-boolean/src/form.rs::Hole", "crates/algorithms/construction/brep-boolean/tests/form.rs", "scripts/probe_form_mutants.py", "crates/algorithms/construction/construct/src/feature.rs"]
 occt = ["src/ModelingAlgorithms/TKFeat/BRepFeat", "src/ModelingAlgorithms/TKFeat/LocOpe"]
 cgal = []
 

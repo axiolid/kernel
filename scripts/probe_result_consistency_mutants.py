@@ -55,7 +55,7 @@ MUTANTS = [
      '        let point = surface::evaluate(surface, uv.x, uv.y).map_err(|_| BooleanError::Evaluation)?;\n        worst = worst.max(distance(point, vertex)?);',
      '        let point = surface::evaluate(surface, uv.x, uv.y).map_err(|_| BooleanError::Evaluation)?;\n        worst = worst.max(distance(point, vertex)? * 0.0);', BOOLEAN),
     ('the check removed from the cut', L,
-     '    consistency::check(&result, tolerance)?;\n',
+     '    consistency::check(&result.brep, tolerance)?;\n',
      '', BOOLEAN),
     ("a retried result bounded by nothing of its own", R,
      'SESSION.with(|s| s.borrow().as_ref().map(|s| s.tolerance))',
