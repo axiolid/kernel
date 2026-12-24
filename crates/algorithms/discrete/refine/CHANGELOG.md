@@ -13,6 +13,8 @@ caret rule for `0.x` versions.
 
 - `deform`: moves some vertices of a triangle mesh to places and lets the others follow as rigidly as
   possible, with a report of the energy left and whether it settled (#132).
+- `flatten`: lays a disc of triangles in the plane, one to one onto a disc (Tutte) or with triangles as
+  near to their shape as can be, and tells the stretch and triangles turned over (#130).
 
 ## [0.3.4] - 2026-11-07
 

@@ -59,13 +59,6 @@ effort = "Medium"
 number = 129
 
 [[issue]]
-key = "mesh-geodesic-param"
-title = "Mesh geodesics and UV parameterisation"
-priority = "Low"
-effort = "High"
-number = 130
-
-[[issue]]
 key = "mesh-segmentation-shape"
 title = "Mesh segmentation, skeletonisation and shape detection (planes, cylinders)"
 priority = "Low"
@@ -644,12 +637,11 @@ cgal = ["Subdivision_method_3"]
 id = "D10"
 area = "mesh"
 name = "parameterization (UV unwrap)"
-level = "absent"
-summary = "No UV/parameterization crate; region/profile is 2D construction profiles (extrusion sketches), unrelated to mesh UV unwrapping."
-evidence = []
+level = "implemented"
+summary = "axiolid-refine flatten: a disc of triangles onto a round disc by Tutte's embedding, which turns no triangle over on any mesh, or as rigid as possible with a free boundary (Liu et al. 2008), which lays flat what can be; the report gives the greatest stretch, triangles turned over and whether it settled. Not covered: cutting a mesh into discs and packing them, other boundary shapes, and authalic or conformal maps of their own."
+evidence = ["crates/algorithms/discrete/refine/src/flatten.rs::flatten", "crates/algorithms/discrete/refine/tests/flatten.rs", "scripts/probe_flatten_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_parameterization"]
-issue = "mesh-geodesic-param"
 
 [[capability]]
 id = "D11"

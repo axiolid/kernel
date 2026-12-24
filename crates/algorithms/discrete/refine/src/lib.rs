@@ -25,6 +25,7 @@
 
 pub mod deform;
 pub mod fair;
+pub mod flatten;
 pub mod hole;
 pub mod remesh;
 pub mod smooth;
@@ -32,6 +33,7 @@ pub mod subdivide;
 
 pub use deform::{deform, DeformError, DeformOptions, DeformReport};
 pub use fair::{fair, FairError, FairOptions, FairReport, FairingOrder, FairingWeights};
+pub use flatten::{flatten, Flat, FlattenError, Flattening};
 pub use hole::{fill_hole, HoleFillError, HoleFillOptions, HoleFillReport};
 pub use subdivide::{
     limit_positions, subdivide, SubdivisionError, SubdivisionOptions, SubdivisionScheme,
