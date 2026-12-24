@@ -193,8 +193,8 @@ MUTANTS = [
      "                    cut + TAU * ((*start - cut) / TAU).round()",
      "                    cut"),
     ("a curve of the plane that is no line left to the exact roots", T,
-     "    let Curve3::Line(line) = curve else {\n        return Err(BooleanError::UnsupportedContact);",
-     "    let Curve3::Line(line) = curve else {\n        return Ok(None);"),
+     "        Curve3::Circle(circle) => return Ok(Some(circle_on_ruling(ruling, circle))),\n        _ => return Err(BooleanError::UnsupportedContact),",
+     "        Curve3::Circle(circle) => return Ok(Some(circle_on_ruling(ruling, circle))),\n        _ => return Ok(None),"),
     # #251: nothing read at zero tolerance, enforced by the session.
     ("a zero f64 measure the exact predicate rejects taken at zero tolerance", R,
      "    if eps > 0.0 && alpha > 0.0 && linear <= eps && angular <= alpha {",

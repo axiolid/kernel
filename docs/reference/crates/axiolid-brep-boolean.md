@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.20 (2026-12-24) |
+| Latest release | 0.1.21 (2026-12-24) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -62,18 +62,20 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.1.20 (2026-12-24):
+Latest release, 0.1.21 (2026-12-24):
 
 ### Added
 
-- Feature `form`: `form::Hole`, `Sketch`, `Rib` and `split` cut holes, pockets and slots, grow bosses
-  and ribs, and part a solid along a plane. What misses, starts inside the body or is not closed by it
-  is refused by name (#152, ADR 0119).
-- `boolean_with_sources` tells which operand's face each face of the result is a piece of (#152).
+- Feature `form`: `blend::blend_edges` rounds or bevels edges of exact solids, straight and circular,
+  convex and concave, with the edges they go on in and the corners between them (#121).
+- `ToleranceDecisionKind::CrossingCylinders`: cylinders read as of one radius with crossing axes.
 
 ### Fixed
 
-- Operands touching along a line inside a face could be refused as `Undecided`, by the sign of an
-  area that is nothing but rounding (#553).
+- Cylinders of one radius with axes that cross at an angle not exact in `f64` could give an empty
+  intersection. They meet in two ellipses, cut where those cross (#121).
+- A boolean is no longer said to leave nothing where faces cut through each other; it is refused.
+- Surfaces that touch, but for rounding, are read as touching: a plane or cylinder on a torus or ball,
+  a section that touches an edge, and tubes that go on in each other (#121).
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

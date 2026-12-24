@@ -26,6 +26,11 @@ bare boolean does not say.
   made.
 - **Up to the body** is the tool less the body, of which the part at the sketch or path is kept.
   Nothing is measured to find where the body begins, so a boss follows a curved face exactly.
+- **Blends** (#121) are features too. Across an edge that is straight or a circle its faces look the
+  same everywhere, so the blend is found in that plane and swept along: a prism or a revolution, cut
+  off a convex edge and added to a concave one. Tools end flush: in the plane between two edges of a
+  smooth chain, at a ball in a corner of three, in the plane where two cylinders of one radius cross.
+  Cut one through the other, they would meet where both touch a face, which no rounding survives.
 - **It is a cargo feature**, off by default. The tools need `axiolid-construct`, which a consumer of
   the boolean alone must not acquire.
 
@@ -50,5 +55,5 @@ bare boolean does not say.
 
 ## References
 
-- `crates/algorithms/construction/brep-boolean/src/form.rs`
+- `crates/algorithms/construction/brep-boolean/src/form.rs`, `blend.rs`
 - `BRepFeat_MakeCylindricalHole`, `BRepFeat_MakePrism`, `BRepFeat_MakeLinearForm` in OCCT

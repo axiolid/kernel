@@ -12,7 +12,7 @@
 //!   by operator and sewn into the result.
 //!
 //! With the feature `form`, `form` cuts holes and pockets and grows bosses
-//! and ribs by it.
+//! and ribs by it, and `blend` rounds and bevels edges.
 //!
 //! Operands may touch as well as cross: faces sharing a patch of one
 //! surface, sections running along existing edges, tangent contact, and
@@ -168,6 +168,22 @@
 //! both returns the refusal at the caller's tolerance. A boolean that
 //! succeeds at the caller's tolerance is never cut again.
 //!
+//! **Surfaces that touch (#121).** Rounded edges make faces that touch their
+//! neighbours all along, where a crossing is the root of rounding off and a
+//! section cannot be traced. A ball or torus that touches a plane, or a cylinder
+//! or cone about its axis, to within rounding, crosses it in no curve. Tubes that
+//! lie on either side of a plane across one of them meet in no more than their
+//! ends there. Cylinders of one radius whose axes cross to within rounding, or
+//! where they could not be traced within the tolerance
+//! ([`ToleranceDecisionKind::CrossingCylinders`]), meet in two ellipses. Two
+//! crossings of a section and an edge between which the section stays on the edge
+//! are one point where it touches it. At a tolerance with a zero part none of this is
+//! read.
+//!
+//! **Nothing left (#121).** That a boolean leaves nothing
+//! ([`BooleanError::EmptyResult`]) is an answer. Where faces cut through each other
+//! at an angle it cannot be one, and is refused as [`BooleanError::Undecided`].
+//!
 //! **A line edge short of the face it ends on (#409).** A door stopping
 //! `3e-7` short of a wall's face has its end face read as the wall's, but
 //! the edge of its floor along that face ends that short of the wall
@@ -251,6 +267,8 @@
 //! ([`BooleanError::TangentSplit`], [`BooleanError::UnclosedSplit`]).
 
 mod assemble;
+#[cfg(feature = "form")]
+pub mod blend;
 mod bounds;
 mod classify;
 mod consistency;
@@ -555,9 +573,47 @@ fn run(
             }
         }
     }
-    let result = assemble::assemble(&kept, tolerance)?;
+    let result = match assemble::assemble(&kept, tolerance) {
+        // Solids whose faces cut through each other share something, and neither
+        // holds the other: that nothing is left is then a piece misjudged.
+        Err(BooleanError::EmptyResult) if cut_through(a, b, &edges, tolerance)? => {
+            return Err(BooleanError::Undecided)
+        }
+        result => result?,
+    };
     consistency::check(&result.brep, tolerance)?;
     Ok(result)
+}
+
+/// Whether a section runs through the inside of two faces that cross there at an
+/// angle.
+fn cut_through(
+    a: &ExactBRep,
+    b: &ExactBRep,
+    edges: &[SectionEdge],
+    tolerance: Tolerance,
+) -> Result<bool, BooleanError> {
+    for edge in edges.iter().filter(|e| !e.along_a && !e.along_b) {
+        let middle = 0.5 * (edge.span.start + edge.span.end);
+        let point = axiolid_evaluate::evaluate3(&edge.curve, middle)
+            .map_err(|_| BooleanError::Evaluation)?;
+        let across = |brep: &ExactBRep, face: FaceId| {
+            let record = &brep.topology().faces()[face.index()];
+            let surface = record
+                .surface
+                .and_then(|id| brep.surfaces().get(id.index()));
+            let surface = surface.ok_or(BooleanError::DanglingReference)?;
+            let (u, v) = locate(surface, point, report::floored(tolerance))
+                .map_err(|_| BooleanError::Evaluation)?;
+            normal(surface, u, v).map_err(|_| BooleanError::Evaluation)
+        };
+        let (one, two) = (across(a, edge.face_a)?, across(b, edge.face_b)?);
+        // Well above what a touch within the tolerance leaves.
+        if one.normalize().cross(two.normalize()).length() > 0.1 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a region is kept, and whether it bounds the result from its

@@ -1,6 +1,7 @@
 //! Whether two faces lie on one surface, whatever their frames.
 
-use axiolid_core::{Point2, Point3, Scalar, Tolerance, Vec3};
+use axiolid_core::{Frame3, Point2, Point3, Scalar, Tolerance, Vec3};
+use axiolid_curve::{Curve3, Ellipse3};
 use axiolid_surface::Surface;
 use core::f64::consts::TAU;
 
@@ -183,4 +184,221 @@ pub(crate) fn cleaned(surface: &Surface) -> Surface {
         }),
         other => other.clone(),
     }
+}
+
+/// What rounding leaves of a touch at a point: some units in the last place of its coordinates.
+///
+/// Not the rounding floor of the report: that covers whole constructions and grows with how far out
+/// the operands are, to micrometres where two crossings a micrometre deep are two.
+pub(crate) fn hair(at: Point3) -> Scalar {
+    128.0 * Scalar::EPSILON * at.abs().max_element().max(1.0)
+}
+
+/// [`hair`] where two surfaces lie.
+fn hair_of(a: &Surface, b: &Surface) -> Scalar {
+    let size = |s: &Surface| match s {
+        Surface::Plane(p) => p.frame.origin.abs(),
+        Surface::Cylinder(c) => c.frame.origin.abs() + Vec3::splat(c.radius),
+        Surface::Cone(c) => c.frame.origin.abs() + Vec3::splat(c.radius.abs()),
+        Surface::Sphere(s) => s.frame.origin.abs() + Vec3::splat(s.radius),
+        Surface::Torus(t) => t.frame.origin.abs() + Vec3::splat(t.major_radius + t.minor_radius),
+        _ => Vec3::ZERO,
+    };
+    hair(size(a).max(size(b)))
+}
+
+/// The two ellipses in which cylinders of one radius with crossing axes meet, if radii and axes agree
+/// but for rounding. Both have the shared direction, across both axes, for their `y`.
+pub(crate) fn crossing_cylinders(a: &Surface, b: &Surface) -> Option<[Curve3; 2]> {
+    let (ellipses, off) = nearly_crossing(a, b)?;
+    (off <= hair_of(a, b)).then_some(ellipses)
+}
+
+/// [`crossing_cylinders`] within the caller's tolerance, on the report.
+pub(crate) fn read_crossing_cylinders(
+    a: &Surface,
+    b: &Surface,
+    tolerance: Tolerance,
+) -> Option<[Curve3; 2]> {
+    let (ellipses, off) = nearly_crossing(a, b)?;
+    report::near(ToleranceDecisionKind::CrossingCylinders, off, tolerance).then_some(ellipses)
+}
+
+/// The ellipses, and how far a cylinder is from being one of the two they are of.
+fn nearly_crossing(a: &Surface, b: &Surface) -> Option<([Curve3; 2], Scalar)> {
+    let (Surface::Cylinder(a), Surface::Cylinder(b)) = (a, b) else {
+        return None;
+    };
+    let (u, v) = (a.frame.z.normalize(), b.frame.z.normalize());
+    let across = u.cross(v);
+    let sine = across.length();
+    // Nearly along each other they meet in ellipses too long to be told.
+    if sine < 1e-3 {
+        return None;
+    }
+    let across = across / sine;
+    let between = b.frame.origin - a.frame.origin;
+    let apart = between.dot(across);
+    // Where the axes are nearest.
+    let along = between.cross(v).dot(across) / sine;
+    let centre = a.frame.origin + u * along + across * (0.5 * apart);
+    let radius = 0.5 * (a.radius + b.radius);
+    let ellipse = |way: Vec3| {
+        let x = way.normalize();
+        Curve3::Ellipse(Ellipse3 {
+            frame: Frame3 {
+                origin: centre,
+                x,
+                y: across,
+                z: x.cross(across),
+            },
+            semi_axis_x: radius / u.cross(x).length(),
+            semi_axis_y: radius,
+        })
+    };
+    let off = apart.abs().max((a.radius - b.radius).abs());
+    Some(([ellipse(u + v), ellipse(u - v)], off))
+}
+
+/// Whether a torus or sphere touches a plane, or a cylinder or cone about one axis with it, to within
+/// rounding, all the way round or in a point, without crossing it (#121).
+///
+/// Both are what their sections through the axis sweep: a circle, and a line. They touch where the line
+/// is as far from the circle's centre as its radius.
+pub(crate) fn grazes(a: &Surface, b: &Surface) -> bool {
+    let residue = hair_of(a, b);
+    touches(a, b, residue) || touches(b, a, residue)
+}
+
+fn touches(round: &Surface, other: &Surface, residue: Scalar) -> bool {
+    // The axis, the other's distance from it and slope at the axis's origin.
+    let (origin, axis) = match (round, other) {
+        (Surface::Sphere(s), Surface::Plane(p)) => {
+            let far = (s.frame.origin - p.frame.origin).dot(p.frame.z.normalize());
+            return (far.abs() - s.radius).abs() <= residue;
+        }
+        (Surface::Torus(t), _) => (t.frame.origin, t.frame.z.normalize()),
+        (Surface::Sphere(_), Surface::Cylinder(c)) => (c.frame.origin, c.frame.z.normalize()),
+        (Surface::Sphere(_), Surface::Cone(c)) => (c.frame.origin, c.frame.z.normalize()),
+        _ => return false,
+    };
+    let on_axis = |p: Point3| (p - origin).cross(axis).length() <= residue;
+    let along = |z: Vec3, reach: Scalar| z.normalize().cross(axis).length() * reach <= residue;
+    // The circle in the plane through the axis: how far out, how far along, how large.
+    let (out, up, radius) = match round {
+        Surface::Torus(t) => (t.major_radius, 0.0, t.minor_radius),
+        Surface::Sphere(s) if on_axis(s.frame.origin) => {
+            (0.0, (s.frame.origin - origin).dot(axis), s.radius)
+        }
+        _ => return false,
+    };
+    let reach = out + radius;
+    // How far the line is from the circle's centre.
+    let far = match other {
+        Surface::Plane(p) if along(p.frame.z, reach) => (p.frame.origin - origin).dot(axis) - up,
+        Surface::Cylinder(c) if on_axis(c.frame.origin) && along(c.frame.z, reach) => {
+            c.radius - out
+        }
+        Surface::Cone(c) if on_axis(c.frame.origin) && along(c.frame.z, reach) => {
+            let turned = c.frame.z.dot(axis).signum();
+            let height = turned * (up - (c.frame.origin - origin).dot(axis));
+            let (sin, cos) = c.semi_angle.sin_cos();
+            (c.radius - out) * cos + height * sin
+        }
+        _ => return false,
+    };
+    (far.abs() - radius).abs() <= residue
+}
+
+/// A box of a face's parameters.
+type Window = (Point2, Point2);
+
+/// Whether a torus and a tube of its radius, cylinder or torus, go on in each other: the faces lie
+/// [`beside`] each other.
+///
+/// There the two touch all along the circle between them, and no section can be traced.
+pub(crate) fn go_on(a: &Surface, of_a: Window, b: &Surface, of_b: Window) -> bool {
+    let tube = |s: &Surface| match s {
+        Surface::Cylinder(c) => Some(c.radius),
+        Surface::Torus(t) => Some(t.minor_radius),
+        _ => None,
+    };
+    let (Some(one), Some(two)) = (tube(a), tube(b)) else {
+        return false;
+    };
+    let straight = matches!((a, b), (Surface::Cylinder(_), Surface::Cylinder(_)));
+    !straight && (one - two).abs() <= hair_of(a, b) && beside(a, of_a, b, of_b)
+}
+
+/// Whether faces on two tubes, cylinders or tori, lie on either side of a plane across one of them, to
+/// within rounding (#121): they can meet in that plane only, where they end.
+pub(crate) fn beside(a: &Surface, of_a: Window, b: &Surface, of_b: Window) -> bool {
+    let residue = hair_of(a, b);
+    // Across each tube at either end of its face.
+    let ways = |s: &Surface, window: Window| match s {
+        Surface::Cylinder(c) => vec![c.frame.z.normalize()],
+        Surface::Torus(t) => [window.0.x, window.1.x]
+            .map(|u| t.frame.y * u.cos() - t.frame.x * u.sin())
+            .to_vec(),
+        _ => Vec::new(),
+    };
+    ways(a, of_a).into_iter().chain(ways(b, of_b)).any(|way| {
+        let (Some(one), Some(two)) = (reach(a, of_a, way), reach(b, of_b, way)) else {
+            return false;
+        };
+        one.1 <= two.0 + residue || two.1 <= one.0 + residue
+    })
+}
+
+/// Bounds on where a tube's face lies along a direction.
+fn reach(surface: &Surface, (lo, hi): Window, way: Vec3) -> Option<(Scalar, Scalar)> {
+    let product = |a: (Scalar, Scalar), b: (Scalar, Scalar)| {
+        let all = [a.0 * b.0, a.0 * b.1, a.1 * b.0, a.1 * b.1];
+        let least = all.into_iter().fold(Scalar::INFINITY, Scalar::min);
+        (
+            least,
+            all.into_iter().fold(Scalar::NEG_INFINITY, Scalar::max),
+        )
+    };
+    // How far a turn from one angle to another reaches, at a radius of one.
+    let round = |x: Vec3, y: Vec3| {
+        let (c, s) = (way.dot(x), way.dot(y));
+        let at = |u: Scalar| c * u.cos() + s * u.sin();
+        let size = c.hypot(s);
+        let passes = |peak: Scalar| peak + TAU * ((lo.x - peak) / TAU).ceil() <= hi.x;
+        let top = s.atan2(c);
+        let (a, b) = (at(lo.x), at(hi.x));
+        (
+            if passes(top + 0.5 * TAU) {
+                -size
+            } else {
+                a.min(b)
+            },
+            if passes(top) { size } else { a.max(b) },
+        )
+    };
+    let (from, parts) = match surface {
+        Surface::Cylinder(c) => {
+            let long = product((lo.y, hi.y), (way.dot(c.frame.z), way.dot(c.frame.z)));
+            let wide = product(round(c.frame.x, c.frame.y), (c.radius, c.radius));
+            (c.frame.origin, [long, wide])
+        }
+        Surface::Torus(t) => {
+            let out = (
+                t.major_radius - t.minor_radius,
+                t.major_radius + t.minor_radius,
+            );
+            let up = (way.dot(t.frame.z) * t.minor_radius).abs();
+            (
+                t.frame.origin,
+                [product(round(t.frame.x, t.frame.y), out), (-up, up)],
+            )
+        }
+        _ => return None,
+    };
+    let from = way.dot(from);
+    Some((
+        from + parts[0].0 + parts[1].0,
+        from + parts[0].1 + parts[1].1,
+    ))
 }
