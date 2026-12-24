@@ -11,6 +11,9 @@
 //! - [`boolean`]: the regions classified against the other solid, selected
 //!   by operator and sewn into the result.
 //!
+//! With the feature `form`, `form` cuts holes and pockets and grows bosses
+//! and ribs by it.
+//!
 //! Operands may touch as well as cross: faces sharing a patch of one
 //! surface, sections running along existing edges, tangent contact, and
 //! solids meeting along an edge or at a point are all handled, not
@@ -252,6 +255,8 @@ mod bounds;
 mod classify;
 mod consistency;
 mod contact;
+#[cfg(feature = "form")]
+pub mod form;
 mod predicate;
 mod recentre;
 mod report;
@@ -267,11 +272,11 @@ pub use report::{
 pub use section::{section_edges, SectionEdge};
 pub use split::{split_face, Piece, PieceSource, Region};
 
-use axiolid_brep::ExactBRep;
+use axiolid_brep::{ExactBRep, Operand};
 use axiolid_core::{BooleanOperator, Tolerance};
 use axiolid_evaluate::surface::{locate, normal};
 use axiolid_surface::Surface;
-use axiolid_topology::Orientation;
+use axiolid_topology::{FaceId, Orientation};
 
 /// The exact boolean of two exact B-rep solids.
 ///
@@ -291,6 +296,43 @@ pub fn boolean(
     tolerance: Tolerance,
 ) -> Result<ExactBRep, BooleanError> {
     boolean_with_report(a, b, operator, tolerance).map(|(result, _)| result)
+}
+
+/// The face of an operand that a face of a boolean's result is a piece of.
+///
+/// Where faces of both operands lie on each other, the kept piece is the
+/// first operand's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FaceSource {
+    /// The operand.
+    pub operand: Operand,
+    /// Its face.
+    pub face: FaceId,
+}
+
+/// A result and, for each of its faces in order, where it comes from.
+pub(crate) struct Cut {
+    pub(crate) brep: ExactBRep,
+    pub(crate) sources: Vec<FaceSource>,
+}
+
+/// [`boolean_with_report`], with the face each face of the result is a piece
+/// of (#152): one entry for each face, in the order of the result's faces.
+///
+/// A boolean makes no surfaces, so every face has a source. An operand's face
+/// may be the source of several faces or of none.
+///
+/// # Errors
+///
+/// As [`boolean`].
+pub fn boolean_with_sources(
+    a: &ExactBRep,
+    b: &ExactBRep,
+    operator: BooleanOperator,
+    tolerance: Tolerance,
+) -> Result<(ExactBRep, BooleanReport, Vec<FaceSource>), BooleanError> {
+    let (cut, report) = cut(a, b, operator, tolerance)?;
+    Ok((cut.brep, report, cut.sources))
 }
 
 /// [`boolean`], with the within-tolerance decisions it took (#236).
@@ -320,6 +362,15 @@ pub fn boolean_with_report(
     operator: BooleanOperator,
     tolerance: Tolerance,
 ) -> Result<(ExactBRep, BooleanReport), BooleanError> {
+    cut(a, b, operator, tolerance).map(|(cut, report)| (cut.brep, report))
+}
+
+fn cut(
+    a: &ExactBRep,
+    b: &ExactBRep,
+    operator: BooleanOperator,
+    tolerance: Tolerance,
+) -> Result<(Cut, BooleanReport), BooleanError> {
     // The session reads the operands as given: its readings and rounding
     // floor refer to them, recentred or not.
     let session = report::open(&[a, b], tolerance);
@@ -327,8 +378,11 @@ pub fn boolean_with_report(
     let near = session.owns().then(|| recentre::operands(a, b)).flatten();
     if let Some((near_a, near_b, centre)) = near {
         let moved = solve(&session, &near_a, &near_b, operator, tolerance)
-            .and_then(|near| recentre::restore(&near, centre))
-            .and_then(|result| consistency::check(&result, tolerance).map(|()| result))
+            .and_then(|near| {
+                let brep = recentre::restore(&near.brep, centre)?;
+                consistency::check(&brep, tolerance)?;
+                Ok(Cut { brep, ..near })
+            })
             .ok()
             .filter(|_| !session.exceeded());
         if let Some(result) = moved {
@@ -362,7 +416,7 @@ fn solve(
     b: &ExactBRep,
     operator: BooleanOperator,
     tolerance: Tolerance,
-) -> Result<ExactBRep, BooleanError> {
+) -> Result<Cut, BooleanError> {
     let refused = match attempt(session, a, b, operator, tolerance) {
         Ok(result) => return Ok(result),
         Err(refused) => refused,
@@ -405,7 +459,7 @@ fn attempt(
     b: &ExactBRep,
     operator: BooleanOperator,
     tolerance: Tolerance,
-) -> Result<ExactBRep, BooleanError> {
+) -> Result<Cut, BooleanError> {
     match run(a, b, operator, tolerance) {
         Ok(result) => Ok(result),
         Err(_) if session.merged_an_end() => {
@@ -421,7 +475,7 @@ fn run(
     b: &ExactBRep,
     operator: BooleanOperator,
     tolerance: Tolerance,
-) -> Result<ExactBRep, BooleanError> {
+) -> Result<Cut, BooleanError> {
     // Faces that wind round their surface without a seam get one first.
     let seamed_a = seams::with_seams(a, tolerance)?;
     let seamed_b = seams::with_seams(b, tolerance)?;
@@ -488,13 +542,21 @@ fn run(
                         orientation: record.orientation,
                         region,
                         flip,
+                        source: FaceSource {
+                            operand: if first {
+                                Operand::Subject
+                            } else {
+                                Operand::Tool
+                            },
+                            face,
+                        },
                     });
                 }
             }
         }
     }
     let result = assemble::assemble(&kept, tolerance)?;
-    consistency::check(&result, tolerance)?;
+    consistency::check(&result.brep, tolerance)?;
     Ok(result)
 }
 

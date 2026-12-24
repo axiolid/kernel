@@ -1615,13 +1615,24 @@ fn trace(
             .map(|&h| directed(&pieces[halves[h].piece].0, halves[h].reversed))
             .collect()
     };
+    // A line of contact that ends inside the face is walked there and back.
+    // It encloses nothing, and the sign of its area is rounding (#553).
+    let there_and_back = |walk: &[usize]| {
+        let back = |h: usize| {
+            let is_twin = |&o: &usize| {
+                halves[o].piece == halves[h].piece && halves[o].reversed != halves[h].reversed
+            };
+            walk.iter().any(is_twin)
+        };
+        walk.iter().all(|&h| back(h))
+    };
     let mut outers: Vec<(Vec<Piece>, Scalar, Vec<Point2>)> = Vec::new();
     let mut holes: Vec<(Vec<Piece>, Vec<Point2>)> = Vec::new();
     for walk in &loops {
         let loop_pieces = as_pieces(walk);
         let polygon = sample(&loop_pieces)?;
         let area = shoelace(&polygon);
-        if area > 0.0 {
+        if area > 0.0 && !there_and_back(walk) {
             outers.push((loop_pieces, area, polygon));
         } else {
             holes.push((loop_pieces, polygon));

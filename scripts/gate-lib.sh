@@ -66,6 +66,7 @@ gate_acquire_slot() {
         export CARGO_TARGET_DIR
         mkdir -p "$CARGO_TARGET_DIR" || return 1
         echo "gate slot: $n of $slots (CARGO_TARGET_DIR=$CARGO_TARGET_DIR)"
+        gate_trim_slot "$CARGO_TARGET_DIR" || return 1
         gate_claim_slot_tree "$CARGO_TARGET_DIR" || return 1
         gate_limit_resources
         return 0
@@ -77,6 +78,26 @@ gate_acquire_slot() {
     fi
     sleep "${GATE_SLOT_POLL:-2}"
   done
+}
+
+# Empty a slot that has grown past GATE_SLOT_MAX_GB (default 150, 0 for no
+# limit). Cargo never removes what older versions of a crate left, so a slot
+# grows with every gate until the disk is full and a gate fails for that.
+# The caller holds the slot's lock, so nothing builds there. GATE_DRY=1 only
+# reports it.
+gate_trim_slot() {
+  local most="${GATE_SLOT_MAX_GB:-150}" kb
+  case "$most" in '' | *[!0-9]*)
+    echo "GATE_SLOT_MAX_GB must be a whole number, got '$most'"
+    return 1
+    ;;
+  esac
+  [ "$most" -eq 0 ] && return 0
+  kb="$(du -sk "$1" 2>/dev/null | cut -f1)"
+  [ "${kb:-0}" -le $((most * 1024 * 1024)) ] && return 0
+  echo "gate slot: $((kb / 1024 / 1024)) GB of builds, over the $most GB of GATE_SLOT_MAX_GB: emptying it"
+  [ -n "${GATE_DRY:-}" ] && return 0
+  find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
 
 # Make a slot build this worktree's sources, not another's. Cargo records a

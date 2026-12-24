@@ -9,6 +9,20 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-24
+
+### Added
+
+- Feature `form`: `form::Hole`, `Sketch`, `Rib` and `split` cut holes, pockets and slots, grow bosses
+  and ribs, and part a solid along a plane. What misses, starts inside the body or is not closed by it
+  is refused by name (#152, ADR 0119).
+- `boolean_with_sources` tells which operand's face each face of the result is a piece of (#152).
+
+### Fixed
+
+- Operands touching along a line inside a face could be refused as `Undecided`, by the sign of an
+  area that is nothing but rounding (#553).
+
 ## [0.1.19] - 2026-12-23
 
 ### Changed

@@ -261,6 +261,39 @@ class SlotTests(GateCase):
         self.assertEqual(code, 0, out)
         self.assertIn("last built from an unknown tree, rebuilding", out)
 
+    def test_a_slot_grown_too_large_is_emptied(self):
+        lib = Path(__file__).resolve().parent / "gate-lib.sh"
+        slot = self.dir / "full"
+
+        def trim(**env):
+            slot.mkdir(exist_ok=True)
+            (slot / "debug").mkdir(exist_ok=True)
+            (slot / "debug" / "old").write_text("a build")
+            # The limit is in GB, so a stand-in for `du` says how much there is.
+            fake = self.dir / "bin"
+            fake.mkdir(exist_ok=True)
+            (fake / "du").write_text('#!/bin/sh\necho "$FAKE_KB\t$2"\n')
+            (fake / "du").chmod(0o755)
+            path = f"{fake}:{os.environ['PATH']}"
+            done = subprocess.run(
+                ["bash", "-c", f". '{lib}'; gate_trim_slot '{slot}'"],
+                env={**os.environ, "PATH": path, **env},
+                capture_output=True,
+                text=True,
+            )
+            return done.returncode, done.stdout, (slot / "debug" / "old").exists()
+
+        gb = 1024 * 1024
+        self.assertEqual(trim(FAKE_KB=str(150 * gb)), (0, "", True))
+        code, out, kept = trim(FAKE_KB=str(151 * gb))
+        self.assertEqual((code, kept), (0, False), out)
+        self.assertIn("151 GB of builds, over the 150 GB", out)
+        self.assertTrue(slot.is_dir())
+        self.assertFalse(trim(FAKE_KB=str(3 * gb), GATE_SLOT_MAX_GB="2")[2])
+        self.assertTrue(trim(FAKE_KB=str(900 * gb), GATE_SLOT_MAX_GB="0")[2])
+        self.assertTrue(trim(FAKE_KB=str(900 * gb), GATE_DRY="1")[2])
+        self.assertEqual(trim(FAKE_KB="1", GATE_SLOT_MAX_GB="x")[0], 1)
+
     def test_bad_slot_count_is_refused(self):
         for bad in ("0", "x", "-1"):
             with self.subTest(slots=bad):

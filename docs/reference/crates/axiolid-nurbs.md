@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.17 (2026-12-24) |
+| Latest release | 0.3.18 (2026-12-24) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,20 +42,18 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.17 (2026-12-24):
+Latest release, 0.3.18 (2026-12-24):
 
 ### Added
 
-- `CurveFitter`: least-squares curves open or closed, with a weight per point; `fit_within` meets a
-  deviation with knots where the curve is farthest off (#150).
-- `fit_surface_scattered`: a surface fitted to points in no order at given parameters, weighted and
-  smoothed (#150).
-- `FairCurve`: the plane curve through points with the least bending or the least variation of
-  curvature, open or closed, as an `Intrinsic2` (#151).
+- `coons_surface`, `gordon_surface` and `Plate`: surfaces in a boundary of two to four curves, over a
+  network of curves, and as a thin plate through points and with slopes at its sides (#124).
+- `compatible_curves3` gives curves one degree and one knot vector without changing them, and
+  `loft_sections` lofts sections of unlike degrees and knots, rational ones too (#124).
 
 ### Fixed
 
-- `fit_surface_grid` assigned the parameters of each way by the distances along the other. On a grid
-  with unlike sides or spacings the surface missed its points or the fit was refused (#150).
+- `loft_surface` took the first section's knots for all: with others of the same number the surface
+  missed those sections. It refuses them now, and `loft_sections` lofts them (#124).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

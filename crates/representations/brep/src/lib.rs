@@ -119,6 +119,118 @@ impl ExactBRep {
         }
     }
 
+    /// Each solid by itself, with the face of this B-rep each of its faces is.
+    ///
+    /// Curves, surfaces, intervals and names go along; what no solid uses does
+    /// not. A sheet that belongs to no solid is in none of them.
+    pub fn solids(&self) -> Vec<(ExactBRep, Vec<FaceId>)> {
+        let all = self.topology.solids().iter();
+        all.map(|solid| self.one_solid(solid)).collect()
+    }
+
+    fn one_solid(&self, solid: &axiolid_topology::Solid) -> (ExactBRep, Vec<FaceId>) {
+        let mut to = Self {
+            topology: ExactTopology::default(),
+            curves3: Vec::new(),
+            curves2: Vec::new(),
+            surfaces: Vec::new(),
+            edge_intervals: HashMap::new(),
+            pcurve_intervals: HashMap::new(),
+            face_names: HashMap::new(),
+            edge_names: HashMap::new(),
+        };
+        let mut vertices = HashMap::new();
+        let mut edges = HashMap::new();
+        let mut taken = Vec::new();
+        let mut shells = Vec::new();
+        for &shell in std::iter::once(&solid.outer).chain(&solid.voids) {
+            let shell = &self.topology.shells()[shell.index()];
+            let mut faces = Vec::with_capacity(shell.faces.len());
+            for &(old, sense) in &shell.faces {
+                let id = self.copy_face(old, &mut to, &mut vertices, &mut edges);
+                taken.push(old);
+                faces.push((id, sense));
+            }
+            shells.push(to.topology.add_shell(axiolid_topology::Shell {
+                faces,
+                closed: shell.closed,
+            }));
+        }
+        to.topology.add_solid(axiolid_topology::Solid {
+            outer: shells[0],
+            voids: shells[1..].to_vec(),
+        });
+        (to, taken)
+    }
+
+    fn copy_face(
+        &self,
+        old: FaceId,
+        to: &mut Self,
+        vertices: &mut HashMap<axiolid_topology::VertexId, axiolid_topology::VertexId>,
+        edges: &mut HashMap<EdgeId, EdgeId>,
+    ) -> FaceId {
+        use axiolid_topology::{Edge, EdgeUse, Face, FaceBound, Loop, Vertex};
+        let face = &self.topology.faces()[old.index()];
+        let mut bounds = Vec::with_capacity(face.bounds.len());
+        for bound in &face.bounds {
+            let mut uses = Vec::new();
+            for used in &self.topology.loops()[bound.loop_id.index()].edges {
+                let edge = *edges.entry(used.edge).or_insert_with(|| {
+                    let from = &self.topology.edges()[used.edge.index()];
+                    let [start, end] = [from.start, from.end].map(|v| {
+                        *vertices.entry(v).or_insert_with(|| {
+                            let position = self.topology.vertices()[v.index()].position;
+                            to.topology.add_vertex(Vertex { position })
+                        })
+                    });
+                    let curve = from.curve.map(|c| {
+                        to.curves3.push(self.curves3[c.index()].clone());
+                        Curve3Id::from_index(to.curves3.len() - 1)
+                    });
+                    let id = to.topology.add_edge(Edge { start, end, curve });
+                    if let Some(interval) = self.edge_intervals.get(&used.edge) {
+                        to.edge_intervals.insert(id, *interval);
+                    }
+                    if let Some(name) = self.edge_names.get(&used.edge) {
+                        to.edge_names.insert(id, name.clone());
+                    }
+                    id
+                });
+                let pcurve = used.pcurve.map(|c| {
+                    to.curves2.push(self.curves2[c.index()].clone());
+                    Curve2Id::from_index(to.curves2.len() - 1)
+                });
+                uses.push(EdgeUse {
+                    edge,
+                    orientation: used.orientation,
+                    pcurve,
+                });
+            }
+            let count = uses.len();
+            let loop_id = to.topology.add_loop(Loop { edges: uses });
+            for k in 0..count {
+                if let Some(interval) = self.pcurve_intervals.get(&(bound.loop_id, k)) {
+                    to.pcurve_intervals.insert((loop_id, k), *interval);
+                }
+            }
+            bounds.push(FaceBound { loop_id, ..*bound });
+        }
+        let surface = face.surface.map(|s| {
+            to.surfaces.push(self.surfaces[s.index()].clone());
+            SurfaceId::from_index(to.surfaces.len() - 1)
+        });
+        let id = to.topology.add_face(Face {
+            surface,
+            bounds,
+            orientation: face.orientation,
+        });
+        if let Some(name) = self.face_names.get(&old) {
+            to.face_names.insert(id, name.clone());
+        }
+        id
+    }
+
     /// Structural topology with typed support handles.
     pub fn topology(&self) -> &ExactTopology {
         &self.topology

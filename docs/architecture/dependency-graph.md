@@ -166,6 +166,7 @@ graph TD
     axiolid_brep_boolean --> axiolid_brep
     axiolid_brep_boolean --> axiolid_brep_audit
     axiolid_brep_boolean --> axiolid_construct
+    axiolid_brep_boolean --> axiolid_contracts
     axiolid_brep_boolean --> axiolid_core
     axiolid_brep_boolean --> axiolid_curve
     axiolid_brep_boolean --> axiolid_evaluate

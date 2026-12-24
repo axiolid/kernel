@@ -1,13 +1,18 @@
 [package]
 name = "axiolid-brep-boolean"
 description = "General exact B-rep booleans over analytic faces (ADR 0075)"
-version = "0.1.19"
+version = "0.1.20"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+
+[features]
+# Holes, pockets, bosses and ribs (#152). OFF by default: their tools are built
+# by axiolid-construct, which a consumer of the boolean alone must not acquire.
+form = ["dep:axiolid-construct", "dep:axiolid-contracts", "dep:axiolid-profile"]
 
 [dependencies]
 axiolid-brep.workspace = true
@@ -19,6 +24,9 @@ axiolid-measure = { workspace = true, features = ["exact"] }
 axiolid-nurbs.workspace = true
 axiolid-surface.workspace = true
 axiolid-topology.workspace = true
+axiolid-construct = { workspace = true, optional = true }
+axiolid-contracts = { workspace = true, optional = true }
+axiolid-profile = { workspace = true, optional = true }
 
 [dev-dependencies]
 axiolid-brep-audit.workspace = true
@@ -34,4 +42,8 @@ role = "algorithm.construction"
 domain = "construction.brep-boolean"
 public = true
 format-neutral = true
-allowed-internal-dependencies = ["axiolid-brep", "axiolid-brep-audit", "axiolid-construct", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-exact", "axiolid-measure", "axiolid-nurbs", "axiolid-overlay", "axiolid-primitive", "axiolid-profile", "axiolid-surface", "axiolid-topology"]
+allowed-internal-dependencies = ["axiolid-brep", "axiolid-brep-audit", "axiolid-construct", "axiolid-contracts", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-exact", "axiolid-measure", "axiolid-nurbs", "axiolid-overlay", "axiolid-primitive", "axiolid-profile", "axiolid-surface", "axiolid-topology"]
+
+[[test]]
+name = "form"
+required-features = ["form"]

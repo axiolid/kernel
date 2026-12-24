@@ -40,6 +40,7 @@ mod exact_surface_intersection;
 pub mod extrema;
 mod fair;
 mod field;
+mod fill;
 mod fit;
 mod fitter;
 mod homogeneous;
@@ -118,6 +119,7 @@ pub use exact_surface_intersection::{
     exact_surface_intersection, Derivation, ExactIntersectionCurve, ExactIntersectionRefusal,
 };
 pub use fair::{FairCurve, FairCurveSolution, Fairness};
+pub use fill::{compatible_curves3, coons_surface, gordon_surface, loft_sections, Plate};
 pub use fit::{interpolate_curve3, loft_surface};
 pub use fitter::{fit_surface_scattered, CurveFitter, ScatteredFit};
 pub use implicit_ops::{

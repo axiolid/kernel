@@ -8,7 +8,7 @@ Exact analytic B-rep result contracts over neutral topology.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.7 (2026-11-13) |
+| Latest release | 0.3.8 (2026-12-24) |
 | crates.io | [`axiolid-brep`](https://crates.io/crates/axiolid-brep) |
 | Facade | [`axiolid`](./axiolid) feature `brep` |
 | Layer | representations (`representation.composed`) |
@@ -34,13 +34,10 @@ evaluate, intersect, tessellate or traverse geometry.
 
 ## Changes
 
-Latest release, 0.3.7 (2026-11-13):
+Latest release, 0.3.8 (2026-12-24):
 
 ### Added
 
-- `ExactBRep::translated_exactly` (#418): a translation that is `None`
-  unless every vertex, frame origin, curve origin and control point moves
-  with no rounding, so the copy is the exact translate and translating
-  back returns the coordinates.
+- `ExactBRep::solids`: each solid by itself, with the faces it had (#152).
 
 Full history: [`crates/representations/brep/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/brep/CHANGELOG.md)
