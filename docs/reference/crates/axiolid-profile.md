@@ -8,7 +8,7 @@ Exact 2D profile representations for sweeps and sectioned solids.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-24) |
 | crates.io | [`axiolid-profile`](https://crates.io/crates/axiolid-profile) |
 | Facade | [`axiolid`](./axiolid) feature `profiles` |
 | Layer | representations (`representation.region`) |
@@ -44,11 +44,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-24):
 
-### Added
+### Changed
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `SectionProfile` states where each section's outline lies to the profile's origin and what its
+  widths measure. Nothing moved (#541).
 
 Full history: [`crates/representations/region/profile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/region/profile/CHANGELOG.md)

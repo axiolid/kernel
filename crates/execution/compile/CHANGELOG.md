@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.64] - 2026-12-24
+
+### Fixed
+
+- An extruded centre-line profile meshes as a closed solid that faces out, and a straight one of
+  two points is taken. Requires `axiolid-construct` 0.4.5 (#543).
+
 ## [0.3.63] - 2026-12-23
 
 ### Added

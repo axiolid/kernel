@@ -94,10 +94,10 @@
       "description": "Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/construct",
-      "released": "0.4.4",
+      "released": "0.4.5",
       "released_date": "2026-12-24",
       "role": "algorithm.construction",
-      "version": "0.4.4"
+      "version": "0.4.5"
     },
     "axiolid-contracts": {
       "description": "Common backend-neutral execution and diagnostic contracts",
@@ -346,10 +346,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.63",
-      "released_date": "2026-12-23",
+      "released": "0.3.64",
+      "released_date": "2026-12-24",
       "role": "execution.orchestration",
-      "version": "0.3.63"
+      "version": "0.3.64"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -481,10 +481,10 @@
       "description": "Exact 2D profile representations for sweeps and sectioned solids",
       "layer": "representations",
       "path": "crates/representations/region/profile",
-      "released": "0.3.4",
-      "released_date": "2026-11-07",
+      "released": "0.3.5",
+      "released_date": "2026-12-24",
       "role": "representation.region",
-      "version": "0.3.4"
+      "version": "0.3.5"
     },
     "axiolid-project": {
       "description": "Projection of triangle meshes onto a plane, and prism intersection",
@@ -562,10 +562,10 @@
       "description": "Exact 3D Delaunay tetrahedralization with symbolic perturbation",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/tetrahedralize",
-      "released": "0.1.2",
-      "released_date": "2026-11-07",
+      "released": "0.1.3",
+      "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.1.2"
+      "version": "0.1.3"
     },
     "axiolid-topology": {
       "description": "Typed-handle B-rep topology independent of curve and surface implementations",

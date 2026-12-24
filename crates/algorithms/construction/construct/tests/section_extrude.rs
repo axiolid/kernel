@@ -6,8 +6,9 @@
 
 use axiolid_brep_audit::geometric_audit;
 use axiolid_construct::extrude::extrude_profile_exact;
+use axiolid_construct::profile::profile_rings;
 use axiolid_construct::section_lower::section_contour;
-use axiolid_core::{Tolerance, Vec3};
+use axiolid_core::{Point2, Tolerance, Vec3};
 use axiolid_curve::Curve2;
 use axiolid_profile::{Profile, SectionProfile};
 use axiolid_surface::Surface;
@@ -559,4 +560,141 @@ fn an_absurdly_steep_slope_is_refused() {
         section_contour(section_of(&section)).is_err(),
         "a near-right-angle taper leaves no flange and must be refused"
     );
+}
+
+/// Where each outline lies to the profile's origin, and what its widths measure, as
+/// `SectionProfile` states them (#541). An adapter has nothing else to go by.
+#[test]
+fn every_section_lies_where_its_documentation_says() {
+    let none = None;
+    let i = SectionProfile::I {
+        depth: 10.0,
+        width: 6.0,
+        web_thickness: 1.0,
+        flange_thickness: 2.0,
+        fillet_radius: none,
+        flange_edge_radius: none,
+        flange_slope: none,
+    };
+    let asymmetric = SectionProfile::AsymmetricI {
+        depth: 10.0,
+        web_thickness: 1.0,
+        bottom_flange_width: 8.0,
+        bottom_flange_thickness: 2.0,
+        bottom_fillet_radius: none,
+        bottom_flange_edge_radius: none,
+        bottom_flange_slope: none,
+        top_flange_width: 4.0,
+        top_flange_thickness: none,
+        top_fillet_radius: none,
+        top_flange_edge_radius: none,
+        top_flange_slope: none,
+    };
+    let t = SectionProfile::T {
+        depth: 10.0,
+        flange_width: 6.0,
+        web_thickness: 1.0,
+        flange_thickness: 2.0,
+        fillet_radius: none,
+        flange_edge_radius: none,
+        web_edge_radius: none,
+        web_slope: none,
+        flange_slope: none,
+    };
+    let u = SectionProfile::U {
+        depth: 10.0,
+        flange_width: 4.0,
+        web_thickness: 1.0,
+        flange_thickness: 2.0,
+        fillet_radius: none,
+        edge_radius: none,
+        flange_slope: none,
+    };
+    let c = SectionProfile::C {
+        depth: 10.0,
+        width: 4.0,
+        wall_thickness: 1.0,
+        girth: 3.0,
+        internal_fillet_radius: none,
+    };
+    let z = SectionProfile::Z {
+        depth: 10.0,
+        flange_width: 4.0,
+        web_thickness: 1.0,
+        flange_thickness: 2.0,
+        fillet_radius: none,
+        edge_radius: none,
+    };
+    let l = |width| SectionProfile::L {
+        depth: 10.0,
+        width,
+        thickness: 1.0,
+        fillet_radius: none,
+        edge_radius: none,
+        leg_slope: none,
+    };
+    let trapezium = SectionProfile::Trapezium {
+        bottom_x: 6.0,
+        top_x: 3.0,
+        y: 5.0,
+        top_offset: -1.0,
+    };
+    // Lowest corner, highest corner, and a point of the material that tells which way it faces.
+    let cases = [
+        ("I", i, [-3.0, -5.0], [3.0, 5.0], [2.5, 4.0]),
+        (
+            "asymmetric I",
+            asymmetric,
+            [-4.0, -5.0],
+            [4.0, 5.0],
+            [3.5, -4.0],
+        ),
+        (
+            "T, its flange on top",
+            t,
+            [-3.0, -5.0],
+            [3.0, 5.0],
+            [2.5, 4.0],
+        ),
+        (
+            "U, open to the right",
+            u,
+            [0.0, -5.0],
+            [4.0, 5.0],
+            [0.5, 0.0],
+        ),
+        (
+            "C, open to the right",
+            c,
+            [0.0, -5.0],
+            [4.0, 5.0],
+            [3.5, -3.0],
+        ),
+        (
+            "Z, its bottom flange to the right",
+            z,
+            [-4.5, -5.0],
+            [4.5, 5.0],
+            [4.0, -4.0],
+        ),
+        ("L", l(Some(6.0)), [0.0, 0.0], [6.0, 10.0], [5.0, 0.5]),
+        ("equal L", l(None), [0.0, 0.0], [10.0, 10.0], [9.0, 0.5]),
+        ("trapezium", trapezium, [-1.0, 0.0], [6.0, 5.0], [0.0, 4.0]),
+    ];
+    for (name, section, lowest, highest, material) in cases {
+        let rings = profile_rings(&Profile::Section(section), 1e-3, Tolerance::METRE)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (mut lo, mut hi) = (rings.outer[0], rings.outer[0]);
+        let mut wound = 0;
+        for (k, &a) in rings.outer.iter().enumerate() {
+            let b = rings.outer[(k + 1) % rings.outer.len()];
+            (lo, hi) = (lo.min(a), hi.max(a));
+            let p = Point2::from(material);
+            let left = (b - a).perp_dot(p - a);
+            wound += i32::from(a.y <= p.y && b.y > p.y && left > 0.0);
+            wound -= i32::from(b.y <= p.y && a.y > p.y && left < 0.0);
+        }
+        assert_eq!((lo.to_array(), hi.to_array()), (lowest, highest), "{name}");
+        assert_eq!(wound, 1, "{name}");
+    }
 }

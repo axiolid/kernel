@@ -11,7 +11,7 @@
 //! keeps the approximation in one place and under the caller's chord budget,
 //! which is the same contract every other curved profile already accepts.
 
-use axiolid_contracts::{GeomError, GeomResult};
+use axiolid_contracts::{GeomError, GeomResult, Operation};
 use axiolid_core::{Point2, Scalar, Tolerance};
 use axiolid_profile::CenterLineProfile;
 
@@ -44,12 +44,24 @@ pub fn center_line_rings(
     let left = offset_polyline(&path, profile.half_width, tolerance)?;
     let right = offset_polyline(&path, -profile.half_width, tolerance)?;
 
-    // Walk out along one side and back along the other: the two offsets plus
+    // A closed path denotes an annulus, as in `center_line_exact`: one ring
+    // cannot say so, and joining its ends would drop or double a stretch.
+    if (path[0] - path[path.len() - 1]).length() <= tolerance.linear() {
+        return Err(GeomError::UnsupportedInput {
+            backend: crate::BACKEND_ID,
+            operation: Operation::Sweep,
+            input: "closed centre-line path denotes an annulus, not a single ring",
+        });
+    }
+
+    // Walk out along the RIGHT side and back along the left, which is
+    // counter-clockwise: the other way round, the side walls of an extrusion
+    // face inwards while its caps face out (#543). The two offsets plus
     // the flat end caps form one closed ring. Butt caps are used because the
     // source states a width and an extent, not an end treatment; inventing a
     // round or square cap would add material the author did not specify.
-    let mut outer = left;
-    outer.extend(right.into_iter().rev());
+    let mut outer = right;
+    outer.extend(left.into_iter().rev());
     Ok(Rings {
         outer,
         holes: Vec::new(),
@@ -164,7 +176,8 @@ mod tests {
             let b = ring[(i + 1) % ring.len()];
             sum += a.x * b.y - b.x * a.y;
         }
-        sum.abs() / 2.0
+        // Signed: a ring that turns clockwise is wrong, not negative.
+        sum / 2.0
     }
 
     /// A straight centre line encloses length times width, exactly.

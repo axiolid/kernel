@@ -259,6 +259,16 @@ fn an_open_centre_line_path_is_not_joined_back_to_its_start() {
     profile_rings(&p, 1e-3, Tolerance::MILLIMETRE).expect("an open path is a legal centre line");
 }
 
+/// A path back to its start denotes an annulus. Its last stretch was dropped without a word (#543).
+#[test]
+fn a_centre_line_back_to_its_start_is_refused() {
+    let at = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 0.0)].map(|(x, y)| Point2::new(x, y));
+    let path = Contour::new(at.windows(2).map(|w| line(w[0], w[1])).collect());
+    let p = Profile::CenterLine(axiolid_profile::CenterLineProfile::from_width(path, 0.4));
+    let refused = profile_rings(&p, 1e-3, Tolerance::MILLIMETRE).expect_err("no single ring");
+    assert!(refused.to_string().contains("annulus"), "{refused}");
+}
+
 #[test]
 fn a_contour_with_holes_now_builds_a_through_passage() {
     // ADR 0053 refused this; ADR 0058 implements it. The assertion flipped

@@ -28,8 +28,21 @@
 //! - Non-finite coordinates, and non-zero coordinates whose magnitude lies
 //!   outside `[2^-100, 2^100]`, where the degree-5 and degree-6 exact
 //!   predicates would leave binary64's normal range.
-//! - Weighted (regular) triangulation, and constraints: neither input
-//!   segments nor input faces are recovered (#126).
+//!
+//! # Points with weights
+//!
+//! [`Regular3`] is the regular triangulation of points with weights, the dual
+//! of their power diagram: the Delaunay triangulation where all weigh the
+//! same. [`PowerDiagram3`] and [`PowerDiagram2`] are the diagrams themselves,
+//! Voronoi diagrams where the weights are equal.
+//!
+//! [`alpha_shape3`] is the shape that points near each other fill.
+//!
+//! # Surfaces
+//!
+//! [`conforming_delaunay`] adds points until every triangle of a given
+//! surface is a face of the triangulation or a union of faces, and says of
+//! each tetrahedron how often the surface winds round it.
 //!
 //! # Example
 //!
@@ -49,10 +62,19 @@
 //! # Ok::<(), axiolid_tetrahedralize::Delaunay3Error>(())
 //! ```
 
+mod alpha;
+mod conform;
 mod delaunay;
+mod diagram;
 mod hilbert;
+mod power;
+mod regular;
 mod sos;
 
+pub use alpha::{alpha_shape3, AlphaShape3, AlphaShape3Error};
+pub use conform::{conforming_delaunay, ConformError, Conforming};
 pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };
+pub use diagram::{CellFace, PowerCell, PowerCell2, PowerDiagram2, PowerDiagram3};
+pub use regular::{Regular3, Regular3Error};

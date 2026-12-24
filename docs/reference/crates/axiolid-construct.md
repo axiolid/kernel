@@ -8,7 +8,7 @@ Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.4 (2026-12-24) |
+| Latest release | 0.4.5 (2026-12-24) |
 | crates.io | [`axiolid-construct`](https://crates.io/crates/axiolid-construct) |
 | Facade | [`axiolid`](./axiolid) feature `generate` |
 | Layer | algorithms (`algorithm.construction`) |
@@ -73,13 +73,14 @@ dependencies, so the allowlist in `Cargo.toml` is what keeps it out.
 
 ## Changes
 
-Latest release, 0.4.4 (2026-12-24):
+Latest release, 0.4.5 (2026-12-24):
 
 ### Fixed
 
-- `convex_hull` gives the hull of points that are level or in line but for their rounding, as
-  the corners of any turned box are. It wound its first faces by a rounded middle and joined
-  points to edges in line with them, and returned a body of the wrong volume without a word.
-  Three points exactly in line are now told so exactly (#158).
+- A centre-line profile's ring turns counter-clockwise, so its extrusion closes and faces out. The
+  sides faced inwards and the solid was reported open (#543).
+- A straight centre line of two points is a bar; it was refused as a contour of too few (#543).
+- A centre line back to its start is refused as the annulus it denotes, as the exact path does. Its
+  last stretch was dropped without a word (#543).
 
 Full history: [`crates/algorithms/construction/construct/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/construct/CHANGELOG.md)

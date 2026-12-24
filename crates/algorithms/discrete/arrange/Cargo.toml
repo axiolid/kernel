@@ -19,6 +19,9 @@ axiolid-predicates.workspace = true
 axiolid-spatial.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+axiolid-tetrahedralize.workspace = true
+
 [[bench]]
 name = "two_spheres"
 harness = false
@@ -30,4 +33,4 @@ role = "algorithm.discrete"
 domain = "discrete.arrangement"
 public = true
 format-neutral = true
-allowed-internal-dependencies = ["axiolid-contracts", "axiolid-core", "axiolid-exact", "axiolid-exact-arrangement", "axiolid-mesh", "axiolid-predicates", "axiolid-spatial"]
+allowed-internal-dependencies = ["axiolid-contracts", "axiolid-core", "axiolid-exact", "axiolid-exact-arrangement", "axiolid-mesh", "axiolid-predicates", "axiolid-spatial", "axiolid-tetrahedralize"]

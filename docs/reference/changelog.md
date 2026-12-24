@@ -1038,6 +1038,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-construct
 
+### 0.4.5 - 2026-12-24
+
+### Fixed
+
+- A centre-line profile's ring turns counter-clockwise, so its extrusion closes and faces out. The
+  sides faced inwards and the solid was reported open (#543).
+- A straight centre line of two points is a bar; it was refused as a contour of too few (#543).
+- A centre line back to its start is refused as the annulus it denotes, as the exact path does. Its
+  last stretch was dropped without a word (#543).
+
 ### 0.4.4 - 2026-12-24
 
 ### Fixed
@@ -5659,6 +5669,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.64 - 2026-12-24
+
+### Fixed
+
+- An extruded centre-line profile meshes as a closed solid that faces out, and a straight one of
+  two points is taken. Requires `axiolid-construct` 0.4.5 (#543).
 
 ### 0.3.63 - 2026-12-23
 
@@ -10601,6 +10618,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-profile
 
+### 0.3.5 - 2026-12-24
+
+### Changed
+
+- `SectionProfile` states where each section's outline lies to the profile's origin and what its
+  widths measure. Nothing moved (#541).
+
 ### 0.3.4 - 2026-11-07
 
 ### Added
@@ -11437,6 +11461,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-tetrahedralize
+
+### 0.1.3 - 2026-12-24
+
+### Added
+
+- `conforming_delaunay`: a Delaunay tetrahedralization with a given surface among its faces, with
+  points added where it needs them, and how often the surface winds round each tetrahedron (#126).
+- `Regular3`: the regular triangulation of points with weights, exact, with the hidden points
+  named (#126).
+- `PowerDiagram3` and `PowerDiagram2`: Voronoi and power diagrams in space and in the plane, cell by
+  cell in a box (#128).
+- `alpha_shape3`: the alpha shape of points in space, with its closed surface (#128).
 
 ### 0.1.2 - 2026-11-07
 

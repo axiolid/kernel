@@ -803,14 +803,19 @@ fn contour_points_measured(
             }
         }
     }
-    // A closed ring must not repeat its first point as its last.
-    while out.len() > 1 && near2(out[0], *out.last().expect("non-empty"), tolerance.linear()) {
+    // A closed ring must not repeat its first point as its last. An open path
+    // that comes back to its start says so by keeping both.
+    while closed
+        && out.len() > 1
+        && near2(out[0], *out.last().expect("non-empty"), tolerance.linear())
+    {
         let dropped = out.pop().expect("non-empty");
         *merged = merged.max((out[0] - dropped).length());
     }
-    if out.len() < 3 {
+    let (what, least) = if closed { ("contour", 3) } else { ("path", 2) };
+    if out.len() < least {
         return Err(GeomError::Degenerate(format!(
-            "contour flattened to {} points, need at least 3",
+            "{what} flattened to {} points, need at least {least}",
             out.len()
         )));
     }

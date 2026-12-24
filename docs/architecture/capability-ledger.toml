@@ -73,19 +73,11 @@ effort = "Medium"
 number = 124
 
 [[issue]]
-key = "delaunay-3d"
-title = "3D Delaunay and constrained 3D Delaunay triangulation"
-priority = "Medium"
-effort = "High"
-number = 126
-
-[[issue]]
 key = "tet-meshing"
 title = "Tetrahedral volume meshing with quality bounds"
 priority = "Low"
 effort = "High"
 number = 127
-blocked_by = ["delaunay-3d"]
 
 [[issue]]
 key = "voronoi-alpha"
@@ -191,7 +183,6 @@ title = "Surface meshing of smooth and implicit surfaces with quality bounds"
 priority = "Low"
 effort = "High"
 number = 153
-blocked_by = ["delaunay-3d"]
 
 [[issue]]
 key = "curved-arrangement-2d"
@@ -875,23 +866,21 @@ scope_rationale = "Refusing is the correct result: Ruppert refinement cannot rea
 id = "E3"
 area = "triangulation"
 name = "3D Delaunay / regular triangulation"
-level = "narrow"
-summary = "Exact incremental 3D Delaunay tetrahedralization of a point set (axiolid-tetrahedralize::Delaunay3): Bowyer-Watson insertion in Hilbert order located by a stochastic visibility walk, an infinite vertex for the convex hull, orient3d/insphere decided exactly, and ties (cospherical points, points in a hull face's plane via in_diametral_sphere) broken by a symbolic perturbation of the lifted points, so the triangulation is unique for a point set whatever the insertion order; duplicates merged. Checked against brute force (empty circumspheres against every point, positive orientation, adjacency, Euler, convex hull, sampled coverage) on cubic grids, lattice spheres, coplanar layers, duplicates and seeded random sets, plus a mutation probe. Refused by name: point sets spanning fewer than three dimensions, non-finite coordinates, non-zero coordinates outside [2^-100, 2^100]. Absent: regular (weighted) triangulation and vertex removal."
-evidence = ["crates/algorithms/discrete/tetrahedralize/src/delaunay.rs::Delaunay3", "crates/algorithms/discrete/tetrahedralize/src/sos.rs::in_sphere", "crates/algorithms/predicates/src/sphere.rs::in_diametral_sphere", "crates/algorithms/discrete/tetrahedralize/tests/delaunay3.rs", "scripts/probe_delaunay3_mutants.py"]
+level = "implemented"
+summary = "Exact incremental 3D Delaunay tetrahedralization of a point set (axiolid-tetrahedralize::Delaunay3): Bowyer-Watson insertion in Hilbert order located by a stochastic visibility walk, an infinite vertex for the convex hull, orient3d/insphere decided exactly, and ties (cospherical points, points in a hull face's plane via in_diametral_sphere) broken by a symbolic perturbation of the lifted points, so the triangulation is unique for a point set whatever the insertion order; duplicates merged. Checked against brute force (empty circumspheres against every point, positive orientation, adjacency, Euler, convex hull, sampled coverage) on cubic grids, lattice spheres, coplanar layers, duplicates and seeded random sets, plus a mutation probe. Refused by name: point sets spanning fewer than three dimensions, non-finite coordinates, non-zero coordinates outside [2^-100, 2^100]. Regular3 is the regular triangulation of weighted points, the dual of the power diagram, by the same insertion with an exact weighted in-sphere test and the same perturbation; hidden points are named, and it is checked against the definition in whole numbers. Not offered: vertex removal."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/delaunay.rs::Delaunay3", "crates/algorithms/discrete/tetrahedralize/src/sos.rs::in_sphere", "crates/algorithms/predicates/src/sphere.rs::in_diametral_sphere", "crates/algorithms/discrete/tetrahedralize/tests/delaunay3.rs", "scripts/probe_delaunay3_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/regular.rs::Regular3", "crates/algorithms/discrete/tetrahedralize/tests/regular3.rs", "scripts/probe_regular3_mutants.py"]
 occt = []
 cgal = ["Triangulation_3"]
-issue = "delaunay-3d"
 
 [[capability]]
 id = "E4"
 area = "triangulation"
 name = "3D constrained Delaunay"
-level = "absent"
-summary = "Not started. E3's unconstrained Delaunay3 is the base it needs; missing are input-segment recovery (Steiner points on segments that are not Delaunay edges, with exactly representable split points and protection or a typed refusal for acute input angles), facet recovery (cavity retriangulation or further Steiner points so every input polygon is a union of faces), a PLC input type with intersection checks, and a typed refusal where recovery cannot terminate."
-evidence = []
+level = "implemented"
+summary = "conforming_delaunay adds points until every triangle of a given surface is a face of the Delaunay tetrahedralization or a union of faces in its plane: patches are kept Delaunay in their planes, creases that are missing are cut in the middle, and triangles that are missing get the middles of their circles (Shewchuk 1998). Each tetrahedron says how often the surface winds round it, so solids, cavities and nested solids are told apart; sheets, and edges with any number of sheets, are taken. Checked on 240 solids cut from boxes and tetrahedra and 60 fans of sheets. The result is Delaunay throughout, so it has more points than a constrained triangulation, which is not offered. Refused by name: flat triangles, missing corners, and a triangle still missing when the points allowed are used up, as where triangles cross."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/conform.rs::conforming_delaunay", "crates/algorithms/discrete/tetrahedralize/tests/conform.rs", "crates/algorithms/discrete/arrange/tests/tetrahedra.rs", "scripts/probe_conform_mutants.py"]
 occt = []
 cgal = ["Constrained_triangulation_3"]
-issue = "delaunay-3d"
 
 [[capability]]
 id = "E5"
@@ -920,8 +909,8 @@ id = "E7"
 area = "triangulation"
 name = "alpha shapes / alpha wrap"
 level = "narrow"
-summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). Not covered: alpha shapes in space, a shape's isolated edges, weighted points, the family of shapes over all radii, and alpha wrapping."
-evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py"]
+summary = "Planar alpha shapes: alpha_shape keeps the Delaunay triangles whose circumscribed circle is no larger than the radius, compared exactly, and returns their regions as simple outer rings and holes of input indices, with the points left out named (#495, ADR 0114). alpha_shape3 is the same in space: the Delaunay tetrahedra whose spheres are no larger than the radius, compared exactly, with their closed surface (#128). Not covered: alpha wrapping, a shape's isolated edges and faces, weighted points, and the family of shapes over all radii."
+evidence = ["crates/algorithms/planar/triangulate/src/alpha.rs::alpha_shape", "crates/algorithms/planar/triangulate/tests/alpha.rs", "scripts/probe_point_outline_mutants.py", "crates/algorithms/discrete/tetrahedralize/src/alpha.rs::alpha_shape3", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py"]
 occt = []
 cgal = ["Alpha_shapes_2", "Alpha_shapes_3", "Alpha_wrap_2", "Alpha_wrap_3"]
 issue = "voronoi-alpha"
@@ -930,12 +919,11 @@ issue = "voronoi-alpha"
 id = "E8"
 area = "triangulation"
 name = "Voronoi / power diagrams"
-level = "absent"
-summary = "No Voronoi diagram, power diagram, Apollonius, or segment-Delaunay-graph code found."
-evidence = []
+level = "implemented"
+summary = "PowerDiagram3 and PowerDiagram2 give the Voronoi and power (weighted) cells of sites in space and in the plane, cut to a box, each side or face naming the site past it. Which cells touch is read off the exact regular triangulation (Regular3), in the plane too, by lifting the sites into space; the corners are rounded. Sites without a cell say so, and any number of planar sites will do, all in a line too. Not offered: cells as a halfedge structure, and the diagrams of discs (Apollonius) and of segments that CGAL has; axiolid-route's skeleton covers the inside of a polygon."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/diagram.rs::PowerDiagram3", "crates/algorithms/discrete/tetrahedralize/src/diagram.rs::PowerDiagram2", "crates/algorithms/discrete/tetrahedralize/tests/diagrams.rs", "scripts/probe_diagrams_mutants.py"]
 occt = []
 cgal = ["Voronoi_diagram_2", "Apollonius_graph_2", "Segment_Delaunay_graph_2"]
-issue = "voronoi-alpha"
 
 [[capability]]
 id = "E9"
