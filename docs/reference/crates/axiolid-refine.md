@@ -8,7 +8,7 @@ Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdi
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-24) |
 | crates.io | [`axiolid-refine`](https://crates.io/crates/axiolid-refine) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_refine/index.html) · [docs.rs](https://docs.rs/axiolid-refine) |
@@ -28,7 +28,9 @@ input; its report measures how close the result came. Remeshing sizes edges
 uniformly, not by curvature. On a `HalfedgeMesh` the crate also fills holes
 (a minimum-dihedral triangulation, refined to the surrounding density and
 faired with a biharmonic solve), fairs chosen vertices, and subdivides with
-the Loop and Catmull-Clark schemes, including their limit positions. It does
+the Loop and Catmull-Clark schemes, including their limit positions. `deform` moves some
+vertices of a triangle mesh and lets the rest follow as rigidly as possible. `flatten` lays a disc of triangles
+in the plane, one to one onto a disc or as near to its shape as it can. It does
 not reduce triangle counts (see `axiolid-decimate`).
 
 ## Depends on
@@ -43,11 +45,13 @@ not reduce triangle counts (see `axiolid-decimate`).
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-24):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `deform`: moves some vertices of a triangle mesh to places and lets the others follow as rigidly as
+  possible, with a report of the energy left and whether it settled (#132).
+- `flatten`: lays a disc of triangles in the plane, one to one onto a disc (Tutte) or with triangles as
+  near to their shape as can be, and tells the stretch and triangles turned over (#130).
 
 Full history: [`crates/algorithms/discrete/refine/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/refine/CHANGELOG.md)

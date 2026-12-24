@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.64 (2026-12-24) |
+| Latest release | 0.3.65 (2026-12-24) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,11 +128,12 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.64 (2026-12-24):
+Latest release, 0.3.65 (2026-12-24):
 
-### Fixed
+### Changed
 
-- An extruded centre-line profile meshes as a closed solid that faces out, and a straight one of
-  two points is taken. Requires `axiolid-construct` 0.4.5 (#543).
+- Needs `axiolid-brep-boolean` 0.1.22 and `axiolid-brep` 0.3.9. Older ones gave wrong solids, without an
+  error, for operands with a cavity from a profile with a hole turned all the way round (#137), and
+  could find two equal cylinders that cross to share nothing (#121).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

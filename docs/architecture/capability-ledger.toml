@@ -59,25 +59,11 @@ effort = "Medium"
 number = 129
 
 [[issue]]
-key = "mesh-geodesic-param"
-title = "Mesh geodesics and UV parameterisation"
-priority = "Low"
-effort = "High"
-number = 130
-
-[[issue]]
 key = "mesh-segmentation-shape"
 title = "Mesh segmentation, skeletonisation and shape detection (planes, cylinders)"
 priority = "Low"
 effort = "High"
 number = 131
-
-[[issue]]
-key = "mesh-deformation"
-title = "Mesh deformation with fixed handles"
-priority = "Low"
-effort = "Medium"
-number = 132
 
 [[issue]]
 key = "straight-skeleton"
@@ -651,23 +637,21 @@ cgal = ["Subdivision_method_3"]
 id = "D10"
 area = "mesh"
 name = "parameterization (UV unwrap)"
-level = "absent"
-summary = "No UV/parameterization crate; region/profile is 2D construction profiles (extrusion sketches), unrelated to mesh UV unwrapping."
-evidence = []
+level = "implemented"
+summary = "axiolid-refine flatten: a disc of triangles onto a round disc by Tutte's embedding, which turns no triangle over on any mesh, or as rigid as possible with a free boundary (Liu et al. 2008), which lays flat what can be; the report gives the greatest stretch, triangles turned over and whether it settled. Not covered: cutting a mesh into discs and packing them, other boundary shapes, and authalic or conformal maps of their own."
+evidence = ["crates/algorithms/discrete/refine/src/flatten.rs::flatten", "crates/algorithms/discrete/refine/tests/flatten.rs", "scripts/probe_flatten_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_parameterization"]
-issue = "mesh-geodesic-param"
 
 [[capability]]
 id = "D11"
 area = "mesh"
 name = "geodesics / shortest path on mesh"
-level = "absent"
-summary = "No geodesic-distance or mesh-surface shortest-path algorithm. axiolid-route (F8) computes visibility/shortest path in a 2D polygon plane, not on a 3D mesh surface."
-evidence = []
+level = "implemented"
+summary = "axiolid-measure geodesics: exact shortest distances over a triangle mesh, with boundary or without, from one or several vertices to all, and the path to each, by unfolding triangles (Xin and Wang 2009); limited by a distance or a number of windows on request. 320,000 triangles take about two seconds. Not covered: sources and targets inside triangles or edges, and distances approximating a smooth surface (the heat method)."
+evidence = ["crates/algorithms/query/measure/src/geodesic.rs::geodesics", "crates/algorithms/query/measure/tests/geodesic.rs", "scripts/probe_geodesic_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_shortest_path", "Heat_method_3"]
-issue = "mesh-geodesic-param"
 
 [[capability]]
 id = "D12"
@@ -684,12 +668,11 @@ issue = "mesh-segmentation-shape"
 id = "D13"
 area = "mesh"
 name = "deformation"
-level = "absent"
-summary = "No mesh deformation (ARAP, cage, skinning) code found."
-evidence = []
+level = "implemented"
+summary = "axiolid-refine deform: handles moved or held to the last bit, the rest of a triangle mesh as rigid as possible (Sorkine and Alexa 2007, over whole triangles after Chao et al. 2010, whose energy is never negative), by turns of closed-form rotations and a sparse solve; pieces without a handle stay. The report gives the energy left and whether it settled. Not covered: handles that prescribe a rotation at a vertex, the smoothed variant of CGAL, cages and skinning."
+evidence = ["crates/algorithms/discrete/refine/src/deform.rs::deform", "crates/algorithms/discrete/refine/tests/deform.rs", "scripts/probe_deform_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_deformation"]
-issue = "mesh-deformation"
 
 [[capability]]
 id = "D14"
