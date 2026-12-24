@@ -143,13 +143,6 @@ effort = "Medium"
 number = 149
 
 [[issue]]
-key = "curve-surface-fitting"
-title = "Least-squares curve and surface fitting to points"
-priority = "Medium"
-effort = "Medium"
-number = 150
-
-[[issue]]
 key = "fair-curves"
 title = "Fair curves: minimum-energy interpolation and batten curves"
 priority = "Low"
@@ -332,10 +325,9 @@ cgal = []
 id = "B11"
 area = "curves-surfaces"
 name = "approximation/interpolation (fit curve/surface to points)"
-issue = "curve-surface-fitting"
-level = "narrow"
-summary = "Interpolation (fit.rs) plus least-squares curve and surface APPROXIMATION to a fixed or tolerance-driven control count (fit_curve3, fit_curve3_to_tolerance, fit_surface_grid): uniform/chord-length/centripetal parameterisation, Piegl and Tiller approximation knot placement, QR-based least squares via axiolid-numeric, optional equality-constrained endpoints, an optional second-difference smoothing term, and optional Newton parameter correction. Narrow because: the surface fit is separable (row then column curve fits), not a joint two-dimensional least squares; tolerance search only grows the control count uniformly, never inserting a knot at the worst-error span the way OCCT's Approx_BSplComputeLine does; there is no periodic/closed-curve fit and no per-point weighting"
-evidence = ["crates/algorithms/parametric/nurbs/src/approximate.rs::fit_curve3", "crates/algorithms/parametric/nurbs/src/approximate.rs::fit_curve3_to_tolerance", "crates/algorithms/parametric/nurbs/src/approximate.rs::fit_surface_grid", "crates/algorithms/parametric/nurbs/src/fit.rs::interpolate_curve3"]
+level = "implemented"
+summary = "Interpolation (interpolate_curve3) and least-squares approximation. CurveFitter fits open and closed curves, a closed one as smooth where it closes as at any knot, with a weight per point, smoothing, parameter correction and exact ends; fit_within meets a deviation with knots put where the curve is farthest off. fit_surface_grid fits a full grid by rows and columns, which is the joint least-squares surface; fit_surface_scattered fits points in no order at given parameters, weighted and smoothed. Uniform, chord-length and centripetal parameters, solved by pivoted QR. Not covered: rational fits, surfaces closed along a way, knots of a surface put by its deviation, and finding parameters for scattered points."
+evidence = ["crates/algorithms/parametric/nurbs/src/fitter.rs::fit_surface_scattered", "crates/algorithms/parametric/nurbs/tests/fitter.rs", "scripts/probe_fitter_mutants.py", "crates/algorithms/parametric/nurbs/src/approximate.rs::fit_curve3", "crates/algorithms/parametric/nurbs/src/approximate.rs::fit_curve3_to_tolerance", "crates/algorithms/parametric/nurbs/src/approximate.rs::fit_surface_grid", "crates/algorithms/parametric/nurbs/src/fit.rs::interpolate_curve3"]
 occt = ["src/ModelingData/TKGeomBase/AppDef", "src/ModelingData/TKGeomBase/AppCont", "src/ModelingData/TKGeomBase/Approx", "src/ModelingAlgorithms/TKGeomAlgo/GeomAPI"]
 cgal = []
 

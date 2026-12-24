@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `CurveFitter`: least-squares curves open or closed, with a weight per point; `fit_within` meets a
+  deviation with knots where the curve is farthest off (#150).
+- `fit_surface_scattered`: a surface fitted to points in no order at given parameters, weighted and
+  smoothed (#150).
+
+### Fixed
+
+- `fit_surface_grid` assigned the parameters of each way by the distances along the other. On a grid
+  with unlike sides or spacings the surface missed its points or the fit was refused (#150).
+
 ## [0.3.16] - 2026-12-24
 
 ### Changed

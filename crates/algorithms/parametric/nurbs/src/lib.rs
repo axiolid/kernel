@@ -40,6 +40,7 @@ mod exact_surface_intersection;
 pub mod extrema;
 mod field;
 mod fit;
+mod fitter;
 mod homogeneous;
 mod implicit_ops;
 mod implicit_section;
@@ -116,6 +117,7 @@ pub use exact_surface_intersection::{
     exact_surface_intersection, Derivation, ExactIntersectionCurve, ExactIntersectionRefusal,
 };
 pub use fit::{interpolate_curve3, loft_surface};
+pub use fitter::{fit_surface_scattered, CurveFitter, ScatteredFit};
 pub use implicit_ops::{
     extract_stretch, implicit_view, section_curve_surface_intersection, trace_section_pcurves,
 };
