@@ -11,7 +11,7 @@
 //! - [`boolean`]: the regions classified against the other solid, selected
 //!   by operator and sewn into the result.
 //!
-//! With the feature `form`, [`form`] cuts holes and pockets and grows bosses
+//! With the feature `form`, `form` cuts holes and pockets and grows bosses
 //! and ribs by it.
 //!
 //! Operands may touch as well as cross: faces sharing a patch of one
