@@ -12,7 +12,8 @@
 //!   by operator and sewn into the result.
 //!
 //! With the feature `form`, `form` cuts holes and pockets and grows bosses
-//! and ribs by it, and `blend` rounds and bevels edges.
+//! and ribs by it, `blend` rounds and bevels edges, and `reshape` offsets,
+//! hollows and drafts.
 //!
 //! Operands may touch as well as cross: faces sharing a patch of one
 //! surface, sections running along existing edges, tangent contact, and
@@ -278,6 +279,8 @@ pub mod form;
 mod predicate;
 mod recentre;
 mod report;
+#[cfg(feature = "form")]
+pub mod reshape;
 mod seams;
 mod section;
 mod split;

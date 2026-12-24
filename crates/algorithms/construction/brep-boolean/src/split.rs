@@ -534,6 +534,22 @@ impl Traces {
     }
 }
 
+/// The pcurve on `surface` of an edge it shares with `other`, and its span the
+/// way the edge runs.
+#[cfg(feature = "form")]
+pub(crate) fn pcurve_on(
+    surface: &Surface,
+    other: &Surface,
+    section: &SectionEdge,
+    lo: Point2,
+    hi: Point2,
+    tolerance: Tolerance,
+) -> Result<(Curve2, Interval), BooleanError> {
+    let mut traces = Traces::default();
+    section_piece(surface, other, section, 0, lo, hi, &mut traces, tolerance)
+        .map(|piece| (piece.pcurve, piece.pspan))
+}
+
 /// A section edge with its exact pcurve on `surface`.
 ///
 /// On a seam the start's angle is ambiguous (`0` and `2 pi` name one
@@ -951,7 +967,9 @@ fn affine_pcurve(
         Ok(Point2::new(u, v))
     };
     let a = uv(ta, start_uv)?;
-    let b = uv(tb, a)?;
+    // By way of the middle: of a whole turn the two are half a turn apart, and
+    // rounding would say which way it goes (#123).
+    let b = uv(tb, uv(0.5 * (t0 + t1), a)?)?;
     let direction = (b - a) / (tb - ta);
     Ok((
         Curve2::Line(Line2 {

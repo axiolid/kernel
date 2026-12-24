@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
+  walls for a mould (#123, ADR 0120).
+
+### Fixed
+
+- A whole circle on a cone, torus or ball could get a pcurve running the wrong way round (#123).
+
 ## [0.1.21] - 2026-12-24
 
 ### Added

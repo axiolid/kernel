@@ -77,8 +77,12 @@ pub enum FormError {
     Open,
     /// The walls along the way overlap, so the first of them has no end of its own.
     NotApart,
-    /// A blend does not fit on the faces beside its edge.
+    /// A blend does not fit on the faces beside its edge, or a solid moved or leaned so far would lose
+    /// a face or cut through itself.
     TooLarge,
+    /// A face or edge is of a kind that is not offset or drafted: faces are planes, cylinders, cones,
+    /// spheres and tori, edges lines, circles and ellipses.
+    Unshaped,
 }
 
 impl fmt::Display for FormError {
@@ -93,7 +97,8 @@ impl fmt::Display for FormError {
             }
             Self::Covered => f.write_str("material covers the feature's mouth"),
             Self::Open => f.write_str("the body does not close the feature"),
-            Self::TooLarge => f.write_str("the blend does not fit on the faces beside its edge"),
+            Self::Unshaped => f.write_str("a face or edge is of a kind that is not reshaped"),
+            Self::TooLarge => f.write_str("the solid has no room for the change"),
             Self::NotApart => {
                 f.write_str("the walls along the feature overlap, so none is the first")
             }
@@ -718,7 +723,7 @@ pub(crate) fn positive(value: Scalar, what: &'static str) -> Result<(), FormErro
     }
 }
 
-fn unit(along: Vec3) -> Result<Vec3, FormError> {
+pub(crate) fn unit(along: Vec3) -> Result<Vec3, FormError> {
     along
         .try_normalize()
         .ok_or(FormError::Invalid("a feature needs a direction"))
