@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-evaluate"
-version = "0.3.29"
+version = "0.3.30"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -705,7 +705,7 @@ version = "0.1.5"
 
 [[package]]
 name = "axiolid-nurbs"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",

@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.16 (2026-12-24) |
+| Latest release | 0.3.17 (2026-12-24) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,19 +42,20 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.16 (2026-12-24):
+Latest release, 0.3.17 (2026-12-24):
 
-### Changed
+### Added
 
-- The certified queries of curves and surfaces take an internal knot whose multiplicity is the degree
-  and one more, as composite profiles have, where the pieces meet there. They refused it (#209).
-- `intersect_curve_surface_certified` certifies a root where a corner of the curve or a crease of the
-  surface runs through it, once, and left it unresolved before. `intersect_surface_surface_certified`
-  traces folded surfaces piece by piece (#209, ADR 0027).
+- `CurveFitter`: least-squares curves open or closed, with a weight per point; `fit_within` meets a
+  deviation with knots where the curve is farthest off (#150).
+- `fit_surface_scattered`: a surface fitted to points in no order at given parameters, weighted and
+  smoothed (#150).
+- `FairCurve`: the plane curve through points with the least bending or the least variation of
+  curvature, open or closed, as an `Intrinsic2` (#151).
 
 ### Fixed
 
-- `intersect_curve_surface_certified` could certify a point off the surface as a root on its edge, and
-  drop other roots of the box about a root on the edge (#209).
+- `fit_surface_grid` assigned the parameters of each way by the distances along the other. On a grid
+  with unlike sides or spacings the surface missed its points or the fit was refused (#150).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

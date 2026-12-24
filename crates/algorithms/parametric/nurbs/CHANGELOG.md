@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-24
+
 ### Added
 
 - `CurveFitter`: least-squares curves open or closed, with a weight per point; `fit_within` meets a

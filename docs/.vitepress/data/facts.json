@@ -166,10 +166,10 @@
       "description": "Analytic and spline curve/surface evaluation, jets, and inversion",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/evaluate",
-      "released": "0.3.29",
-      "released_date": "2026-12-23",
+      "released": "0.3.30",
+      "released_date": "2026-12-24",
       "role": "algorithm.parametric",
-      "version": "0.3.29"
+      "version": "0.3.30"
     },
     "axiolid-exact": {
       "description": "Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c)",
@@ -418,10 +418,10 @@
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.16",
+      "released": "0.3.17",
       "released_date": "2026-12-24",
       "role": "algorithm.parametric",
-      "version": "0.3.16"
+      "version": "0.3.17"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",

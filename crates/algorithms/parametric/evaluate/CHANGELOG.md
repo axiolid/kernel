@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-12-24
+
 ### Changed
 
 - `intrinsic_point` integrates each piece of a law by the piece's own turning, and carries the heading
