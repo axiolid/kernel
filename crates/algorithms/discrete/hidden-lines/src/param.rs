@@ -317,6 +317,7 @@ mod tests {
     fn vert(u: f64, v: f64, w: f64) -> Vert {
         let [u_, v_, w_] = [u, v, w].map(|x| Dyadic::try_from_f64(x).expect("finite").into());
         Vert {
+            scale: None,
             exact: [u_, v_, w_, crate::view::one()],
             enc: [u, v, w].map(Interval::point),
         }
@@ -479,6 +480,7 @@ mod tests {
             Enclosed::new(x.mul(&x))
         });
         Vert {
+            scale: None,
             enc: exact.clone().map(|x| x.enclosure()),
             exact: [
                 exact[0].clone(),
@@ -592,6 +594,7 @@ mod tests {
             let mut verts = vec![vert(0.0, 0.0, w0), vert(1.0, 0.0, w1)];
             verts.extend(triangle.iter().map(|v| Vert {
                 exact: v.exact.clone(),
+                scale: v.scale.clone(),
                 enc: v.enc,
             }));
             verts

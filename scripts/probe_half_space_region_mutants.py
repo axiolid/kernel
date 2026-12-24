@@ -14,6 +14,10 @@ at a site of (6e5, 5.6e6, 200) it cuts 40 triangles instead of 28 and
 certifies 9.1e-5 instead of 3.2e-5, both within the budget. (E2 is the
 exact compiler's version: there the far faces coincide, and the report
 stops reading exact.)
+
+Not listed, as equivalent since #457: a sliver tool apart from the subject cut
+all the same (`compile_clip`, `lies_apart`). The cut at zero tolerance that a
+sliver falls back to leaves the subject whole, or nothing, as the shortcut says.
 """
 import pathlib
 
@@ -75,8 +79,8 @@ MUTANTS = [
      "                other => other,\n"
      "            } {"),
     ("E2 a further leaf is sized over the envelope", CLIP,
-     "                Some((stand_in, _)) => edge_box(stand_in)?,",
-     "                Some((_, _)) => envelope,"),
+     "                Some(stand_in) => edge_box(&stand_in.solid)?,",
+     "                Some(_) => envelope,"),
     ("E3 a leaf that misses decides nothing", CLIP,
      "                Cover::Misses => return Ok(Cover::Misses),\n"
      "                Cover::Holds => {}",
@@ -90,20 +94,26 @@ MUTANTS = [
     ("E5 stand-ins with nothing in common hold", CLIP,
      "                                Err(BooleanError::EmptyResult) => {\n"
      "                                    match at_zero_tolerance(\n"
-     "                                        &stand_in,\n"
-     "                                        &side,\n"
+     "                                        &stand_in.solid,\n"
+     "                                        &side.solid,\n"
      "                                        BooleanOperator::Intersection,\n"
      "                                    ) {\n"
-     "                                        Ok(done) => done,\n"
+     "                                        Ok(done) => {\n"
+     "                                            sliver = true;\n"
+     "                                            done\n"
+     "                                        }\n"
      "                                        Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),",
      "                                Err(BooleanError::EmptyResult) => {\n"
      "                                    match at_zero_tolerance(\n"
-     "                                        &stand_in,\n"
-     "                                        &side,\n"
+     "                                        &stand_in.solid,\n"
+     "                                        &side.solid,\n"
      "                                        BooleanOperator::Intersection,\n"
      "                                    ) {\n"
-     "                                        Ok(done) => done,\n"
-     "                                        Err(BooleanError::EmptyResult) => (stand_in, BooleanReport::default()),"),
+     "                                        Ok(done) => {\n"
+     "                                            sliver = true;\n"
+     "                                            done\n"
+     "                                        }\n"
+     "                                        Err(BooleanError::EmptyResult) => ((*stand_in.solid).clone(), BooleanReport::default()),"),
     ("E6 the exact swap is not a clip", CLIP,
      "            (true, false) if operator == BooleanOperator::Intersection => (right, left),",
      "            (true, false) if false && operator == BooleanOperator::Intersection => (right, left),"),
@@ -210,19 +220,25 @@ MUTANTS = [
     ("F6z the prism along z met only within the tolerance shares nothing", CLIP,
      "                        Err(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),",
      "                        Err(_) => return Ok(Cover::Misses),"),
-    ("F7 a sliver tool apart from the subject is cut", CLIP,
-     "            Cover::Cuts(solid, _) if lies_apart(&solid, envelope) => Cover::Misses,",
-     "            Cover::Cuts(solid, _) if false && lies_apart(&solid, envelope) => Cover::Misses,"),
+    ("F8 a sliver the tolerance reads away cuts at no tolerance", CLIP,
+     "            Err(_) if tool.sliver => match at_zero_tolerance(&subject, &solid, operator) {",
+     "            Err(_) if tool.sliver && false => match at_zero_tolerance(&subject, &solid, operator) {"),
+    ("F9 a sliver between two half-spaces is not known for one", CLIP,
+     "                                            sliver = true;\n",
+     "                                            sliver = false;\n"),
     ("F2a a boolean emptied within the tolerance is an identity", BOOLEAN,
      "return if emptiness_is_exact(&subject, &tool, operator) {",
      "return if true {"),
     ("F2b stand-ins meeting at the margin within the tolerance are refused", CLIP,
-     "                                        Ok(done) => done,\n"
+     "                                        Ok(done) => {\n"
+     "                                            sliver = true;\n"
+     "                                            done\n"
+     "                                        }\n"
      "                                        Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),",
      "                                        Ok(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),\n"
      "                                        Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),"),
     ("F2d the prism along z meeting the plane's side at the margin is refused", CLIP,
-     "                        Ok(done) => done,\n"
+     "                        Ok((tool, report)) => (tool, report, true),\n"
      "                        Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),",
      "                        Ok(_) => return Err(unsupported(STAND_IN_WITHIN_TOLERANCE)),\n"
      "                        Err(BooleanError::EmptyResult) => return Ok(Cover::Misses),"),

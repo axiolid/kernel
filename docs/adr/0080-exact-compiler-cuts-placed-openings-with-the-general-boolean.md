@@ -1354,3 +1354,40 @@ exact result was split down to the rounding at each vertex on a trim, in both di
 - **Sharp corners.** The reach is the rim over the sine of half the corner, so a sliver is
   tried with a narrow rim first and may still be split.
 - **Probe.** `scripts/probe_rim_coverage_mutants.py`.
+
+## Amendment 2026-12-23: slacks and the floor are lengths (#461, #457)
+
+A slack that is a share of a curve's parameter grows with where the curve is charted
+from. At site coordinates it is micrometres, over any tolerance, and even at a parameter
+of 133 a billionth of it is over a hundred times the `2^-30` slivers a round trip through world
+coordinates leaves beside a slab's openings. The rounding floor, `2^-40` of the extent,
+exceeded a micrometre beyond 1,100 km. Both read points as one that the caller's
+tolerance tells apart, and neither was reported.
+
+- **Decision.** A parameter slack is the smaller of its share and the tolerance (or the
+  floor) over the curve's speed there, and at least 8 units in the last place
+  (`section::slack_at`). The ends of a window keep the share alone: they are no feature.
+  A point is on an edge within a quarter of that length, as the stretch between an edge's
+  end and the end of a window the tolerance widened is judged half the tolerance off it.
+- **The floor** is `2^-40` of the extent or the tolerance of the cut, whichever is
+  smaller, and at least `2^-46` of the extent, 64 units in the last place. Each retry
+  has its own. `BooleanReport::rounding_floor` names the floor that applied. At
+  `Tolerance::ZERO` nothing is read within the tolerance and the floor stays `2^-40`.
+  The angular floor (`2^-40` rad) is an angle already and stays.
+- **The exit check** bounds a result by the tolerance it was cut at, a retry's finer one
+  included (the #445 review).
+- **A hole's region** is looked for from as near the hole as rounding allows, then
+  farther: a millionth of the hole's size away was past the sliver round it.
+- **`axiolid-measure`** knows a plane trimmed by straight lines to the rounding of its
+  points; every other face keeps a billionth of its size.
+- **Effect.** The round-tripped slab of ADR 0102 is cut exactly at every tolerance from
+  1e-3 to 1e-13. Of 132 round holes within a few tolerances of touching a wall's top at
+  `(6e5, 5.6e6)`, 112 are cut where 92 were, each audited clean, and none that was cut is
+  refused. Of the first 24 random walls of `flush_through_cut.rs` 22 have an exact result
+  to be measured against where 11 had.
+- **A region's sliver.** Two half-spaces that meet in a slab thinner than the tolerance
+  now have a stand-in at zero tolerance. Where the cut at the tolerance is refused, it is
+  cut at zero tolerance too, and refused by name where that fails.
+- **Still refused.** At 1e-7 and below at that site a hole within a hair of the reading's
+  reach: the tolerance is a hundred units in the last place there.
+- **Probe.** `scripts/probe_restated_slacks_mutants.py`.

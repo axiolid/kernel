@@ -83,7 +83,6 @@ fn cell(center: Point2) -> GeomResult<Cell> {
     let mut hi = [Dyadic::zero(), Dyadic::zero()];
     let mut closed = [false; 2];
     let mut reach = [0.0; 4];
-    let mut half_width = 0.0f64;
     for axis in 0..2 {
         let c = if axis == 0 { center.x } else { center.y };
         let (down, up) = gaps(c);
@@ -93,10 +92,8 @@ fn cell(center: Point2) -> GeomResult<Cell> {
         closed[axis] = c.abs().to_bits() & 1 == 0;
         reach[axis] = c - down;
         reach[axis + 2] = c + up;
-        let gap = up.max(down);
-        let halved = gap * 0.5;
-        half_width = half_width.max(if halved > 0.0 { halved } else { gap });
     }
+    let half_width = rounding_displacement(center);
     Ok(Cell {
         center,
         lo,
@@ -105,6 +102,22 @@ fn cell(center: Point2) -> GeomResult<Cell> {
         half_width,
         reach,
     })
+}
+
+/// How far rounding a point to `center` moves it at most, per coordinate: the
+/// displacement [`snap_round`] reports for a point that is not on the grid.
+pub fn rounding_displacement(center: Point2) -> f64 {
+    let halved = |value: f64| {
+        let (down, up) = gaps(value + 0.0);
+        let gap = up.max(down);
+        let half = gap * 0.5;
+        if half > 0.0 {
+            half
+        } else {
+            gap
+        }
+    };
+    halved(center.x).max(halved(center.y))
 }
 
 /// A parameter `num / den` along an edge (`den > 0`), open when the edge
@@ -407,6 +420,47 @@ impl Snapped {
         self.points
             .flat(self.arrangement.vertices[vertex.0].point)
             .ok_or_else(inconsistent)
+    }
+
+    /// The vertices the route of `edge` passes, from `ends[0]` to `ends[1]`;
+    /// none when both round to one cell.
+    pub fn route_vertices(&self, edge: usize) -> Vec<VertexId> {
+        let route = &self.routes[edge];
+        let ends = |&(piece, forward): &(PieceId, bool)| {
+            let [a, b] = self.arrangement.pieces[piece.0].ends;
+            if forward {
+                [a, b]
+            } else {
+                [b, a]
+            }
+        };
+        let first = route.first().map(|step| ends(step)[0]);
+        first
+            .into_iter()
+            .chain(route.iter().map(|step| ends(step)[1]))
+            .collect()
+    }
+
+    /// The net boundary of each ring of a class on its own, as
+    /// [`Snapped::class_boundary`]: `chain` holds the elements of every ring,
+    /// those of one ring together and the rings in order, and `element_rings`
+    /// the ring of each element.
+    pub fn ring_boundaries(
+        &self,
+        chain: &[(usize, bool)],
+        element_rings: &[usize],
+        rings: usize,
+    ) -> GeomResult<Vec<Vec<HalfEdge>>> {
+        let mut rest = chain.iter().zip(element_rings).peekable();
+        (0..rings)
+            .map(|ring| {
+                let mut own: Vec<(usize, bool)> = Vec::new();
+                while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {
+                    own.push(element);
+                }
+                Ok(self.class_boundary(&own)?.half_edges)
+            })
+            .collect()
     }
 
     /// The net boundary of a class whose boundary is `chain`: elements

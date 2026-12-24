@@ -8,6 +8,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid
 
+### 0.5.4 - 2026-12-23
+
+### Added
+
+- `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
+  triangles cross and where the near plane cuts a solid (#474).
+
+### Changed
+
+- Requires `axiolid-dispatch` 0.3.16 and `axiolid-hidden-lines` 0.1.8.
+
 ### 0.5.3 - 2026-12-22
 
 ### Added
@@ -345,6 +356,28 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-brep-boolean
+
+### 0.1.19 - 2026-12-23
+
+### Changed
+
+- `BooleanReport::rounding_floor` is the floor the cut applied: `2^-40` of the extent, or the
+  tolerance where that is smaller, but no less than 64 units in the last place of the extent.
+  Far from the origin points further apart than the tolerance were read as one, unreported (#461).
+- A result cut again at the finer tolerance is checked against that tolerance, not the caller's
+  (#461).
+- Requires `axiolid-measure` 0.3.20, whose plane domains are known to the rounding of their points.
+
+
+### Fixed
+
+- Parameter slacks reach no further along a curve than the tolerance. They were shares of the
+  parameter, so features the tolerance tells apart were read as one where the curve is charted
+  from far away: a slab whose openings a round trip through world coordinates moved by 9.3e-10
+  was refused at tolerances from 1e-8 down and is cut at each (#457). Far from the origin, round
+  holes within a few tolerances of touching a wall's face are cut where they were refused
+  (`Undecided`, `VertexOffCurve`; #461).
+- A hole beside a sliver of its own region finds that region (#457).
 
 ### 0.1.18 - 2026-12-23
 
@@ -2765,6 +2798,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.16 - 2026-12-23
+
+### Added
+
+- `MeshHiddenLinesRegistry::cut_lines`: the crossings of triangles and outlines of near-plane caps,
+  routed and checked as `hidden_lines`. `register_conformant` runs the suite of a provider that has
+  the operation (#474).
+
+### Changed
+
+- The section registry checks the rounding evidence of a section (#435).
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.9 and `axiolid-mesh-section-contract` 0.3.11.
+
 ### 0.3.15 - 2026-12-22
 
 ### Added
@@ -3944,6 +3990,26 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-exact-arrangement
 
+### 0.1.4 - 2026-12-23
+
+### Added
+
+- `Snapped::route_vertices` and `Snapped::ring_boundaries`: the vertices an edge was routed through
+  and the net boundary of each ring of a class. `rounding_displacement`: how far rounding to a
+  point moves one (#435).
+
+### Changed
+
+- `round_ratio` divides once where it divided twice.
+- `trace` splits a boundary where it comes back to a vertex, so no ring visits one twice: a hole
+  that touches its outer ring is a hole that touches it. The rings are in the order of their
+  smallest half-edge, which each starts with (#478).
+
+### Fixed
+
+- A ring whose every vertex lies on another is nested by the middle of one of its edges, where
+  `trace` and `check_winding` refused it (#478).
+
 ### 0.1.3 - 2026-12-22
 
 ### Added
@@ -4236,6 +4302,20 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-hidden-lines
+
+### 0.1.8 - 2026-12-23
+
+### Added
+
+- `ScalarHiddenLines` lists the lines where triangles cross and the outlines of near-plane caps
+  (`cut_lines`), exactly, in orthographic and perspective views. With the edges they are the
+  outlines of the visible regions (#474).
+
+### Changed
+
+- A visible region is split where its boundary meets itself at a vertex: an occluder that touches
+  its outline leaves a hole that touches the outer ring, and no ring visits a vertex twice (#478).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-hidden-lines-contract` 0.1.9.
 
 ### 0.1.7 - 2026-12-22
 
@@ -4745,6 +4825,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-measure
+
+### 0.3.20 - 2026-12-23
+
+### Changed
+
+- `FaceDomain` decides points beside the edge of a plane trimmed by straight lines to within the
+  rounding of its coordinates, where it was undecided within a billionth of the face's size (#457).
 
 ### 0.3.19 - 2026-12-23
 
@@ -5533,6 +5620,25 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.62 - 2026-12-23
+
+### Changed
+
+- Requires `axiolid-brep-boolean` 0.1.19, `axiolid-measure` 0.3.20 and `axiolid-nurbs` 0.3.14.
+
+### Fixed
+
+- The exact compiler cuts a flush slab whose openings were round-tripped through world coordinates
+  at every tolerance from 1e-3 to 1e-13. It refused it at 1e-8 and wherever the 9.3e-10 the round
+  trip moved the openings by are features of their own (#457).
+- A region of two half-spaces that meet in a slab thinner than the tolerance cuts its subject, at
+  zero tolerance, where the cut at the tolerance is refused. It was refused as met only within the
+  tolerance, and still is where the cut at zero tolerance is refused too (#457).
+- A point within a millimetre of the end of a B-spline patch without pcurves is named on it, where
+  some ran out of search work (#499).
+- More booleans far from the origin have an exact result for their mesh to be measured against
+  (#461).
 
 ### 0.3.61 - 2026-12-23
 
@@ -8137,6 +8243,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-hidden-lines-contract
 
+### 0.1.9 - 2026-12-23
+
+### Added
+
+- `MeshHiddenLines::cut_lines` lists the lines of a drawing that no mesh edge carries: where
+  triangles cross and where the near plane cuts a solid, as `CutLine`s that name their triangles.
+  The default refuses it as `Unsupported`; `CutLineConformanceSuite` checks a provider that has it
+  (#474).
+
+### Changed
+
+- The rings of visible regions are simple and may touch: none visits a point twice. The
+  conformance suite checks it, with a scene whose occluders touch a boundary. Such output was
+  allowed before, so a consumer needs no change (#478).
+
 ### 0.1.8 - 2026-12-22
 
 ### Changed
@@ -8299,6 +8420,21 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-section-contract
+
+### 0.3.11 - 2026-12-23
+
+### Added
+
+- `PlaneSectionEvidence` reports what rounding did: `snap_displacement`, `rerouted_edges`,
+  `collapsed_regions`, `collapsed_holes` and `collapsed_chains` (#435).
+
+### Changed
+
+- An output point is the exact one rounded once, returned rings and chains never cross, and what
+  rounding leaves nothing of is dropped and counted instead of refused (#435, ADR 0100).
+- In-plane regions are simple rings that may touch, as cut regions are: no ring visits a vertex
+  twice, and a hole that touches its outer ring is a hole. The conformance suite checks it. Such
+  output was allowed before, so a consumer needs no change (#478).
 
 ### 0.3.10 - 2026-12-23
 
@@ -8871,6 +9007,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-nurbs
 
+### 0.3.14 - 2026-12-23
+
+### Fixed
+
+- `invert_surface_certified` and its periodic form name a point where every box that may hold the
+  closest one lies within the parameter tolerance. A gap between such boxes was refused as
+  `Ambiguous`, though a kept box need not hold a minimizer: points beside the collapsed edge of a
+  patch were refused (#499).
+
 ### 0.3.13 - 2026-12-23
 
 ### Added
@@ -9225,6 +9370,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-overlay
+
+### 0.4.6 - 2026-12-23
+
+### Changed
+
+- `free_faces` writes an obstacle that touches a wall at a vertex as a hole that touches the outer
+  ring, where the outer ring visited the vertex twice, so `Region::new` takes every free face
+  (#478, ADR 0109).
+- Requires `axiolid-exact-arrangement` 0.1.4.
 
 ### 0.4.5 - 2026-12-23
 
@@ -10419,6 +10573,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-reference
+
+### 0.3.23 - 2026-12-23
+
+### Changed
+
+- `ScalarSection::section_request` returns exact points rounded once and rings that lie as the
+  exact ones do (#435). Coordinates change in the last places in a turned frame; where bodies
+  touch, their rings share vertices bit for bit and an edge may gain the vertex it bends at. A
+  region, hole or chain thinner than the rounding is dropped and counted, where the request was
+  refused as collapsed. A small section takes about 18 microseconds longer.
+- `ScalarSection` splits an in-plane region where its boundary meets itself at a vertex, and
+  takes a `Both` region that does as the cut region it is, which it refused (#478, ADR 0093).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-section-contract` 0.3.11.
 
 ### 0.3.22 - 2026-12-23
 

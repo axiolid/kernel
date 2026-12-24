@@ -14,7 +14,9 @@
 //! folded into the same refusal as the case `perspective claim`, as the
 //! dispatch registry does. Both providers claim see-through triangles (ADR
 //! 0111) in the same way: that suite runs once and only by a call with a
-//! see-through triangle, and a failure is the case `see-through claim`.
+//! see-through triangle, and a failure is the case `see-through claim`. The
+//! suite of [`Application::cut_lines`] runs once and only when it is called,
+//! and a failure is the case `cut-line claim`.
 
 use std::sync::OnceLock;
 
@@ -24,14 +26,15 @@ use axiolid_contracts::{
 };
 use axiolid_hidden_lines::{ScalarHiddenLines, ScalarVisibleFaces};
 use axiolid_mesh_hidden_lines_contract::conformance::{
+    cut_lines::CutLineConformanceSuite,
     faces::{FaceConformanceFailure, FaceConformanceReport, FaceConformanceSuite},
     perspective::{PerspectiveConformanceReport, PerspectiveConformanceSuite},
     see_through::{SeeThroughConformanceReport, SeeThroughConformanceSuite},
     ConformanceFailure, ConformanceReport, ConformanceSuite,
 };
 use axiolid_mesh_hidden_lines_contract::{
-    HiddenLineError, HiddenLineMesh, HiddenLineOutcome, HiddenLineRequest, RefusedMesh,
-    ViewProjection, VisibleFaceOutcome, VisibleFaceRequest,
+    CutLineOutcome, CutLineSelection, HiddenLineError, HiddenLineMesh, HiddenLineOutcome,
+    HiddenLineRequest, RefusedMesh, ViewProjection, VisibleFaceOutcome, VisibleFaceRequest,
 };
 
 use super::{
@@ -56,6 +59,25 @@ fn perspective_hidden_lines_verdict() -> Result<(), &'static ProviderConformance
     static CELL: Verdict = OnceLock::new();
     verified(&CELL, || {
         perspective_report(PerspectiveConformanceSuite::run(&ScalarHiddenLines::new()))
+    })
+}
+
+/// The hidden-line provider's verdict on the lines no mesh edge carries. A
+/// provider that does not claim them fails: this one is to answer.
+fn cut_lines_verdict() -> Result<(), &'static ProviderConformanceReport> {
+    static CELL: Verdict = OnceLock::new();
+    verified(&CELL, || {
+        let report = CutLineConformanceSuite::run(&ScalarHiddenLines::new());
+        let mut folded = ConformanceReport::default();
+        if !(report.claimed && report.is_success()) {
+            folded.failures.push(ConformanceFailure::ReturnedError {
+                case: "cut-line claim",
+                error: HiddenLineError::request(GeomError::InvalidInput(format!(
+                    "cut-line suite: {report}"
+                ))),
+            });
+        }
+        ProviderConformanceReport::MeshHiddenLines(Box::new(folded))
     })
 }
 
@@ -227,28 +249,59 @@ impl Application {
         request: &HiddenLineRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<HiddenLineOutcome, ApplicationError> {
-        let provider = self.hidden_lines_provider.unwrap_or(APPLICATION_ID);
-        options.check_cancelled().map_err(|source| {
-            drawing_error(Operation::MeshHiddenLines, provider, options, source.into())
-        })?;
-        if self.hidden_lines_provider.is_some() {
-            hidden_lines_verdict().map_err(|report| {
-                conformance_error(Operation::MeshHiddenLines, provider, options, report)
-            })?;
-            if request.view.projection == ViewProjection::Perspective {
-                perspective_hidden_lines_verdict().map_err(|report| {
-                    conformance_error(Operation::MeshHiddenLines, provider, options, report)
-                })?;
-            }
-            if has_see_through(request.meshes) {
-                see_through_hidden_lines_verdict().map_err(|report| {
-                    conformance_error(Operation::MeshHiddenLines, provider, options, report)
-                })?;
-            }
-        }
+        let provider = self.admit_hidden_lines(request, false, options)?;
         self.hidden_lines
             .hidden_lines(request, options)
             .map_err(|source| drawing_error(Operation::MeshHiddenLines, provider, options, source))
+    }
+
+    /// List the lines of the same drawing that no mesh edge carries: where
+    /// triangles cross and where the near plane cuts a solid. With
+    /// [`hidden_lines`](Self::hidden_lines) they outline the regions of
+    /// [`visible_faces`](Self::visible_faces).
+    ///
+    /// Of `request.edges` only `hidden` is read.
+    pub fn cut_lines(
+        &self,
+        request: &HiddenLineRequest<'_>,
+        selection: CutLineSelection,
+        options: &ExecutionOptions,
+    ) -> Result<CutLineOutcome, ApplicationError> {
+        let provider = self.admit_hidden_lines(request, true, options)?;
+        self.hidden_lines
+            .cut_lines(request, selection, options)
+            .map_err(|source| drawing_error(Operation::MeshHiddenLines, provider, options, source))
+    }
+
+    /// The hidden-line provider, once the suites of what `request` needs of it
+    /// have passed.
+    fn admit_hidden_lines(
+        &self,
+        request: &HiddenLineRequest<'_>,
+        cut_lines: bool,
+        options: &ExecutionOptions,
+    ) -> Result<BackendId, ApplicationError> {
+        const OPERATION: Operation = Operation::MeshHiddenLines;
+        let provider = self.hidden_lines_provider.unwrap_or(APPLICATION_ID);
+        options
+            .check_cancelled()
+            .map_err(|source| drawing_error(OPERATION, provider, options, source.into()))?;
+        if self.hidden_lines_provider.is_some() {
+            let admit = |verdict: Result<(), &'static ProviderConformanceReport>| {
+                verdict.map_err(|report| conformance_error(OPERATION, provider, options, report))
+            };
+            admit(hidden_lines_verdict())?;
+            if request.view.projection == ViewProjection::Perspective {
+                admit(perspective_hidden_lines_verdict())?;
+            }
+            if has_see_through(request.meshes) {
+                admit(see_through_hidden_lines_verdict())?;
+            }
+            if cut_lines {
+                admit(cut_lines_verdict())?;
+            }
+        }
+        Ok(provider)
     }
 
     /// Every input mesh [`hidden_lines`](Self::hidden_lines) would refuse,

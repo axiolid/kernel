@@ -24,6 +24,7 @@ A = "crates/algorithms/reference/src/section/arrangement.rs"
 X = "crates/algorithms/planar/exact-arrangement/src/arrangement.rs"
 T = "crates/algorithms/planar/exact-arrangement/src/trace.rs"
 R = "crates/algorithms/reference/src/section/regions.rs"
+P = "crates/algorithms/reference/src/section/plane_points.rs"
 Q = "crates/algorithms/reference/src/section/request.rs"
 D = "crates/execution/dispatch/src/section_request.rs"
 TESTS = [
@@ -124,8 +125,8 @@ MUTANTS = [
         'Some(needed) if needed <= budget => {', 'Some(_) => {', TESTS,
     ),
     (
-        'crossing output position ignores the parameter', A,
-        'let t = exact.segment_parameter(ends)?;', 'let t = 0.5;', TESTS,
+        'output coordinates measured from the wrong origin', P,
+        'x.sub(&self.origin[u].mul(w))', 'x.add(&self.origin[u].mul(w))', TESTS,
     ),
     (
         'counter-clockwise next instead of clockwise', T,
@@ -153,28 +154,18 @@ MUTANTS = [
         'if !within(points, &rings[other], &rings[candidate])? {', TESTS,
     ),
     (
-        'pinch of a Both ring never noticed', R,
-        'both_pinched |= distinct.len() != ring.nodes.len();',
-        'both_pinched |= distinct.is_empty();', TESTS,
-    ),
-    (
-        'Both rings reversed for the cut', R,
-        '                nodes: outer.nodes.clone(),',
-        '                nodes: outer.nodes.iter().rev().copied().collect(),', TESTS,
+        'holes of a Both region not passed to the cut', R,
+        '                both_rings.extend(holes.iter().cloned());\n', '', TESTS,
     ),
     (
         'Both rings not passed to the cut', Q,
-        'build_cut_regions(&cut_inputs, &mut exact, both_rings, cut_limits, options)?;',
-        'build_cut_regions(&cut_inputs, &mut exact, Vec::new(), cut_limits, options)?;', TESTS,
-    ),
-    (
-        'pinched Both ring not refused', Q,
-        '            if both_pinched {', '            if false && both_pinched {', TESTS,
+        '            &cut_inputs,\n            &both_rings,\n            &mut exact,\n            cut_limits,',
+        '            &cut_inputs,\n            &[],\n            &mut exact,\n            cut_limits,', TESTS,
     ),
     (
         'covered cut side not refused', Q,
-        '                    .any(|&class| class != Class::Empty)',
-        '                    .any(|_| false)', TESTS,
+        '                .any(|&class| class != Class::Empty)',
+        '                .any(|_| false)', TESTS,
     ),
     (
         'hole containment pairs not counted', T,
@@ -187,11 +178,6 @@ MUTANTS = [
         '                budget.count()?;\n'
         '                if !within(points, &rings[candidate], &rings[other])? {',
         '                if !within(points, &rings[candidate], &rings[other])? {', TESTS,
-    ),
-    (
-        'collapsed ring accepted', R,
-        '            || (0..local.len()).any(|index| local[index] == local[(index + 1) % local.len()])',
-        '            || false', TESTS,
     ),
     (
         'piece pruned by the outer box of its crossings', A,

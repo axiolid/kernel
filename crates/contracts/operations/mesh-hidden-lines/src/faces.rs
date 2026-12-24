@@ -44,9 +44,11 @@
 //! binary64, as for [`HiddenLineSegment`](crate::HiddenLineSegment)
 //! endpoints. Otherwise the edge is routed through that vertex, and a part
 //! of a region whose area vanishes under rounding is dropped and counted in
-//! the evidence, never refused. Rings are weakly simple: they may touch at a
-//! vertex, never cross and never run along each other, and no ring vertex
-//! lies inside the edge of any ring. A ring vertex is kept unless exactly two
+//! the evidence, never refused. Rings are simple: none visits a vertex twice.
+//! They may touch each other at a vertex, never cross and never run along each
+//! other, and no ring vertex lies inside the edge of any ring. Where a region's
+//! boundary meets itself at a vertex it is split there (#478): a hole that
+//! touches its outer ring is a hole that touches it. A ring vertex is kept unless exactly two
 //! boundary pieces of the snapped boundary meet there in a straight line, so
 //! neighbouring regions share bit-identical vertices.
 

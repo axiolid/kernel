@@ -31,7 +31,7 @@ use axiolid_contracts::{DisplacementBound, ExecutionOptions, GeomError, GeomResu
 use axiolid_core::Point2;
 use axiolid_exact_arrangement::{
     canonical_rotation, check_winding, sequence_order, snap_round, trace, Arrangement, ExactPoints,
-    HalfEdge, Location, PieceId, PointId, Segment, Snapped, TracedRegion, TracedRing, VertexId,
+    HalfEdge, Location, PieceId, PointId, Segment, TracedRegion, TracedRing, VertexId,
 };
 use axiolid_mesh_hidden_lines_contract::{BehindSurface, FaceSource, VisibleRegion};
 
@@ -256,8 +256,9 @@ pub(crate) fn build(
         // each snapped piece was cut from. Each ring is netted alone: a ring
         // that collapses onto another surviving edge of the class leaves
         // nothing of its own, and its triangles are not attributed to it.
-        let ring_pieces =
-            ring_boundaries(&snapped, chain, element_rings, source.rings.len()).map_err(blame)?;
+        let ring_pieces = snapped
+            .ring_boundaries(chain, element_rings, source.rings.len())
+            .map_err(blame)?;
         let ring_survives: Vec<bool> = ring_pieces
             .iter()
             .map(|pieces| !pieces.is_empty())
@@ -558,27 +559,6 @@ fn exact_sources(
     Ok(sources)
 }
 
-/// The net boundary of each exact ring on its own: `chain` holds the elements
-/// of every ring of a source and `element_rings` the ring of each element.
-fn ring_boundaries(
-    snapped: &Snapped,
-    chain: &[(usize, bool)],
-    element_rings: &[usize],
-    rings: usize,
-) -> GeomResult<Vec<Vec<HalfEdge>>> {
-    // The elements of a ring are consecutive, the rings in order.
-    let mut rest = chain.iter().zip(element_rings).peekable();
-    (0..rings)
-        .map(|ring| {
-            let mut own: Vec<(usize, bool)> = Vec::new();
-            while let Some((&element, _)) = rest.next_if(|&(_, &of)| of == ring) {
-                own.push(element);
-            }
-            Ok(snapped.class_boundary(&own)?.half_edges)
-        })
-        .collect()
-}
-
 /// The region of `key` that holds a floating component: the one whose outer
 /// ring contains the point and none of whose holes does.
 fn place(
@@ -675,7 +655,9 @@ mod tests {
         // bottom edge, so they would be reported as surviving.
         let together = snapped.class_boundary(&chain).expect("class");
         assert!(together.survives[4..].iter().any(|&kept| kept));
-        let alone = ring_boundaries(&snapped, &chain, &element_rings, 2).expect("rings");
+        let alone = snapped
+            .ring_boundaries(&chain, &element_rings, 2)
+            .expect("rings");
         assert_eq!(
             alone[0].len(),
             7,

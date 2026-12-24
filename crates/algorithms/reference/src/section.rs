@@ -12,7 +12,8 @@
 //! - `section_request` (ADR 0091) reports faces lying in the plane as
 //!   regions with a side, keeps cut curves to transversal crossings, and
 //!   counts touching edges. `request` orchestrates it, `regions` traces the
-//!   region boundaries and `chains` assembles open and closed chains.
+//!   region boundaries, `chains` assembles open and closed chains, and
+//!   `settle` puts all of them on the binary64 grid together (#435).
 
 mod arrangement;
 mod chains;
@@ -21,6 +22,7 @@ mod plane_points;
 mod regions;
 mod request;
 mod ring_nesting;
+mod settle;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -242,6 +244,8 @@ struct ExactSectionPlane {
     x_point: Point3,
     y_point: Point3,
     normal: axiolid_core::Vec3,
+    /// The frame's own axes, which plane-local coordinates are measured along.
+    axes: [axiolid_core::Vec3; 2],
 }
 
 impl ExactSectionPlane {
@@ -271,6 +275,7 @@ impl ExactSectionPlane {
             x_point,
             y_point,
             normal: normal / normal_length,
+            axes: [frame.x, frame.y],
         })
     }
 
@@ -499,9 +504,8 @@ fn internal_topology_error() -> GeomError {
     }
 }
 
-/// Plane-local coordinates of a model-space point. Chain points and region
-/// vertices both go through this one function, so a chain end that lies on a
-/// region boundary is bit-identical to the region vertex.
+/// Plane-local coordinates of a model-space point.
+#[cfg(test)]
 fn project_local(frame: Frame3, world: Point3) -> GeomResult<Point2> {
     let local = world - frame.origin;
     let point = Point2::new(local.dot(frame.x), local.dot(frame.y));

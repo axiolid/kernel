@@ -181,3 +181,9 @@ every triangle over a point, however deep.
   machine under load): a site of 58,652 triangles 26.6 s before and 5.4 s
   after; 30,000 triangles in one stack 0.8 s, where #489 measured 32 s. The
   regions are identical.
+
+## Amendment 2026-12-23: no ring visits a vertex twice (#478)
+
+Visible regions are split where their boundary meets itself, as in-plane regions are since
+the amendment of the same day to ADR 0093: an occluder that touches a region's outline leaves
+a hole that touches it. The conformance suite holds every ring to it.

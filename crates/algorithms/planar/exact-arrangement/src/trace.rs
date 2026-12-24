@@ -8,16 +8,20 @@
 //!    first boundary of the class met turning clockwise from the way it came
 //!    (the pieces at a vertex are ordered by [`Arrangement::fan`]), so a
 //!    vertex where a region pinches is resolved per fan.
-//! 2. Each cycle is an outer ring or a hole by the exact turn at its extreme
+//! 2. A cycle is split wherever it comes back to a vertex, so no ring visits
+//!    one twice: a region whose boundary meets itself there is written as
+//!    simple rings that touch (#478, the rule of ADR 0104).
+//! 3. Each ring is an outer ring or a hole by the exact turn at its extreme
 //!    vertex.
-//! 3. Vertices that the caller does not need are dropped when they lie
+//! 4. Vertices that the caller does not need are dropped when they lie
 //!    strictly between their neighbours on a line.
-//! 4. Each hole belongs to the innermost outer ring that holds it, decided
+//! 5. Each hole belongs to the innermost outer ring that holds it, decided
 //!    with exact point location.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Sign};
+use axiolid_exact::Arith;
 
 use crate::arrangement::{Arrangement, PairBudget, PieceId, VertexId};
 use crate::points::{inconsistent, ExactPoints, Location, PointId, RingBox};
@@ -34,9 +38,10 @@ pub struct HalfEdge {
 /// A closed boundary of a class.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TracedRing {
-    /// The half-edges of the cycle, before vertices were dropped.
+    /// The half-edges of the ring, before vertices were dropped, from the
+    /// smallest by `(from, to)` vertex.
     pub half_edges: Vec<HalfEdge>,
-    /// The vertices kept, in the order of the cycle.
+    /// The vertices kept, in the order of the half-edges; none twice.
     pub vertices: Vec<VertexId>,
     /// Whether the ring is a hole (clockwise in the frame) rather than an
     /// outer boundary.
@@ -52,69 +57,52 @@ pub struct TracedRegion {
     pub holes: Vec<usize>,
 }
 
-/// The eight lexicographic orders tried for the extreme vertex of a ring:
-/// which axis is major, and whether each runs ascending.
-const EXTREME_ORDERS: [(usize, bool, bool); 8] = [
-    (0, true, true),
-    (0, true, false),
-    (0, false, true),
-    (0, false, false),
-    (1, true, true),
-    (1, true, false),
-    (1, false, true),
-    (1, false, false),
-];
-
-/// Whether the cycle is an outer boundary (counter-clockwise in the frame),
-/// by the exact turn at its extreme vertex.
-///
-/// The minimum of a lexicographic order is a convex corner. The first order
-/// whose minimum the ring visits once decides; a ring that touches itself at
-/// every extreme (a weakly simple ring) is refused.
+/// Whether a simple ring is an outer boundary (counter-clockwise in the
+/// frame), by the exact turn at its lexicographically smallest vertex, which is
+/// a convex corner.
 fn is_outer(arrangement: &Arrangement, exact: &ExactPoints, ring: &[usize]) -> GeomResult<bool> {
     let point = |index: usize| arrangement.vertices[ring[index % ring.len()]].point;
-    for (major, major_up, minor_up) in EXTREME_ORDERS {
-        let order = |left: usize, right: usize| -> GeomResult<std::cmp::Ordering> {
-            let (a, b) = (point(left), point(right));
-            let first = exact.compare(a, b, major)?;
-            let first = if major_up { first } else { first.reverse() };
-            if first.is_ne() {
-                return Ok(first);
-            }
-            let second = exact.compare(a, b, 1 - major)?;
-            Ok(if minor_up { second } else { second.reverse() })
-        };
-        let mut smallest = 0;
-        for index in 1..ring.len() {
-            if order(index, smallest)?.is_lt() {
-                smallest = index;
-            }
+    let mut smallest = 0;
+    for index in 1..ring.len() {
+        if exact.lexicographic(point(index), point(smallest))?.is_lt() {
+            smallest = index;
         }
-        let mut visits = 0;
-        for index in 0..ring.len() {
-            if order(index, smallest)?.is_eq() {
-                visits += 1;
-            }
-        }
-        if visits != 1 {
-            continue;
-        }
-        let count = ring.len();
-        return match exact.orient(
-            point(smallest + count - 1),
-            point(smallest),
-            point(smallest + 1),
-        )? {
-            Sign::Positive => Ok(true),
-            Sign::Negative => Ok(false),
-            _ => Err(GeomError::Degenerate(
-                "a ring has a spike at its extreme vertex".into(),
-            )),
-        };
     }
-    Err(GeomError::Degenerate(
-        "a ring visits every extreme vertex twice".into(),
-    ))
+    match exact.orient(
+        point(smallest + ring.len() - 1),
+        point(smallest),
+        point(smallest + 1),
+    )? {
+        Sign::Positive => Ok(true),
+        Sign::Negative => Ok(false),
+        _ => Err(GeomError::Degenerate(
+            "a ring has a spike at its extreme vertex".into(),
+        )),
+    }
+}
+
+/// Split a closed walk of half-edges by `(from, to)` vertex wherever it comes
+/// back to a vertex it left before. Each ring starts at its smallest half-edge.
+fn split_walk(walk: &[(usize, usize)], rings: &mut Vec<Vec<(usize, usize)>>) {
+    let mut done = |mut ring: Vec<(usize, usize)>| {
+        let first = (0..ring.len()).min_by_key(|&at| ring[at]).unwrap_or(0);
+        ring.rotate_left(first);
+        rings.push(ring);
+    };
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(walk.len());
+    let mut position = BTreeMap::<usize, usize>::new();
+    for &edge in walk {
+        if let Some(&at) = position.get(&edge.0) {
+            let ring = stack.split_off(at);
+            for (from, _) in &ring {
+                position.remove(from);
+            }
+            done(ring);
+        }
+        position.insert(edge.0, stack.len());
+        stack.push(edge);
+    }
+    done(stack);
 }
 
 /// Drop vertices that lie strictly between their neighbours on a line and
@@ -167,7 +155,9 @@ fn simplify(
 }
 
 /// Whether `inner` lies in `outer`: its vertices not on the boundary agree.
-/// `Degenerate` when they do not, or when none decides.
+/// Where every vertex touches `outer`, the midpoint of the first edge of
+/// `inner` that is off it decides: the rings are simple and meet only at
+/// points. `Degenerate` where the vertices disagree or nothing decides.
 fn within(exact: &ExactPoints, inner: &[PointId], outer: &[PointId]) -> GeomResult<bool> {
     let (mut inside, mut outside) = (false, false);
     for &node in inner {
@@ -178,22 +168,48 @@ fn within(exact: &ExactPoints, inner: &[PointId], outer: &[PointId]) -> GeomResu
         }
     }
     match (inside, outside) {
-        (true, false) => Ok(true),
-        (false, true) => Ok(false),
-        _ => Err(GeomError::Degenerate(
-            "rings cross or touch without a deciding vertex".into(),
-        )),
+        (true, false) => return Ok(true),
+        (false, true) => return Ok(false),
+        (true, true) => return Err(undecided_nesting()),
+        (false, false) => {}
     }
+    let mut store = ExactPoints::with_frame_sign(exact.frame_sign());
+    let outline = outer
+        .iter()
+        .map(|&id| store.push(exact.exact(id).clone()))
+        .collect::<GeomResult<Vec<_>>>()?;
+    for (index, &from) in inner.iter().enumerate() {
+        let [x1, y1, w1] = exact.exact(from);
+        let [x2, y2, w2] = exact.exact(inner[(index + 1) % inner.len()]);
+        let weight = w1.mul(w2);
+        let middle = store.push([
+            x1.mul(w2).add(&x2.mul(w1)),
+            y1.mul(w2).add(&y2.mul(w1)),
+            weight.add(&weight),
+        ])?;
+        match store.locate(middle, &outline)? {
+            Location::Inside => return Ok(true),
+            Location::Outside => return Ok(false),
+            Location::Boundary => {}
+        }
+    }
+    Err(undecided_nesting())
+}
+
+fn undecided_nesting() -> GeomError {
+    GeomError::Degenerate("rings cross or coincide where one is to lie in the other".into())
 }
 
 /// Close `half_edges`, which all carry one class on their left, into rings
 /// and nest them.
 ///
 /// `keep` says which vertices a ring must keep even where it runs straight
-/// through them, typically those where other boundary meets. Each pair of
+/// through them, typically those where other boundary meets; a region's own
+/// boundary meeting itself is such a vertex. Each pair of
 /// rings whose containment is decided counts against `budget`. Returns the
-/// rings in the order of their first half-edge by `(from, to)` vertex, and the
-/// regions, one per outer ring in that order.
+/// rings in the order of their smallest half-edge by `(from, to)` vertex, and
+/// the regions, one per outer ring in that order. No ring visits a vertex
+/// twice.
 pub fn trace(
     points: &ExactPoints,
     arrangement: &Arrangement,
@@ -214,28 +230,32 @@ pub fn trace(
     }
     let mut fans = BTreeMap::<usize, Vec<(PieceId, bool)>>::new();
     let mut seen = BTreeSet::<(usize, usize)>::new();
-    let mut cycles = Vec::<(Vec<(usize, usize)>, Vec<usize>, bool)>::new();
+    let mut simple = Vec::<Vec<(usize, usize)>>::new();
     for &start in by_ends.keys() {
         if seen.contains(&start) {
             continue;
         }
         let mut edges = Vec::new();
-        let mut ring = Vec::new();
         let mut edge = start;
         loop {
             options.check_cancelled()?;
             seen.insert(edge);
             edges.push(edge);
-            ring.push(edge.0);
             let after = next_vertex(points, arrangement, &mut fans, &by_ends, edge)?;
             edge = (edge.1, after);
             if edge == start {
                 break;
             }
-            if !by_ends.contains_key(&edge) || seen.contains(&edge) || ring.len() > by_ends.len() {
+            if !by_ends.contains_key(&edge) || seen.contains(&edge) || edges.len() > by_ends.len() {
                 return Err(inconsistent());
             }
         }
+        split_walk(&edges, &mut simple);
+    }
+    simple.sort_unstable_by_key(|ring| ring[0]);
+    let mut cycles = Vec::with_capacity(simple.len());
+    for edges in simple {
+        let mut ring: Vec<usize> = edges.iter().map(|&(from, _)| from).collect();
         let outer = is_outer(arrangement, points, &ring)?;
         simplify(arrangement, points, &mut ring, keep, options)?;
         cycles.push((edges, ring, outer));

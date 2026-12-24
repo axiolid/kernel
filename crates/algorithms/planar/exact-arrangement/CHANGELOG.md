@@ -9,6 +9,26 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-23
+
+### Added
+
+- `Snapped::route_vertices` and `Snapped::ring_boundaries`: the vertices an edge was routed through
+  and the net boundary of each ring of a class. `rounding_displacement`: how far rounding to a
+  point moves one (#435).
+
+### Changed
+
+- `round_ratio` divides once where it divided twice.
+- `trace` splits a boundary where it comes back to a vertex, so no ring visits one twice: a hole
+  that touches its outer ring is a hole that touches it. The rings are in the order of their
+  smallest half-edge, which each starts with (#478).
+
+### Fixed
+
+- A ring whose every vertex lies on another is nested by the middle of one of its edges, where
+  `trace` and `check_winding` refused it (#478).
+
 ## [0.1.3] - 2026-12-22
 
 ### Added

@@ -4,9 +4,10 @@
 (`section.rs`), and refuses a result whose vertex lies off the curve of an
 edge it bounds (`consistency.rs`, `BooleanError::VertexOffCurve`). Each
 mutant lets a window end replace a cut, loosens or removes one bound of the
-check (the cap by the caller's tolerance, the bound of a non-exact report,
+check (the cap by the tolerance, the bound of a non-exact report,
 the NaN refusal), measures nothing on the edges or the pcurves, drops the
-check from `run`, or reads the retried tolerance as the caller's, and must
+check from `run`, or bounds a retried result by another tolerance than its
+own, and must
 turn a test red: the far corbel sweep, the sub-ulp refusal, the consistency
 unit tests or the report's.
 
@@ -36,7 +37,7 @@ BOOLEAN = [
 
 MUTANTS = [
     ('a window end replaces a cut', S,
-     '        .filter(|&c| !cuts.iter().any(|&f| same_cut(c, f)))\n',
+     '        .filter(|&c| !cuts.iter().any(|&f| near(c, f)))\n',
      '        .filter(|&c| cuts.is_empty() || c.is_finite())\n', BOOLEAN),
     ('an exact report bounded by the floor alone', C,
      '        (true, true) => floor.min(eps),',
@@ -56,9 +57,9 @@ MUTANTS = [
     ('the check removed from the cut', L,
      '    consistency::check(&result, tolerance)?;\n',
      '', BOOLEAN),
-    ('the caller tolerance read from the retried one', R,
-     '.map(|s| s.caller))',
-     '.map(|s| s.tolerance))', BOOLEAN),
+    ("a retried result bounded by nothing of its own", R,
+     'SESSION.with(|s| s.borrow().as_ref().map(|s| s.tolerance))',
+     'SESSION.with(|s| s.borrow().as_ref().map(|_| Tolerance::METRE))', BOOLEAN),
 ]
 
 probe_lib.main(MUTANTS, timeout=1200)

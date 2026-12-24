@@ -210,3 +210,32 @@ row C16 stays narrow.
 - `crates/facade/axiolid/` (`mesh_hidden_lines`)
 - `docs/architecture/capability-ledger.toml` row C16
 - Builds on ADR 0033, 0035, 0036 and 0064.
+
+## Amendment 2026-12-23: the lines no mesh edge carries (#474)
+
+Visible-face regions (ADR 0094) are bounded where two meshes pass through each other and
+where a near plane cuts a solid. The drawing showed neither, as no mesh has an edge there,
+so region outlines and drawn lines disagreed.
+
+- **Decision.** `MeshHiddenLines::cut_lines` lists them for the request of a drawing: a
+  *crossing* of two triangles, or the *outline of a cap*, each naming its triangles
+  (`CutLineSource`), with the pieces, visibility and rounded ends of an edge. The registry
+  and `Application` have it too.
+- **Its own operation.** A drawn segment names its mesh edge. A crossing has none, and a
+  made-up one would be wrong for every reader. A new list in `HiddenLineOutcome`, or
+  a new kind of source, would break its readers; an operation with a default refusal does
+  not, as `section_request` did for sections.
+- **Crossing, not touching.** Two triangles cross where their surfaces go through each
+  other. Along an edge that is decided by the two triangles there: they leave the other
+  plane on opposite sides, or lie in different wedges of the other edge. Faces that lie on
+  each other, and bodies that stand on each other, have no crossing; their own edges draw
+  the seam.
+- **Exact points.** The ends are rational points of view space. They are kept with their
+  common denominator and are vertices of the scene like any other, so an edge and a
+  crossing are resolved by one piece of code, in either projection.
+- **Checked** by the conformance suite, by the crossings of 1,500 pairs of closed bodies
+  being closed curves to the last bit, and by the outlines of visible regions and the drawn
+  lines being the same set, both ways, for crossing and cut bodies.
+- **Not done.** The pieces of one curve across a flat face are not joined, and the C ABI
+  does not list the lines.
+- **Probe.** `scripts/probe_cut_lines_mutants.py`.

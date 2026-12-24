@@ -6,17 +6,19 @@
 //! report stays exact. This check measures the result itself: each vertex
 //! against the 3D curve of every edge it bounds, and against each edge use's
 //! pcurve lifted through its face's surface at the use's two ends. The
-//! largest residue must lie within [`bound`]: the caller's linear
-//! tolerance, and for an exact report the rounding floor too. A result that
+//! largest residue must lie within [`bound`]: the linear tolerance it was cut
+//! at (the caller's, or the finer one of a retry, #461), and for an exact
+//! report the rounding floor too. A result that
 //! exceeds it is refused ([`BooleanError::VertexOffCurve`]), never returned
 //! with a report that misdescribes it. The check runs inside the cut, so
 //! the finer, extending and rounding-end retries apply to its refusal.
 //! Where they all end in it, a last cut records a residue over the floor but
 //! within the caller's tolerance as the reading it is (#528).
 //!
-//! At [`Tolerance::ZERO`] only the rounding floor bounds an exact report.
-//! Far from the origin that floor exceeds the caller's tolerance (ADR 0080);
-//! the check caps what reaches a vertex but cannot tighten the floor.
+//! At [`Tolerance::ZERO`] only the rounding floor bounds an exact report. A
+//! floor over the tolerance (ADR 0080) is left only where the operands' own
+//! coordinates round to more than it: there the check refuses what they cannot
+//! tell apart.
 
 use axiolid_brep::ExactBRep;
 use axiolid_core::{Interval, Point3, Scalar, Tolerance};
@@ -28,11 +30,11 @@ use axiolid_topology::Orientation;
 use crate::report::{self, ToleranceDecisionKind};
 use crate::BooleanError;
 
-/// The largest residue a result may have: the caller's tolerance `eps`
+/// The largest residue a result may have: the tolerance it was cut at, `eps`,
 /// capped by the rounding `floor` for an exact report, the floor alone at a
 /// zero tolerance, and `eps` for a report that recorded readings.
-pub(crate) fn bound(caller: Tolerance, floor: Scalar, exact: bool) -> Scalar {
-    let eps = caller.linear();
+pub(crate) fn bound(cut_at: Tolerance, floor: Scalar, exact: bool) -> Scalar {
+    let eps = cut_at.linear();
     match (exact, eps > 0.0) {
         (true, true) => floor.min(eps),
         (true, false) => floor,
@@ -175,15 +177,15 @@ pub(crate) fn residue(brep: &ExactBRep) -> Result<Scalar, BooleanError> {
 ///
 /// [`BooleanError::VertexOffCurve`] over the bound, else as [`residue`].
 pub(crate) fn check(brep: &ExactBRep, tolerance: Tolerance) -> Result<(), BooleanError> {
-    let caller = report::caller().unwrap_or(tolerance);
+    let cut_at = report::cut_at().unwrap_or(tolerance);
     let residue = residue(brep)?;
-    let allowed = bound(caller, report::rounding(), report::exact());
+    let allowed = bound(cut_at, report::rounding(), report::exact());
     if !exceeds(residue, allowed) {
         return Ok(());
     }
     let read = report::reads_what_is_refused()
         && report::near(ToleranceDecisionKind::IncidentPoint, residue, tolerance);
-    if read && !exceeds(residue, caller.linear()) {
+    if read && !exceeds(residue, cut_at.linear()) {
         Ok(())
     } else {
         Err(BooleanError::VertexOffCurve)

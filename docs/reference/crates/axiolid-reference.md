@@ -8,7 +8,7 @@ Portable scalar reference implementation and certified predicates.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.22 (2026-12-23) |
+| Latest release | 0.3.23 (2026-12-23) |
 | crates.io | [`axiolid-reference`](https://crates.io/crates/axiolid-reference) |
 | Facade | [`axiolid`](./axiolid) feature `portable-provider` |
 | Layer | algorithms (`algorithm.reference`) |
@@ -49,14 +49,17 @@ evaluation should depend on those directly.
 
 ## Changes
 
-Latest release, 0.3.22 (2026-12-23):
+Latest release, 0.3.23 (2026-12-23):
 
 ### Changed
 
-- `ScalarSection` cuts a mesh through a vertex where more than two cut segments meet, which it
-  refused as a saddle, and gives the cut regions of a chain that a pinch parts. A chain that
-  passed a pinch beside an in-plane region ends there now where the cut's ring does, with or
-  without cut regions asked for (#479, ADR 0091).
-- Requires `axiolid-evaluate` 0.3.27.
+- `ScalarSection::section_request` returns exact points rounded once and rings that lie as the
+  exact ones do (#435). Coordinates change in the last places in a turned frame; where bodies
+  touch, their rings share vertices bit for bit and an edge may gain the vertex it bends at. A
+  region, hole or chain thinner than the rounding is dropped and counted, where the request was
+  refused as collapsed. A small section takes about 18 microseconds longer.
+- `ScalarSection` splits an in-plane region where its boundary meets itself at a vertex, and
+  takes a `Both` region that does as the cut region it is, which it refused (#478, ADR 0093).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-section-contract` 0.3.11.
 
 Full history: [`crates/algorithms/reference/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/reference/CHANGELOG.md)

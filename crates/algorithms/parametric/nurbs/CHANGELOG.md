@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-23
+
+### Fixed
+
+- `invert_surface_certified` and its periodic form name a point where every box that may hold the
+  closest one lies within the parameter tolerance. A gap between such boxes was refused as
+  `Ambiguous`, though a kept box need not hold a minimizer: points beside the collapsed edge of a
+  patch were refused (#499).
+
 ## [0.3.13] - 2026-12-23
 
 ### Added

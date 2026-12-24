@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.5 (2026-12-23) |
+| Latest release | 0.4.6 (2026-12-23) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -109,12 +109,13 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.5 (2026-12-23):
+Latest release, 0.4.6 (2026-12-23):
 
-### Added
+### Changed
 
-- `hatch` and `hatch_region`: the strokes of a family of parallel lines inside a region, its arcs
-  and holes included, whole or in a dash pattern that starts at each line's own point. A line
-  through a corner or along an edge is paired exactly, on one side of it (#139).
+- `free_faces` writes an obstacle that touches a wall at a vertex as a hole that touches the outer
+  ring, where the outer ring visited the vertex twice, so `Region::new` takes every free face
+  (#478, ADR 0109).
+- Requires `axiolid-exact-arrangement` 0.1.4.
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

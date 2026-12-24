@@ -819,14 +819,15 @@ fn touching_shells_pass_under_every_rotated_frame() {
         let regions = section.cut_regions.expect("cut regions");
         assert_eq!(regions.len(), 2, "frame {k}");
         assert!(regions.iter().all(|region| region.holes.is_empty()));
-        assert_eq!(
-            regions
-                .iter()
-                .map(|region| region.outer.len())
-                .collect::<Vec<_>>(),
-            [4, 4],
-            "frame {k}"
-        );
+        // A has its own corners, and those of B where rounding bent its
+        // side through them (#435): the two then share them bit for bit.
+        let corners = |of: usize| &regions[of].outer;
+        let small = usize::from(corners(1).len() == 4 && corners(0).len() > 4);
+        assert_eq!(corners(small).len(), 4, "frame {k}");
+        let big = corners(1 - small);
+        let shared = big.iter().filter(|p| corners(small).contains(p)).count();
+        assert_eq!(big.len(), 4 + shared, "frame {k}");
+        assert!(shared <= 2, "frame {k}");
     }
 }
 
@@ -1226,9 +1227,9 @@ fn slab_with_corner_pocket() -> (Vec<Point3>, Vec<u32>) {
 }
 
 #[test]
-fn a_both_ring_that_touches_itself_is_refused_for_the_cut_only() {
-    // A lid [0,3]^2 x [1,2] over the slab: Both is the slab top, whose ring
-    // visits the corner (0,0) twice; Above is the pocket's opening.
+fn a_both_region_touched_by_its_hole_is_a_cut_region_too() {
+    // A lid [0,3]^2 x [1,2] over the slab: Both is the slab top, whose hole
+    // touches the corner (0,0) of its outer ring; Above is the pocket's opening.
     let mesh = combine(&[
         slab_with_corner_pocket(),
         cuboid((0.0, 3.0), (0.0, 3.0), (1.0, 2.0)),
@@ -1242,17 +1243,21 @@ fn a_both_ring_that_touches_itself_is_refused_for_the_cut_only() {
         .filter(|region| region.side == InPlaneSide::Both)
         .collect();
     assert_eq!(both.len(), 1);
-    assert_eq!(both[0].outer.len(), 7);
-    let corner = Point2::new(0.0, 0.0);
-    assert_eq!(both[0].outer.iter().filter(|&&p| p == corner).count(), 2);
-    let refused = registry().section_request(&mesh, &cut_request(horizontal(1.0)), &options());
-    assert!(matches!(
-        refused,
-        Err(GeomError::UnsupportedInput {
-            input: axiolid_mesh_section_contract::REFUSED_PINCHED_CUT_REGION,
-            ..
-        })
-    ));
+    let points =
+        |of: &[(f64, f64)]| -> Vec<Point2> { of.iter().map(|&p| Point2::from(p)).collect() };
+    let outer = points(&[(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)]);
+    assert_eq!(both[0].outer, outer);
+    assert_eq!(both[0].holes.len(), 1);
+    assert_eq!(both[0].holes[0].len(), 3);
+    assert_eq!(both[0].holes[0][0], Point2::ZERO);
+    let cut = registry()
+        .section_request(&mesh, &cut_request(horizontal(1.0)), &options())
+        .expect("the cut")
+        .cut_regions
+        .expect("cut regions");
+    assert!(cut
+        .iter()
+        .any(|region| region.outer == both[0].outer && region.holes == both[0].holes));
 }
 
 #[test]
@@ -1318,7 +1323,7 @@ fn an_annulus_inside_the_hole_of_another_keeps_its_own_hole() {
 // ---- guards of the merge (#366) ----------------------------------------------
 
 #[test]
-fn a_crossing_that_rounds_onto_a_neighbouring_vertex_is_refused_as_collapsed() {
+fn a_crossing_that_rounds_onto_a_neighbouring_vertex_is_that_vertex() {
     // The edge (0,1)-(2^60,2) crosses the vertical edge x = 1 at
     // (1, 1 + 2^-60), which is exact in the arrangement and rounds to (1,1),
     // the vertex next to it on the same ring.
@@ -1334,12 +1339,28 @@ fn a_crossing_that_rounds_onto_a_neighbouring_vertex_is_refused_as_collapsed() {
         ],
         &[0, 1, 2, 3, 4, 5],
     );
-    match sheet(&flat, horizontal(0.0)) {
-        Err(GeomError::Degenerate(message)) => {
-            assert_eq!(message, "in-plane region collapsed under projection");
-        }
-        other => panic!("expected a collapsed region, got {other:?}"),
-    }
+    let section = sheet(&flat, horizontal(0.0)).expect("the two merged");
+    assert_eq!(section.regions.len(), 1);
+    // The other crossings are (1,2) and (3,2), on whole numbers.
+    let outline = [
+        (0.0, 1.0),
+        (1.0, 1.0),
+        (far, 2.0),
+        (3.0, 2.0),
+        (5.0, 3.0),
+        (1.0, 3.0),
+        (1.0, 2.0),
+        (0.0, 2.0),
+    ];
+    assert_eq!(section.regions[0].outer, ring(&outline));
+    assert!(section.regions[0].holes.is_empty());
+    let evidence = section.evidence;
+    assert!(evidence.snap_displacement.get() > 0.0);
+    assert!(evidence.snap_displacement.get() <= f64::EPSILON);
+    assert_eq!(
+        (evidence.collapsed_regions, evidence.collapsed_holes),
+        (0, 0)
+    );
 }
 
 #[test]

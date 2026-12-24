@@ -18,9 +18,8 @@ use super::cut_regions::{pair_at_saddle, runs_of_rings, CutInputs};
 use super::plane_points::PlanePoints;
 use super::regions::{canonical_rotation, corners, strictly_between, Projection};
 use super::{
-    exact_area_sign, internal_topology_error, node_point, point_order, project_local,
-    sequence_order, signed_area, simplify_collinear, Classification, EdgeKey, NodeKey,
-    ScalarSection, Segment,
+    exact_area_sign, internal_topology_error, node_point, point_order, sequence_order, signed_area,
+    simplify_collinear, Classification, EdgeKey, NodeKey, ScalarSection, Segment,
 };
 
 pub(super) fn assemble_contours(
@@ -139,7 +138,6 @@ pub(super) fn assemble_contours(
 /// What chain assembly needs besides the segments.
 pub(super) struct ChainContext<'a> {
     pub(super) mesh: &'a TriMesh,
-    pub(super) frame: Frame3,
     pub(super) classifications: &'a [Classification],
     pub(super) projection: Projection,
     /// Per segment: whether the cut runs from its first node to its second,
@@ -201,59 +199,107 @@ pub(super) fn assemble_chains(
     exact: &mut PlanePoints,
     limits: SectionLimits,
     options: &ExecutionOptions,
-) -> GeomResult<Vec<SectionChain>> {
+) -> GeomResult<Vec<ChainDraft>> {
     let ctx = inputs.chains;
-    let (mesh, frame, classifications) = (ctx.mesh, ctx.frame, ctx.classifications);
     let mut chains = Vec::new();
     let mut chain_vertices = 0usize;
     for (nodes, closed) in strands(inputs, exact, options)? {
         options.check_cancelled()?;
-        if closed {
-            push_chain(
-                &mut chains,
-                &mut chain_vertices,
-                closed_chain(ctx, nodes)?,
-                limits,
-            )?;
-            continue;
+        let (nodes, ends) = if closed {
+            (closed_chain(ctx, nodes)?, None)
+        } else {
+            let ends = [ctx.end_of(nodes[0])?, ctx.end_of(nodes[nodes.len() - 1])?];
+            (simplify_nodes(ctx, nodes, false)?, Some(ends))
+        };
+        if chains.len() >= limits.max_contours {
+            return Err(GeomError::BudgetExceeded {
+                resource: "section contours",
+            });
         }
-        let mut ends = [ctx.end_of(nodes[0])?, ctx.end_of(nodes[nodes.len() - 1])?];
-        let nodes = simplify_nodes(ctx, nodes, false)?;
-        let mut points = chain_points(mesh, frame, classifications, &nodes)?;
-        if points.len() < 2 || has_adjacent_duplicate(&points, false) {
-            return Err(GeomError::Degenerate(
-                "section chain collapsed under projection".into(),
-            ));
+        chain_vertices += nodes.len();
+        if chain_vertices > limits.max_output_vertices {
+            return Err(GeomError::BudgetExceeded {
+                resource: "section output vertices",
+            });
         }
-        match point_order(&points[0], &points[points.len() - 1]) {
-            std::cmp::Ordering::Equal => {
-                return Err(GeomError::Degenerate(
-                    "open section chain starts and ends at one point".into(),
-                ))
-            }
-            std::cmp::Ordering::Greater => {
-                points.reverse();
-                ends.reverse();
-            }
-            std::cmp::Ordering::Less => {}
-        }
-        push_chain(
-            &mut chains,
-            &mut chain_vertices,
-            SectionChain::open(points, ends[0], ends[1]),
-            limits,
-        )?;
+        let nodes = nodes
+            .into_iter()
+            .map(|node| exact.node(ctx.mesh, ctx.classifications, node))
+            .collect::<GeomResult<Vec<_>>>()?;
+        chains.push(ChainDraft {
+            nodes: exact.distinct(&nodes, closed)?,
+            ends,
+        });
     }
+    Ok(chains)
+}
 
+/// A chain on its exact points, no two neighbours at one position.
+#[derive(Debug, Clone)]
+pub(super) struct ChainDraft {
+    pub(super) nodes: Vec<usize>,
+    /// What an open chain ends on; `None` for a closed one.
+    pub(super) ends: Option<[ChainEnd; 2]>,
+}
+
+/// The chains of `drafts` with every point rounded once.
+pub(super) fn written_chains(
+    drafts: &[ChainDraft],
+    role: SectionRole,
+    exact: &mut PlanePoints,
+) -> GeomResult<Vec<SectionChain>> {
+    let mut chains = Vec::with_capacity(drafts.len());
+    for draft in drafts {
+        chains.push(written(exact.outputs(&draft.nodes)?, draft.ends, role)?);
+    }
+    sort_chains(&mut chains);
+    Ok(chains)
+}
+
+pub(super) fn sort_chains(chains: &mut [SectionChain]) {
     chains.sort_by(|left, right| {
         sequence_order(&left.points, &right.points)
             .then_with(|| right.is_closed().cmp(&left.is_closed()))
     });
-    Ok(chains)
 }
 
-/// One closed chain from its nodes.
-fn closed_chain(ctx: &ChainContext<'_>, mut nodes: Vec<NodeKey>) -> GeomResult<SectionChain> {
+/// One chain in canonical start and direction.
+pub(super) fn written(
+    mut points: Vec<Point2>,
+    ends: Option<[ChainEnd; 2]>,
+    role: SectionRole,
+) -> GeomResult<SectionChain> {
+    let least = if ends.is_some() { 2 } else { 3 };
+    if points.len() < least || has_adjacent_duplicate(&points, ends.is_none()) {
+        return Err(GeomError::Degenerate(
+            "section chain collapsed under projection".into(),
+        ));
+    }
+    let Some(mut ends) = ends else {
+        match role {
+            SectionRole::Solid => {}
+            SectionRole::Sheet => counter_clockwise(&mut points)?,
+            _ => return Err(internal_topology_error()),
+        }
+        return Ok(SectionChain::closed(canonical_rotation(points)));
+    };
+    match point_order(&points[0], &points[points.len() - 1]) {
+        std::cmp::Ordering::Equal => {
+            return Err(GeomError::Degenerate(
+                "open section chain starts and ends at one point".into(),
+            ))
+        }
+        std::cmp::Ordering::Greater => {
+            points.reverse();
+            ends.reverse();
+        }
+        std::cmp::Ordering::Less => {}
+    }
+    Ok(SectionChain::open(points, ends[0], ends[1]))
+}
+
+/// The nodes of one closed chain, oriented and simplified.
+fn closed_chain(ctx: &ChainContext<'_>, mut nodes: Vec<NodeKey>) -> GeomResult<Vec<NodeKey>> {
     if nodes.len() < 3 {
         return Err(GeomError::Degenerate(
             "section contour has fewer than three source-topology nodes".into(),
@@ -266,18 +312,7 @@ fn closed_chain(ctx: &ChainContext<'_>, mut nodes: Vec<NodeKey>) -> GeomResult<S
             "section contour collapsed below three vertices".into(),
         ));
     }
-    let mut points = chain_points(ctx.mesh, ctx.frame, ctx.classifications, &nodes)?;
-    if has_adjacent_duplicate(&points, true) {
-        return Err(GeomError::Degenerate(
-            "section chain collapsed under projection".into(),
-        ));
-    }
-    match ctx.role {
-        SectionRole::Solid => {}
-        SectionRole::Sheet => counter_clockwise(&mut points)?,
-        _ => return Err(internal_topology_error()),
-    }
-    Ok(SectionChain::closed(canonical_rotation(points)))
+    Ok(nodes)
 }
 
 /// Which of a node's neighbours follows which, both ways round.
@@ -439,39 +474,6 @@ fn counter_clockwise(points: &mut [Point2]) -> GeomResult<()> {
     Ok(())
 }
 
-fn push_chain(
-    chains: &mut Vec<SectionChain>,
-    chain_vertices: &mut usize,
-    chain: SectionChain,
-    limits: SectionLimits,
-) -> GeomResult<()> {
-    if chains.len() >= limits.max_contours {
-        return Err(GeomError::BudgetExceeded {
-            resource: "section contours",
-        });
-    }
-    *chain_vertices += chain.points.len();
-    if *chain_vertices > limits.max_output_vertices {
-        return Err(GeomError::BudgetExceeded {
-            resource: "section output vertices",
-        });
-    }
-    chains.push(chain);
-    Ok(())
-}
-
-pub(super) fn chain_points(
-    mesh: &TriMesh,
-    frame: Frame3,
-    classifications: &[Classification],
-    nodes: &[NodeKey],
-) -> GeomResult<Vec<Point2>> {
-    nodes
-        .iter()
-        .map(|&node| project_local(frame, node_point(mesh, classifications, node)?))
-        .collect()
-}
-
 pub(super) fn has_adjacent_duplicate(points: &[Point2], ring: bool) -> bool {
     let pairs = if ring {
         points.len()
@@ -561,7 +563,7 @@ fn simplify_nodes(
 mod tests {
     use axiolid_core::{Point3, Tolerance, Vec3};
 
-    use super::super::ExactSectionPlane;
+    use super::super::{classify_vertices, ExactSectionPlane};
     use super::*;
 
     /// Source vertices on the plane z = 0, all cut-segment nodes:
@@ -615,11 +617,12 @@ mod tests {
             directions.insert(segment, from == segment.0);
             segments.insert(segment);
         }
+        let plane = ExactSectionPlane::new(fixture.frame).expect("plane");
+        let classifications = classify_vertices(&fixture.mesh, plane).expect("classes");
         let coplanar_edges = BTreeSet::new();
         let ctx = ChainContext {
             mesh: &fixture.mesh,
-            frame: fixture.frame,
-            classifications: &[],
+            classifications: &classifications,
             projection: fixture.projection,
             directions: &directions,
             coplanar_edges: &coplanar_edges,
@@ -630,19 +633,20 @@ mod tests {
             boundary_vertices: &BTreeSet::new(),
         };
         let options = ExecutionOptions::new(Tolerance::METRE);
-        let plane = ExactSectionPlane::new(fixture.frame).expect("plane");
-        assemble_chains(
+        let mut exact = PlanePoints::new(&plane, fixture.projection).expect("points");
+        let drafts = assemble_chains(
             &CutInputs {
                 chains: &ctx,
                 segments: &segments,
                 region_edges: &BTreeSet::new(),
                 region_ring_vertices: &BTreeSet::new(),
             },
-            &mut PlanePoints::new(&plane, fixture.projection).expect("points"),
+            &mut exact,
             SectionLimits::new(100, 100, 100, 10),
             &options,
         )
-        .expect("chains")
+        .expect("chains");
+        written_chains(&drafts, SectionRole::Solid, &mut exact).expect("points")
     }
 
     #[test]
@@ -704,7 +708,6 @@ mod tests {
         let directions = BTreeMap::new();
         let ctx = ChainContext {
             mesh: &fixture.mesh,
-            frame: fixture.frame,
             classifications: &[],
             projection: fixture.projection,
             directions: &directions,

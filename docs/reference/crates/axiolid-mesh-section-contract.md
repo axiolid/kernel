@@ -8,7 +8,7 @@ Portable mesh plane-section request, result, and evidence contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.10 (2026-12-23) |
+| Latest release | 0.3.11 (2026-12-23) |
 | crates.io | [`axiolid-mesh-section-contract`](https://crates.io/crates/axiolid-mesh-section-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-section` |
 | Layer | contracts (`contract.operation`) |
@@ -39,12 +39,19 @@ where its material lies on both sides of the plane, as closed regions (ADR
 
 ## Changes
 
-Latest release, 0.3.10 (2026-12-23):
+Latest release, 0.3.11 (2026-12-23):
+
+### Added
+
+- `PlaneSectionEvidence` reports what rounding did: `snap_displacement`, `rerouted_edges`,
+  `collapsed_regions`, `collapsed_holes` and `collapsed_chains` (#435).
 
 ### Changed
 
-- Where the cut meets itself at a vertex the chains part there, and a provider refuses with
-  `REFUSED_SADDLE_VERTEX` only what it cannot tell apart. The conformance suite takes the
-  saddle decided or refused, as a sheet and as a solid (#479).
+- An output point is the exact one rounded once, returned rings and chains never cross, and what
+  rounding leaves nothing of is dropped and counted instead of refused (#435, ADR 0100).
+- In-plane regions are simple rings that may touch, as cut regions are: no ring visits a vertex
+  twice, and a hole that touches its outer ring is a hole. The conformance suite checks it. Such
+  output was allowed before, so a consumer needs no change (#478).
 
 Full history: [`crates/contracts/operations/mesh-section/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-section/CHANGELOG.md)

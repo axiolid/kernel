@@ -77,6 +77,59 @@ fn holes_are_sorted_whatever_the_request_order() {
     }
 }
 
+/// An occluder that covers a corner of a sheet leaves a sheet with a hole that
+/// touches that corner; two that meet leave two holes that touch, and one from
+/// side to side leaves pieces (#478).
+#[test]
+fn occluders_that_touch_a_sheets_boundary_leave_simple_rings() {
+    let triangle = |corners: [(f64, f64); 3]| {
+        let points = corners.map(|(x, y)| Point3::new(x, y, 1.0)).to_vec();
+        TriMesh::new(points, vec![0, 1, 2])
+    };
+    let diamond = TriMesh::new(
+        [(4.0, 0.0), (8.0, 4.0), (4.0, 8.0), (0.0, 4.0)]
+            .map(|(x, y)| Point3::new(x, y, 1.0))
+            .to_vec(),
+        vec![0, 1, 2, 0, 2, 3],
+    );
+    let sheet = sheet(0.0, 0.0, 8.0, 8.0, 0.0);
+    let seen = |front: &[TriMesh]| {
+        let mut meshes = vec![HiddenLineMesh::new(MeshId(1), MeshRole::Sheet, &sheet)];
+        for (index, mesh) in front.iter().enumerate() {
+            meshes.push(HiddenLineMesh::new(
+                MeshId(index as u64 + 2),
+                MeshRole::Sheet,
+                mesh,
+            ));
+        }
+        let outcome = faces(&ScalarVisibleFaces::new(), &meshes, View::new(plan_frame()));
+        let mut regions = outcome.regions;
+        regions.retain(|region| region.mesh == MeshId(1));
+        regions
+    };
+    let ring = |corners: &[(f64, f64)]| -> Vec<Point2> {
+        corners.iter().map(|&p| Point2::from(p)).collect()
+    };
+    let square = ring(&[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)]);
+    let holes = [
+        ring(&[(0.0, 0.0), (1.0, 2.0), (2.0, 1.0)]),
+        ring(&[(2.0, 1.0), (5.0, 3.0), (5.0, 2.0)]),
+    ];
+    let corner = triangle([(0.0, 0.0), (2.0, 1.0), (1.0, 2.0)]);
+    let next = triangle([(2.0, 1.0), (5.0, 2.0), (5.0, 3.0)]);
+    for (front, count) in [(vec![corner.clone()], 1), (vec![corner, next], 2)] {
+        let regions = seen(&front);
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].outer, square);
+        assert_eq!(regions[0].holes, holes[..count]);
+    }
+    let regions = seen(&[diamond]);
+    assert_eq!(regions.len(), 4);
+    assert!(regions
+        .iter()
+        .all(|r| r.outer.len() == 3 && r.holes.is_empty()));
+}
+
 /// A smaller square of the same group lying in front of a region, touching
 /// none of its triangle edges, does not leave the region: its triangles are listed with the region around it,
 /// also when that region is not the first one.

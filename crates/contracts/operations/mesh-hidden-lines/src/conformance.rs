@@ -8,6 +8,7 @@
 
 use core::fmt;
 
+pub mod cut_lines;
 pub mod faces;
 pub mod perspective;
 pub mod see_through;

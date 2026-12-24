@@ -38,12 +38,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation, Sign};
 use axiolid_mesh_section_contract::{
-    CutRegion, CutRegionLimits, REFUSED_CROSSING_CUT_RINGS, REFUSED_PINCHED_CUT_REGION,
+    CutRegionLimits, REFUSED_CROSSING_CUT_RINGS, REFUSED_PINCHED_CUT_REGION,
 };
 
-use super::chains::{chain_points, has_adjacent_duplicate, is_droppable, ChainContext};
+use super::chains::{is_droppable, ChainContext};
 use super::plane_points::PlanePoints;
-use super::ring_nesting::{nest_rings, TracedRing};
+use super::ring_nesting::{nest_rings, Nested, TracedRing};
 use super::{internal_topology_error, NodeKey, ScalarSection, Segment};
 
 /// What an edge of the cut graph is.
@@ -185,7 +185,7 @@ fn spokes_around(
             let towards = exact.node(ctx.mesh, ctx.classifications, far)?;
             if exact.same(towards, here)? {
                 return Err(GeomError::Degenerate(
-                    "cut region collapsed under projection".into(),
+                    "an edge without a length meets a pinch of the cut".into(),
                 ));
             }
             let upper = match exact.compare(towards, here, 1)? {
@@ -405,14 +405,21 @@ pub(super) fn pair_at_saddle(
     Ok(told.then_some(pairs))
 }
 
-/// The cut regions of a solid and the candidate pairs compared to nest them.
-pub(super) fn build_cut_regions(
+/// A ring of the cut on its exact points, no two neighbours at one position.
+#[derive(Debug, Clone)]
+pub(super) struct CutRing {
+    pub(super) nodes: Vec<usize>,
+    /// Per node, whether the edge that leaves it is a cut segment, and not an
+    /// edge of a region.
+    pub(super) cut: Vec<bool>,
+}
+
+/// The rings of a solid's cut.
+fn cut_rings(
     inputs: &CutInputs<'_>,
     exact: &mut PlanePoints,
-    extra: Vec<TracedRing>,
-    limits: CutRegionLimits,
     options: &ExecutionOptions,
-) -> GeomResult<(Vec<CutRegion>, usize)> {
+) -> GeomResult<Vec<CutRing>> {
     let ctx = inputs.chains;
     let edges = cut_edges(inputs)?;
     let traced = trace_rings(inputs, &edges, exact, options)?;
@@ -435,24 +442,27 @@ pub(super) fn build_cut_regions(
                 "cut region collapsed below three vertices".into(),
             ));
         }
-        let points = chain_points(ctx.mesh, ctx.frame, ctx.classifications, &ring)?;
-        // A fail-closed check of the returned output, which the registry
-        // requires; not a geometric decision (those are on the exact points).
-        if has_adjacent_duplicate(&points, true) {
-            return Err(GeomError::Degenerate(
-                "cut region collapsed under projection".into(),
-            ));
-        }
         let mut nodes = Vec::with_capacity(ring.len());
-        for &node in &ring {
-            nodes.push(exact.node(ctx.mesh, ctx.classifications, node)?);
-        }
-        for index in 0..nodes.len() {
-            if exact.same(nodes[index], nodes[(index + 1) % nodes.len()])? {
-                return Err(GeomError::Degenerate(
-                    "cut region collapsed under projection".into(),
-                ));
+        let mut cut = Vec::with_capacity(ring.len());
+        for &(node, link) in &ring {
+            let node = exact.node(ctx.mesh, ctx.classifications, node)?;
+            match nodes.last() {
+                // An edge without a length: the next one leaves from here.
+                Some(&last) if exact.same(last, node)? => {
+                    cut.pop();
+                }
+                _ => nodes.push(node),
             }
+            cut.push(link == Link::Cut);
+        }
+        if nodes.len() > 1 && exact.same(nodes[0], nodes[nodes.len() - 1])? {
+            nodes.pop();
+            cut.pop();
+        }
+        if nodes.len() < 3 {
+            return Err(GeomError::Degenerate(
+                "cut region ring has no signed area".into(),
+            ));
         }
         // A ring whose vertices are all collinear has no area; the nesting
         // relies on a turn at its smallest vertex.
@@ -468,14 +478,58 @@ pub(super) fn build_cut_regions(
                 "cut region ring has no signed area".into(),
             ));
         }
-        rings.push(TracedRing { nodes, points });
+        rings.push(CutRing { nodes, cut });
     }
-    rings.extend(extra);
-    nest_rings(exact, rings, limits, options)
+    Ok(rings)
 }
 
-/// The nodes of a traced ring that remain after dropping the redundant ones.
-fn simplified_ring(inputs: &CutInputs<'_>, path: &[(NodeKey, Link)]) -> GeomResult<Vec<NodeKey>> {
+/// The cut of a solid.
+#[derive(Debug)]
+pub(super) struct Cut {
+    /// The rings of its transversal part, then those of its `Both` regions.
+    pub(super) rings: Vec<CutRing>,
+    /// How many of them are of its transversal part.
+    pub(super) transversal: usize,
+    pub(super) nested: Nested,
+}
+
+/// The cut regions of a solid, from the rings of its cut and those of its
+/// `Both` regions.
+pub(super) fn build_cut_regions(
+    inputs: &CutInputs<'_>,
+    both: &[TracedRing],
+    exact: &mut PlanePoints,
+    limits: CutRegionLimits,
+    options: &ExecutionOptions,
+) -> GeomResult<Cut> {
+    let mut rings = cut_rings(inputs, exact, options)?;
+    let transversal = rings.len();
+    let mut traced = Vec::with_capacity(transversal + both.len());
+    for ring in &rings {
+        traced.push(TracedRing {
+            nodes: ring.nodes.clone(),
+            points: exact.outputs(&ring.nodes)?,
+        });
+    }
+    traced.extend(both.iter().cloned());
+    rings.extend(both.iter().map(|ring| CutRing {
+        nodes: ring.nodes.clone(),
+        cut: vec![false; ring.nodes.len()],
+    }));
+    let nested = nest_rings(exact, traced, limits, options)?;
+    Ok(Cut {
+        rings,
+        transversal,
+        nested,
+    })
+}
+
+/// The nodes of a traced ring that remain after dropping the redundant ones,
+/// each with what the edge that leaves it is.
+fn simplified_ring(
+    inputs: &CutInputs<'_>,
+    path: &[(NodeKey, Link)],
+) -> GeomResult<Vec<(NodeKey, Link)>> {
     let count = path.len();
     let mut kept = Vec::with_capacity(count);
     for (index, &(node, entered)) in path.iter().enumerate() {
@@ -491,7 +545,7 @@ fn simplified_ring(inputs: &CutInputs<'_>, path: &[(NodeKey, Link)]) -> GeomResu
             _ => false,
         };
         if !droppable {
-            kept.push(node);
+            kept.push((node, leaves));
         }
     }
     Ok(kept)
@@ -501,9 +555,9 @@ fn simplified_ring(inputs: &CutInputs<'_>, path: &[(NodeKey, Link)]) -> GeomResu
 mod tests {
     use axiolid_core::{Frame3, Point2, Point3, Tolerance, Vec3};
     use axiolid_mesh::TriMesh;
-    use axiolid_mesh_section_contract::{SectionLimits, SectionRole};
+    use axiolid_mesh_section_contract::{CutRegion, SectionLimits, SectionRole};
 
-    use super::super::chains::assemble_chains;
+    use super::super::chains::{assemble_chains, written_chains};
     use super::super::regions::Projection;
     use super::super::{classify_vertices, ExactSectionPlane};
     use super::*;
@@ -584,7 +638,6 @@ mod tests {
         let classifications = classify_vertices(&mesh, plane).expect("classes");
         let chains = ChainContext {
             mesh: &mesh,
-            frame,
             classifications: &classifications,
             projection: Projection::new(&plane).expect("projection"),
             directions: &directions,
@@ -603,15 +656,12 @@ mod tests {
         };
         let mut exact = PlanePoints::new(&plane, chains.projection).expect("points");
         let options = ExecutionOptions::new(Tolerance::METRE);
-        let (regions, pairs) = build_cut_regions(
-            &inputs,
-            &mut exact,
-            Vec::new(),
-            CutRegionLimits::new(10, 100, 1_000),
-            &options,
-        )?;
+        let limits = CutRegionLimits::new(10, 100, 1_000);
+        let cut = build_cut_regions(&inputs, &[], &mut exact, limits, &options)?;
+        let (regions, pairs) = (cut.nested.regions, cut.nested.pairs);
         let limits = SectionLimits::new(100, 100, 100, 10);
-        let runs = assemble_chains(&inputs, &mut exact, limits, &options)?
+        let drafts = assemble_chains(&inputs, &mut exact, limits, &options)?;
+        let runs = written_chains(&drafts, SectionRole::Solid, &mut exact)?
             .into_iter()
             .map(|chain| (chain.points.clone(), chain.is_closed()))
             .collect();

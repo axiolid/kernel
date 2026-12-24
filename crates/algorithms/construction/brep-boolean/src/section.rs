@@ -68,7 +68,7 @@ use axiolid_brep::ExactBRep;
 use axiolid_core::{Interval, Point2, Point3, Scalar, Tolerance, Vec3};
 use axiolid_curve::Curve3;
 use axiolid_evaluate::surface::{locate, normal};
-use axiolid_evaluate::{curve::locate3, evaluate3};
+use axiolid_evaluate::{curve::locate3, derivative3, evaluate3};
 use axiolid_measure::FaceDomain;
 use axiolid_nurbs::{
     exact_curve_curve_intersection3, exact_curve_surface_intersection, exact_surface_intersection,
@@ -351,7 +351,7 @@ pub(crate) fn sections_and_contacts(
                         bounds.is_none_or(|b| c >= b.start.min(b.end) && c <= b.start.max(b.end))
                     }));
                 }
-                for (piece_curve, span) in pieces(branch, cuts)? {
+                for (piece_curve, span) in pieces(branch, cuts, tolerance)? {
                     // Off-centre, so a symmetric section's pole or seam
                     // crossing never becomes the sample.
                     let mid = sample(&piece_curve, span, [sa, sb], &contacts)?;
@@ -721,7 +721,7 @@ fn imprint(
         let (cuts, along) = onto.cuts(other, &curve, &bounding, None, contacts, tolerance)?;
         let (cuts, span) = imprint_cuts(&curve, span, cuts, tolerance)?;
         let shared = onto.surface(other)?;
-        for piece in pieces_within(&curve, span, cuts) {
+        for piece in pieces_within(&curve, span, cuts, tolerance) {
             let mid = sample(&curve, piece, [shared, &bounding], contacts)?;
             let at = onto.locate(other, mid, &along, tolerance)?;
             if at == Place::Outside {
@@ -993,10 +993,40 @@ fn imprint_cuts(
     Ok((out, span))
 }
 
+/// How far apart two parameters of `curve` near `at` may be and name one point: `relative`, a
+/// share of the parameter's own size, but no longer along the curve than what is read as one point
+/// there, the tolerance or the rounding floor (#461).
+///
+/// A slack relative to the parameter grows with where the curve is charted from: at `|t| = 133` a
+/// billionth is `1.3e-7`, over a hundred times a sliver `9.3e-10` wide that a finer tolerance
+/// tells apart. A few units in the last place of the parameter are always one.
+pub(crate) fn slack_at(
+    curve: &Curve3,
+    at: Scalar,
+    relative: Scalar,
+    tolerance: Tolerance,
+) -> Scalar {
+    let ulps = 8.0 * Scalar::EPSILON * (1.0 + at.abs());
+    let reach = tolerance.linear().max(report::rounding());
+    let along = derivative3(curve, at).map_or(0.0, |d| d.length());
+    // A curve that stands still there, or a session that has no floor, leaves the share.
+    if along > 0.0 && reach > 0.0 {
+        relative.min(reach / along).max(ulps)
+    } else {
+        relative
+    }
+}
+
 /// The pieces of a bounded edge span between the cuts inside it.
-fn pieces_within(curve: &Curve3, span: Interval, cuts: Vec<Scalar>) -> Vec<Interval> {
+fn pieces_within(
+    curve: &Curve3,
+    span: Interval,
+    cuts: Vec<Scalar>,
+    tolerance: Tolerance,
+) -> Vec<Interval> {
     let (lo, hi) = (span.start.min(span.end), span.start.max(span.end));
     let slack = 1e-12 * (1.0 + lo.abs().max(hi.abs()));
+    let slack = slack_at(curve, lo, slack, tolerance).min(slack_at(curve, hi, slack, tolerance));
     let periodic = matches!(curve, Curve3::Circle(_) | Curve3::Ellipse(_));
     let mut inside = vec![lo, hi];
     for cut in cuts {
@@ -1012,7 +1042,7 @@ fn pieces_within(curve: &Curve3, span: Interval, cuts: Vec<Scalar>) -> Vec<Inter
         }
     }
     inside.sort_by(Scalar::total_cmp);
-    inside.dedup_by(|x, y| (*x - *y).abs() <= 1e-12 * (1.0 + x.abs()));
+    inside.dedup_by(|x, y| same_cut(curve, *x, *y, tolerance));
     inside
         .windows(2)
         .map(|pair| Interval::new(pair[0], pair[1]))
@@ -1020,22 +1050,32 @@ fn pieces_within(curve: &Curve3, span: Interval, cuts: Vec<Scalar>) -> Vec<Inter
 }
 
 /// Whether two parameters are one cut: [`pieces`]' deduplication slack, relative
-/// to the parameter. In world-charted parameters it is not small: at
-/// |t| = 5.6e6 it is 5.6e-6, wider than the 1.2e-6 by which a window's
-/// crossing can pass a face (#445).
-fn same_cut(x: Scalar, y: Scalar) -> bool {
-    (x - y).abs() <= 1e-12 * (1.0 + x.abs().max(y.abs()))
+/// to the parameter and no longer than one point's reading ([`slack_at`]). In
+/// world-charted parameters the first is not small: at |t| = 5.6e6 it is
+/// 5.6e-6, wider than the 1.2e-6 by which a window's crossing can pass a face
+/// (#445).
+fn same_cut(curve: &Curve3, x: Scalar, y: Scalar, tolerance: Tolerance) -> bool {
+    (x - y).abs() <= slack_at(curve, x, share(x, y), tolerance)
 }
 
-/// The crossings of a window that may end a piece: those that are not
-/// [`same_cut`] with a feature cut. A window end within the slack of a
+/// The share of two parameters' own size below which they may be one cut.
+fn share(x: Scalar, y: Scalar) -> Scalar {
+    1e-12 * (1.0 + x.abs().max(y.abs()))
+}
+
+/// The crossings of a window that may end a piece: those farther than the
+/// [`share`] from every feature cut. A window end within the slack of a
 /// feature cut would otherwise sort first and replace it in [`pieces`]'
 /// deduplication, moving the section's end off the feature's exact vertex
 /// (#445). The cut ends the piece.
+///
+/// It is no feature, so nothing is lost by the parameter's own share here,
+/// however long that is along the curve.
 fn window_ends(cuts: &[Scalar], crossings: Vec<Scalar>) -> Vec<Scalar> {
+    let near = |c: Scalar, f: Scalar| (c - f).abs() <= share(c, f);
     crossings
         .into_iter()
-        .filter(|&c| !cuts.iter().any(|&f| same_cut(c, f)))
+        .filter(|&c| !cuts.iter().any(|&f| near(c, f)))
         .collect()
 }
 
@@ -1044,9 +1084,13 @@ fn window_ends(cuts: &[Scalar], crossings: Vec<Scalar>) -> Vec<Scalar> {
 /// face), the cyclic arcs of a conic, and for a traced section the
 /// stretches of its span. A traced loop's stretch across the loop's start
 /// becomes a curve of its own.
-fn pieces(curve: &Curve3, mut cuts: Vec<Scalar>) -> Result<Vec<(Curve3, Interval)>, BooleanError> {
+fn pieces(
+    curve: &Curve3,
+    mut cuts: Vec<Scalar>,
+    tolerance: Tolerance,
+) -> Result<Vec<(Curve3, Interval)>, BooleanError> {
     cuts.sort_by(Scalar::total_cmp);
-    cuts.dedup_by(|x, y| same_cut(*x, *y));
+    cuts.dedup_by(|x, y| same_cut(curve, *x, *y, tolerance));
     let plain = |spans: Vec<Interval>| spans.into_iter().map(|s| (curve.clone(), s)).collect();
     Ok(match curve {
         Curve3::Line(_) => plain(
@@ -1059,15 +1103,17 @@ fn pieces(curve: &Curve3, mut cuts: Vec<Scalar>) -> Result<Vec<(Curve3, Interval
             let (pu, pv) = section.carrier.periodic();
             let closure = section.curve.closure(pu, pv);
             let slack = 1e-9 * (1.0 + n);
+            let near_start = slack_at(curve, 0.0, slack, tolerance);
+            let near_end = slack_at(curve, n, slack, tolerance);
             // A cut at a loop's own start (a chain closing through a vertex
             // where branches cross, #249) is a cut like any other: the
             // loop's stretches then run between its start and the cuts.
-            let at_start = cuts.iter().any(|&c| c <= slack || c >= n - slack);
+            let at_start = cuts.iter().any(|&c| c <= near_start || c >= n - near_end);
             let mut inner: Vec<Scalar> = cuts
                 .into_iter()
-                .filter(|&c| c > slack && c < n - slack)
+                .filter(|&c| c > near_start && c < n - near_end)
                 .collect();
-            inner.dedup_by(|x, y| (*x - *y).abs() <= slack);
+            inner.dedup_by(|x, y| (*x - *y).abs() <= slack_at(curve, *x, slack, tolerance));
             let closure = closure.filter(|_| !at_start);
             let own = |a: Scalar, b: Scalar| -> Result<(Curve3, Interval), BooleanError> {
                 // One cut on a loop: the whole loop, starting there.
@@ -1111,11 +1157,13 @@ fn pieces(curve: &Curve3, mut cuts: Vec<Scalar>) -> Result<Vec<(Curve3, Interval
         Curve3::PairSection(section) => {
             let n = section.end();
             let slack = 1e-9 * (1.0 + n);
+            let near_start = slack_at(curve, 0.0, slack, tolerance);
+            let near_end = slack_at(curve, n, slack, tolerance);
             let mut inner: Vec<Scalar> = cuts
                 .into_iter()
-                .filter(|&c| c > slack && c < n - slack)
+                .filter(|&c| c > near_start && c < n - near_end)
                 .collect();
-            inner.dedup_by(|x, y| (*x - *y).abs() <= slack);
+            inner.dedup_by(|x, y| (*x - *y).abs() <= slack_at(curve, *x, slack, tolerance));
             let (first, last) = (
                 section.nodes[0].point,
                 section.nodes[section.nodes.len() - 1].point,
@@ -1794,6 +1842,10 @@ pub(crate) fn on_span(
         locate3(curve, point, report::floored(tolerance)).map_err(|_| BooleanError::Evaluation)?;
     let (lo, hi) = (span.start.min(span.end), span.start.max(span.end));
     let slack = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
+    // A stretch between an edge's end and the end of its faces' window, which
+    // the tolerance widens, is judged by its middle, half the tolerance past
+    // the edge at least: that is off it (#457).
+    let slack = slack.min(0.25 * slack_at(curve, t, Scalar::MAX, tolerance));
     let periodic = matches!(curve, Curve3::Circle(_) | Curve3::Ellipse(_));
     let candidates: &[Scalar] = if periodic {
         &[t - TAU, t, t + TAU, t + 2.0 * TAU]
@@ -1824,7 +1876,7 @@ mod tests {
         let cuts = vec![-5600000.1, -5599999.9];
         let ends = window_ends(&cuts, vec![-5599999.8999988, -5600000.1000012]);
         assert!(ends.is_empty());
-        let spans: Vec<Interval> = pieces(&line, cuts)
+        let spans: Vec<Interval> = pieces(&line, cuts, tol())
             .expect("pieces")
             .into_iter()
             .map(|p| p.1)
@@ -1836,6 +1888,33 @@ mod tests {
             vec![0.10000119073677866, -0.10000119073677866],
         );
         assert_eq!(kept.len(), 2);
+    }
+
+    /// Two parameters are one within the tolerance along the curve, however
+    /// large they are, and always within their own rounding (#461).
+    #[test]
+    fn a_slack_is_a_length_and_never_less_than_rounding() {
+        let along = |speed: Scalar| {
+            Curve3::Line(Line3 {
+                origin: Point3::ZERO,
+                direction: Vec3::X * speed,
+            })
+        };
+        let at = |curve: &Curve3, t: Scalar, linear: Scalar| {
+            let tolerance = Tolerance::new(linear, 1e-9).expect("a tolerance");
+            slack_at(curve, t, 1e-9 * (1.0 + t), tolerance)
+        };
+        // Near the origin the share, far out the tolerance, over the speed.
+        assert_eq!(at(&along(1.0), 1.0, 1e-6), 2e-9);
+        assert_eq!(at(&along(1.0), 1e6, 1e-6), 1e-6);
+        assert_eq!(at(&along(4.0), 1e6, 1e-6), 2.5e-7);
+        // A tolerance below what the parameter rounds by does not part it.
+        let rounding = 8.0 * Scalar::EPSILON * (1.0 + 1e6);
+        assert_eq!(at(&along(1.0), 1e6, 1e-13), rounding);
+        let tolerance = Tolerance::new(1e-13, 1e-9).expect("a tolerance");
+        let cuts = vec![0.0, 1e6, (1e6 as Scalar).next_up()];
+        let found = pieces(&along(1.0), cuts, tolerance).expect("pieces");
+        assert_eq!(found.len(), 1);
     }
 
     fn tol() -> Tolerance {

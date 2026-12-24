@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.7 (2026-12-22) |
+| Latest release | 0.1.8 (2026-12-23) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -77,25 +77,18 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.7 (2026-12-22):
+Latest release, 0.1.8 (2026-12-23):
+
+### Added
+
+- `ScalarHiddenLines` lists the lines where triangles cross and the outlines of near-plane caps
+  (`cut_lines`), exactly, in orthographic and perspective views. With the edges they are the
+  outlines of the visible regions (#474).
 
 ### Changed
 
-- Visible faces are several times faster with the same regions. A construction
-  site of 58,652 triangles in an axonometric view (terrain, a tower crane and
-  containers; `visible_site` in the benchmarks) takes 5.4 s where it took
-  26.6 s (#494).
-- Candidates are taken from the front, and a hidden edge or a settled image
-  point stops at the first layers. The stack of 30,000 triangles that #489
-  measured at 32 s takes 0.8 s, and the time grows linearly (#489, #494).
-- Every candidate the search yields is counted against `max_candidate_pairs`,
-  so the limit bounds the time on every layout. The count of a scene changes:
-  it falls where edges or faces are hidden, and can rise where a near plane
-  caps many solids (#489).
-
-### Fixed
-
-- `candidate_pairs` of the visible faces is the same when every triangle's
-  winding is reversed, as the contract says (#482).
+- A visible region is split where its boundary meets itself at a vertex: an occluder that touches
+  its outline leaves a hole that touches the outer ring, and no ring visits a vertex twice (#478).
+- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-hidden-lines-contract` 0.1.9.
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)

@@ -85,7 +85,8 @@ and no `semver-exceptions` entry.
   reports a `Both` region refuses a cut-region request with
   `REFUSED_IN_PLANE_FACES_ON_BOTH_SIDES` until the meaning of `Both` is
   decided. A sheet has no inside: a cut request with `SectionRole::Sheet` is
-  `InvalidInput`. A ring that collapses under projection or has zero area is
+  `InvalidInput`. A ring that collapses under projection (since #435 only where bodies
+  overlap: ADR 0100) or has zero area is
   `Degenerate`. Budgets get their own names: cut regions, cut region
   vertices, cut pairs.
 - **Registry.** A provider must answer cut regions exactly when asked: an
@@ -286,5 +287,6 @@ a pinch by name.
   the cut contract and the outer/hole and contact logic of `ring_nesting`.
 
 The split is how overlay writes regions (ADR 0104: rings touch at points).
-One convention for in-plane and visible-face regions is #478; chains split at
+In-plane and visible-face regions follow it since #478 (ADR 0093), so a `Both` ring that
+pinches is no longer refused; chains split at
 a pinch since #479 (ADR 0091), so the refusal of a chain that the rings would part is gone.

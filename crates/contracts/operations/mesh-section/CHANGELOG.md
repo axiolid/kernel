@@ -9,6 +9,21 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-23
+
+### Added
+
+- `PlaneSectionEvidence` reports what rounding did: `snap_displacement`, `rerouted_edges`,
+  `collapsed_regions`, `collapsed_holes` and `collapsed_chains` (#435).
+
+### Changed
+
+- An output point is the exact one rounded once, returned rings and chains never cross, and what
+  rounding leaves nothing of is dropped and counted instead of refused (#435, ADR 0100).
+- In-plane regions are simple rings that may touch, as cut regions are: no ring visits a vertex
+  twice, and a hole that touches its outer ring is a hole. The conformance suite checks it. Such
+  output was allowed before, so a consumer needs no change (#478).
+
 ## [0.3.10] - 2026-12-23
 
 ### Changed

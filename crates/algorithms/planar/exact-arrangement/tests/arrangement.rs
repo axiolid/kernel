@@ -3,8 +3,8 @@
 use axiolid_contracts::{CancellationToken, ExecutionOptions, GeomError};
 use axiolid_core::{Point2, Tolerance};
 use axiolid_exact_arrangement::{
-    arrange, trace, Arrangement, ExactPoints, HalfEdge, PairBudget, PieceId, PointId, Segment,
-    VertexId,
+    arrange, check_winding, trace, Arrangement, ExactPoints, HalfEdge, PairBudget, PieceId,
+    PointId, Segment, VertexId,
 };
 
 type Line = ((f64, f64), (f64, f64));
@@ -338,6 +338,133 @@ fn two_squares_touching_at_a_corner_are_two_rings_not_one() {
     .unwrap();
     assert_eq!((rings.len(), regions.len()), (2, 2));
     assert!(rings.iter().all(|ring| ring.vertices.len() == 4));
+}
+
+/// The corners of a traced ring, from its smallest.
+fn corners(
+    points: &ExactPoints,
+    arrangement: &Arrangement,
+    vertices: &[VertexId],
+) -> Vec<(f64, f64)> {
+    let mut at: Vec<(f64, f64)> = vertices
+        .iter()
+        .map(|v| {
+            let p = points.round(arrangement.vertices[v.0].point).unwrap();
+            (p.x, p.y)
+        })
+        .collect();
+    let first = (0..at.len())
+        .min_by(|&a, &b| at[a].partial_cmp(&at[b]).unwrap())
+        .unwrap();
+    at.rotate_left(first);
+    at
+}
+
+/// A region whose holes touch its outer ring and each other is one outer ring
+/// and its holes, each visiting a vertex once (#478).
+#[test]
+fn a_boundary_that_meets_itself_is_split_into_simple_rings() {
+    let outer = [(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)];
+    // From the corner (0, 0) to (2, 2), from there to (4, 4), and one apart.
+    let holes: [&[(f64, f64)]; 3] = [
+        &[(0.0, 0.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)],
+        &[(2.0, 2.0), (3.0, 4.0), (4.0, 4.0), (4.0, 3.0)],
+        &[(6.0, 6.0), (6.0, 7.0), (7.0, 7.0), (7.0, 6.0)],
+    ];
+    // The far corners first, so that no ring's smallest vertex is the one it
+    // is split at.
+    let from_far = |ring: &[(f64, f64)]| {
+        let mut ring = ring.to_vec();
+        ring.rotate_left(2);
+        ring
+    };
+    let turned: Vec<Vec<(f64, f64)>> = holes.iter().rev().map(|hole| from_far(hole)).collect();
+    let mut all: Vec<&[(f64, f64)]> = turned.iter().map(Vec::as_slice).collect();
+    let far_outer = from_far(&outer);
+    all.push(&far_outer);
+    let segments: Vec<Line> = all.iter().flat_map(|ring| closed(ring)).collect();
+    let (points, arrangement) = arranged(&segments);
+    let half_edges = ring_half_edges(&points, &arrangement, &all);
+    let (rings, regions) = trace(
+        &points,
+        &arrangement,
+        &half_edges,
+        &|_| true,
+        &mut budget(100),
+        &options(),
+    )
+    .unwrap();
+    assert_eq!((rings.len(), regions.len()), (4, 1));
+    let found = |ring: usize| corners(&points, &arrangement, &rings[ring].vertices);
+    assert_eq!(found(regions[0].outer), outer);
+    let mut inside: Vec<_> = regions[0].holes.iter().map(|&hole| found(hole)).collect();
+    inside.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(inside, holes.map(<[_]>::to_vec));
+    // The rings in the order of their smallest half-edge, which starts each.
+    let key = |half_edge: &HalfEdge| {
+        let [a, b] = arrangement.pieces[half_edge.piece.0].ends;
+        if half_edge.forward {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let firsts: Vec<_> = rings.iter().map(|ring| key(&ring.half_edges[0])).collect();
+    assert!(firsts.windows(2).all(|pair| pair[0] < pair[1]));
+    for (ring, first) in rings.iter().zip(&firsts) {
+        assert!(ring
+            .half_edges
+            .iter()
+            .all(|half_edge| key(half_edge) >= *first));
+    }
+}
+
+/// An island whose tips are the corners of the hole round it: every corner of the
+/// hole is on the island, and the middle of its sides says that it is outside.
+#[test]
+fn a_hole_whose_every_corner_touches_an_island_is_not_inside_it() {
+    let outer = [(-1.0, -1.0), (5.0, -1.0), (5.0, 5.0), (-1.0, 5.0)];
+    let hole = [(0.0, 0.0), (0.0, 4.0), (4.0, 4.0), (4.0, 0.0)];
+    let star = [
+        (0.0, 0.0),
+        (2.0, 1.0),
+        (4.0, 0.0),
+        (3.0, 2.0),
+        (4.0, 4.0),
+        (2.0, 3.0),
+        (0.0, 4.0),
+        (1.0, 2.0),
+    ];
+    let all: [&[(f64, f64)]; 3] = [&outer, &hole, &star];
+    let segments: Vec<Line> = all.iter().flat_map(|ring| closed(ring)).collect();
+    let (points, arrangement) = arranged(&segments);
+    let half_edges = ring_half_edges(&points, &arrangement, &all);
+    let mut pairs = budget(100);
+    let (rings, regions) = trace(
+        &points,
+        &arrangement,
+        &half_edges,
+        &|_| true,
+        &mut pairs,
+        &options(),
+    )
+    .unwrap();
+    assert_eq!((rings.len(), regions.len()), (3, 2));
+    let holes: Vec<usize> = regions.iter().map(|region| region.holes.len()).collect();
+    assert_eq!(holes.iter().sum::<usize>(), 1);
+    let around = &regions[holes.iter().position(|&n| n == 1).unwrap()];
+    let found = |ring: usize| corners(&points, &arrangement, &rings[ring].vertices);
+    assert_eq!(found(around.outer), outer);
+    assert_eq!(found(around.holes[0]), hole);
+    check_winding(
+        &points,
+        &arrangement,
+        &rings,
+        &regions,
+        &mut pairs,
+        &options(),
+    )
+    .unwrap();
 }
 
 #[test]

@@ -141,12 +141,16 @@ fn a_vertex_off_its_section_by_more_than_rounding_is_reported() {
     }
 }
 
-/// Ten nanometres from the apex two sections end radians apart round it: one point, and said so.
+/// A nanometre from the apex two sections end radians apart round it: one point, and said so.
+/// Ten nanometres from it the finer cut tells them apart (#461).
 #[test]
 fn ends_a_turn_apart_beside_a_pole_are_one_vertex() {
-    for report in cut(&cone(), 1e-8, true) {
+    for report in cut(&cone(), 1e-9, true) {
         assert!(report.contains(ToleranceDecisionKind::MergedPoints));
-        assert!(report.linear() < 1e-7, "{report:?}");
+        assert!(report.linear() < 1e-8, "{report:?}");
+    }
+    for report in cut(&cone(), 1e-8, true) {
+        assert!(report.is_exact() && report.finer(), "{report:?}");
     }
 }
 

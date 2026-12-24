@@ -9,6 +9,10 @@ different: what a chain end lies on, the registry's topology check for a
 sheet, the fold test and the orientation of a sheet's closed chain. A mutant
 must turn a test red: the hand-derived cases of `tests/section_request.rs`,
 the region conformance suite, or the unit tests of the region tracing.
+
+Not listed, as equivalent: a split ring's vertices still known to the rest of
+the walk (`trace.rs::split_walk`). A boundary walk does not cross itself, so its
+loops nest, and a vertex inside a closed loop does not come again.
 """
 import probe_lib
 
@@ -93,15 +97,15 @@ MUTANTS = [
     (
         'open chain direction unnormalised', C,
         'std::cmp::Ordering::Greater => {\n'
-        '                points.reverse();\n'
-        '                ends.reverse();\n'
-        '            }',
+        '            points.reverse();\n'
+        '            ends.reverse();\n'
+        '        }',
         'std::cmp::Ordering::Greater => {}', TESTS,
     ),
     (
         'open chain ends not swapped with the points', C,
-        '                points.reverse();\n                ends.reverse();',
-        '                points.reverse();', TESTS,
+        '            points.reverse();\n            ends.reverse();',
+        '            points.reverse();', TESTS,
     ),
     (
         'protected chain vertex simplified', C,
@@ -163,9 +167,22 @@ MUTANTS = [
         TESTS,
     ),
     (
-        'pinched extreme vertex has no fallback order', T,
-        'for (major, major_up, minor_up) in EXTREME_ORDERS {',
-        'for (major, major_up, minor_up) in EXTREME_ORDERS.into_iter().take(1) {', TESTS,
+        'a walk that comes back to a vertex not split there (#478)', T,
+        '        if let Some(&at) = position.get(&edge.0) {',
+        '        if let Some(&at) = position.get(&edge.0).filter(|_| false) {', TESTS,
+    ),
+    (
+        'a ring that touches another at every corner counted inside it', T,
+        '            Location::Outside => return Ok(false),\n            Location::Boundary => {}\n        }\n    }\n    Err(undecided_nesting())',
+        '            Location::Outside => return Ok(true),\n            Location::Boundary => {}\n        }\n    }\n    Err(undecided_nesting())', TESTS,
+    ),
+    (
+        'the rings left in the order the walks were closed', T,
+        '    simple.sort_unstable_by_key(|ring| ring[0]);\n', '    simple.reverse();\n', TESTS,
+    ),
+    (
+        'a ring not started at its smallest half-edge', T,
+        '        ring.rotate_left(first);\n', '        let _ = first;\n', TESTS,
     ),
 ]
 

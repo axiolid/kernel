@@ -12,9 +12,8 @@
 //! - an in-plane triangle: a region boundary, never a cut.
 //!
 //! In-plane faces are merged on an exact arrangement (`arrangement`,
-//! `regions`, ADR 0093). A cut request also refuses a `Both` region that
-//! touches itself, and a region edge that bounds the cut while in-plane faces
-//! cover the plane on the cut's side of it.
+//! `regions`, ADR 0093). A cut request also refuses a region edge that bounds
+//! the cut while in-plane faces cover the plane on the cut's side of it.
 //!
 //! A `SectionRole::Sheet` may be open. A mesh edge lying in the plane with one
 //! incident triangle is then either a region boundary (the triangle is in the
@@ -27,15 +26,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Operation, Sign};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_section_contract::{
-    PlaneSection, PlaneSectionEvidence, SectionRequest, SectionRole, REFUSED_CROSSING_CUT_RINGS,
-    REFUSED_PINCHED_CUT_REGION,
+    CutRegionLimits, PlaneSection, PlaneSectionEvidence, SectionRequest, SectionRole,
+    REFUSED_CROSSING_CUT_RINGS,
 };
 
 use super::arrangement::{Class, InPlaneArrangement};
-use super::chains::{assemble_chains, ChainContext};
-use super::cut_regions::{build_cut_regions, CutInputs};
+use super::chains::{assemble_chains, has_adjacent_duplicate, written_chains, ChainContext};
+use super::cut_regions::{build_cut_regions, Cut, CutInputs};
 use super::plane_points::PlanePoints;
 use super::regions::{build_regions, InPlaneTriangle, Projection, Regions};
+use super::settle::{settle, Drafts, Limits, Settled};
 use super::{
     check_source_limits, classify_vertices, insert_segment, internal_topology_error, mesh_index,
     opposite, EdgeKey, ExactSectionPlane, NodeKey, ScalarSection, Segment,
@@ -293,13 +293,11 @@ pub(super) fn plane_section(
         regions,
         ring_vertices,
         both_rings,
-        both_pinched,
+        drafts: region_drafts,
         pairs: in_plane_pairs,
     } = build_regions(
-        mesh,
-        frame,
         &arrangement,
-        &exact,
+        &mut exact,
         &segment_vertices,
         request.region_limits,
         options,
@@ -319,7 +317,6 @@ pub(super) fn plane_section(
         .collect();
     let chain_context = ChainContext {
         mesh,
-        frame,
         classifications: &classifications,
         projection,
         directions: &directions,
@@ -336,41 +333,113 @@ pub(super) fn plane_section(
         region_edges: &cut_edges,
         region_ring_vertices: &ring_vertices,
     };
-    let chains = assemble_chains(&cut_inputs, &mut exact, limits, options)?;
-    let (cut_regions, cut_pairs) = match request.cut_regions {
-        None => (None, 0),
-        Some(cut_limits) => {
-            // The rings of a `Both` region are cut rings, so they cannot
-            // touch themselves.
-            if both_pinched {
-                return Err(refused(REFUSED_PINCHED_CUT_REGION));
+    let chain_drafts = assemble_chains(&cut_inputs, &mut exact, limits, options)?;
+    let mut cut: Option<Cut> = None;
+    if let Some(cut_limits) = request.cut_regions {
+        // A region edge bounds the cut only if nothing covers the plane
+        // on the cut's side of it: in-plane faces there mean the shells
+        // overlap in volume.
+        for &(from, to) in &cut_edges {
+            options.check_cancelled()?;
+            if arrangement
+                .left_of(from, to)?
+                .iter()
+                .any(|&class| class != Class::Empty)
+            {
+                return Err(refused(REFUSED_CROSSING_CUT_RINGS));
             }
-            // A region edge bounds the cut only if nothing covers the plane
-            // on the cut's side of it: in-plane faces there mean the shells
-            // overlap in volume.
-            for &(from, to) in &cut_edges {
-                options.check_cancelled()?;
-                if arrangement
-                    .left_of(from, to)?
-                    .iter()
-                    .any(|&class| class != Class::Empty)
-                {
-                    return Err(refused(REFUSED_CROSSING_CUT_RINGS));
+        }
+        cut = Some(build_cut_regions(
+            &cut_inputs,
+            &both_rings,
+            &mut exact,
+            cut_limits,
+            options,
+        )?);
+    }
+
+    // On the grid: the exact points rounded once, unless that would change how
+    // anything lies.
+    let settle_limits = Limits {
+        chains: limits,
+        regions: request.region_limits,
+        cut: request.cut_regions,
+    };
+    let settle_with = |cut: Option<&Cut>, exact: &mut PlanePoints| {
+        let drafts = Drafts {
+            regions: &region_drafts,
+            chains: &chain_drafts,
+            cut,
+        };
+        settle(&drafts, request.role, settle_limits, exact, options)
+    };
+    let mut settled = settle_with(cut.as_ref(), &mut exact)?;
+    if let Settled::NeedsCut(snapping) = settled {
+        // The chains of a solid run along the rings of its cut. Where those
+        // cannot be told apart, the points rounded once have to do.
+        let unbounded = CutRegionLimits::new(usize::MAX, usize::MAX, usize::MAX);
+        let found = build_cut_regions(&cut_inputs, &both_rings, &mut exact, unbounded, options);
+        settled = match found {
+            Ok(cut) => settle_with(Some(&cut), &mut exact)?,
+            Err(GeomError::Cancelled) => return Err(GeomError::Cancelled),
+            Err(_) => Settled::AsRounded(snapping),
+        };
+    }
+    let (chains, regions, cut_regions, snapping, pairs) = match settled {
+        Settled::Retraced(retraced) => {
+            let retraced = *retraced;
+            let retraced_cut = request.cut_regions.map(|_| retraced.cut);
+            let nested = cut.as_ref().map_or(0, |cut| cut.nested.pairs);
+            let [more, cut_pairs] = retraced.pairs;
+            let pairs = [in_plane_pairs + more, nested + cut_pairs];
+            (
+                retraced.chains,
+                retraced.regions,
+                retraced_cut,
+                retraced.snapping,
+                pairs,
+            )
+        }
+        Settled::AsRounded(snapping) => {
+            for region in &regions {
+                for ring in std::iter::once(&region.outer).chain(&region.holes) {
+                    if has_adjacent_duplicate(ring, true) {
+                        return Err(GeomError::Degenerate(
+                            "in-plane region collapsed under projection".into(),
+                        ));
+                    }
                 }
             }
-            let (cut, pairs) =
-                build_cut_regions(&cut_inputs, &mut exact, both_rings, cut_limits, options)?;
-            (Some(cut), pairs)
+            let chains = written_chains(&chain_drafts, request.role, &mut exact)?;
+            let pairs = cut.as_ref().map_or(0, |cut| cut.nested.pairs);
+            let cut = cut.map(|cut| cut.nested.regions);
+            for region in cut.iter().flatten() {
+                for ring in std::iter::once(&region.outer).chain(&region.holes) {
+                    if has_adjacent_duplicate(ring, true) {
+                        return Err(GeomError::Degenerate(
+                            "cut region collapsed under projection".into(),
+                        ));
+                    }
+                }
+            }
+            (chains, regions, cut, snapping, [in_plane_pairs, pairs])
         }
+        Settled::NeedsCut(_) => return Err(internal_topology_error()),
     };
 
     let evidence = PlaneSectionEvidence::input_mesh(mesh.triangle_count())
-        .with_source_counts(in_plane_triangles, touching_edges, in_plane_pairs)
+        .with_source_counts(in_plane_triangles, touching_edges, pairs[0])
         .with_in_plane_crossings(arrangement.crossings)
         .with_role(request.role, boundary.edges.len())
         .with_output(&chains, &regions)
-        .with_cut_pairs(cut_pairs)
-        .with_cut_output(cut_regions.as_deref().unwrap_or_default());
+        .with_cut_pairs(pairs[1])
+        .with_cut_output(cut_regions.as_deref().unwrap_or_default())
+        .with_snapping(snapping.displacement, snapping.rerouted_edges)
+        .with_collapsed(
+            snapping.collapsed_regions,
+            snapping.collapsed_holes,
+            snapping.collapsed_chains,
+        );
     let section = PlaneSection::new(frame, chains, regions, evidence);
     Ok(match cut_regions {
         Some(cut) => section.with_cut_regions(cut),

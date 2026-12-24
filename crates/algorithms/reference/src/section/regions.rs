@@ -14,22 +14,25 @@
 //!    frame's sense by exact signs. The half-edge that follows an incoming
 //!    one is the first boundary of its class met turning clockwise from the
 //!    way it came, so a vertex where a region pinches is resolved per fan.
-//! 3. Cycles: following half-edges closes rings. Each is an outer ring or a
-//!    hole by the exact turn at its extreme vertex.
+//! 3. Cycles: following half-edges closes walks, and a walk is split where it
+//!    comes back to a vertex, as `cut_regions` splits its own (#478). Each
+//!    ring is an outer ring or a hole by the exact turn at its extreme vertex.
 //! 4. Collinear vertices that only two boundary pieces meet at are dropped;
 //!    the others, and the vertices of cut segments, stay.
 //! 5. Each hole belongs to the innermost outer ring of its class that holds
 //!    it, decided with exact point location.
-//! 6. The rings are projected to the plane frame once per vertex, so the
-//!    regions of all classes share bit-identical points, and made canonical.
+//! 6. The rings are written in the plane frame's coordinates, each exact point
+//!    rounded once, so the regions of all classes share bit-identical points,
+//!    and made canonical.
 //!
-//! Only the returned coordinates are rounded. A ring that collapses under
-//! that rounding is refused as `Degenerate`.
+//! Only the returned coordinates are rounded. Where rounding would collapse a
+//! ring or make rings touch, `settle` takes the rings of exact points and
+//! traces them again on the rounded ones (#435).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult, Sign};
-use axiolid_core::{Frame3, Point2, Point3};
+use axiolid_core::{Point2, Point3};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_section_contract::{InPlaneRegion, InPlaneSide, RegionLimits};
 
@@ -153,14 +156,17 @@ pub(super) struct Regions {
     /// The rings of the `Both` regions on their exact points, aligned with
     /// the returned points.
     pub(super) both_rings: Vec<TracedRing>,
-    /// Whether a ring of a `Both` region visits a vertex twice.
-    pub(super) both_pinched: bool,
+    /// Every region on its exact points.
+    pub(super) drafts: Vec<RegionDraft>,
     /// Candidate pairs examined: the arrangement's and the hole containment's.
     pub(super) pairs: usize,
 }
 
-fn collapsed() -> GeomError {
-    GeomError::Degenerate("in-plane region collapsed under projection".into())
+/// A region as rings of exact points, the outer one first.
+#[derive(Debug)]
+pub(super) struct RegionDraft {
+    pub(super) side: InPlaneSide,
+    pub(super) rings: Vec<Vec<usize>>,
 }
 
 /// Regions of the arranged in-plane triangles: one per maximal part of a
@@ -169,10 +175,8 @@ fn collapsed() -> GeomError {
 /// `protected` vertices (nodes of cut segments) are never simplified away,
 /// so a chain end stays a vertex of the ring it meets.
 pub(super) fn build_regions(
-    mesh: &TriMesh,
-    frame: Frame3,
     arrangement: &InPlaneArrangement,
-    exact: &PlanePoints,
+    exact: &mut PlanePoints,
     protected: &BTreeSet<u32>,
     limits: RegionLimits,
     options: &ExecutionOptions,
@@ -219,33 +223,15 @@ pub(super) fn build_regions(
             || on_boundary[vertex.0] != 2
     };
 
-    // Output points, rounded once per vertex.
-    let mut points = BTreeMap::<usize, Point2>::new();
-    let mut point_of = |vertex: usize| -> GeomResult<Point2> {
-        if let Some(&point) = points.get(&vertex) {
-            return Ok(point);
-        }
-        let point = arrangement.output_point(mesh, frame, exact, vertex)?;
-        points.insert(vertex, point);
-        Ok(point)
-    };
     // A ring as plane-local points and the exact points they come from, in
     // canonical rotation.
-    let mut traced = |ring: &[VertexId]| -> GeomResult<TracedRing> {
-        let local = ring
-            .iter()
-            .map(|&vertex| point_of(vertex.0))
-            .collect::<GeomResult<Vec<_>>>()?;
-        if local.len() < 3
-            || (0..local.len()).any(|index| local[index] == local[(index + 1) % local.len()])
-        {
-            return Err(collapsed());
-        }
-        let start = canonical_start(&local);
+    let traced = |exact: &mut PlanePoints, ring: &[VertexId]| -> GeomResult<TracedRing> {
         let nodes: Vec<usize> = ring
             .iter()
             .map(|&vertex| arrangement.vertices[vertex.0].exact)
             .collect();
+        let local = exact.outputs(&nodes)?;
+        let start = canonical_start(&local);
         Ok(TracedRing {
             nodes: nodes[start..]
                 .iter()
@@ -259,7 +245,7 @@ pub(super) fn build_regions(
     let mut ring_vertices = BTreeSet::new();
     let mut regions = Vec::new();
     let mut both_rings = Vec::new();
-    let mut both_pinched = false;
+    let mut drafts = Vec::new();
     let mut vertices = 0usize;
     for (class, class_half_edges) in &half_edges {
         let Some(side) = class.side() else {
@@ -284,11 +270,18 @@ pub(super) fn build_regions(
                     resource: "section in-plane regions",
                 });
             }
-            let outer = traced(&rings[region.outer].vertices)?;
+            let outer = traced(exact, &rings[region.outer].vertices)?;
             let mut holes = Vec::new();
             for &hole in &region.holes {
-                holes.push(traced(&rings[hole].vertices)?);
+                holes.push(traced(exact, &rings[hole].vertices)?);
             }
+            drafts.push(RegionDraft {
+                side,
+                rings: std::iter::once(&outer)
+                    .chain(&holes)
+                    .map(|ring| ring.nodes.clone())
+                    .collect(),
+            });
             holes.sort_by(|left, right| sequence_order(&left.points, &right.points));
             vertices +=
                 outer.points.len() + holes.iter().map(|ring| ring.points.len()).sum::<usize>();
@@ -298,20 +291,8 @@ pub(super) fn build_regions(
                 });
             }
             if side == InPlaneSide::Both {
-                for ring in std::iter::once(&outer).chain(&holes) {
-                    let distinct: BTreeSet<usize> = ring.nodes.iter().copied().collect();
-                    both_pinched |= distinct.len() != ring.nodes.len();
-                }
-                both_rings.push(TracedRing {
-                    nodes: outer.nodes.clone(),
-                    points: outer.points.clone(),
-                });
-                for ring in &holes {
-                    both_rings.push(TracedRing {
-                        nodes: ring.nodes.clone(),
-                        points: ring.points.clone(),
-                    });
-                }
+                both_rings.push(outer.clone());
+                both_rings.extend(holes.iter().cloned());
             }
             regions.push(InPlaneRegion::new(
                 side,
@@ -329,14 +310,14 @@ pub(super) fn build_regions(
         regions,
         ring_vertices,
         both_rings,
-        both_pinched,
+        drafts,
         pairs: budget.used,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use axiolid_core::{Tolerance, Vec3};
+    use axiolid_core::{Frame3, Tolerance, Vec3};
 
     use super::super::classify_vertices;
     use super::*;
@@ -385,10 +366,8 @@ mod tests {
         )
         .expect("arrangement");
         build_regions(
-            &mesh,
-            frame,
             &arrangement,
-            &exact,
+            &mut exact,
             protected,
             RegionLimits::new(10, 100, 100),
             &options,

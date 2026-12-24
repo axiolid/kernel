@@ -28,13 +28,13 @@
 //!   role (outer or hole) and never recompute it from the area. Every ring
 //!   has at least three points, no adjacent duplicates (wrap-around
 //!   included), and starts at its lexicographically smallest point (`x`, then
-//!   `y`, by `total_cmp`). It has no repeated vertex on the exact points; a
-//!   returned ring may, rarely, repeat a vertex after rounding. Holes are
+//!   `y`, by `total_cmp`), and no ring has a vertex twice. Holes are
 //!   sorted by point sequence, regions by `outer`.
-//! - On the exact geometry, rings never cross and have no repeated vertex, and
-//!   regions have disjoint interiors. The returned points are those exact
-//!   points computed in binary64, so rings that touch may cross or overlap by
-//!   rounding error in the returned coordinates.
+//! - Rings never cross and regions have disjoint interiors, in the returned
+//!   coordinates as on the exact geometry: every point is the exact one rounded
+//!   once, and an edge that passes within rounding of a vertex goes through it
+//!   (#435, ADR 0100). A region or hole that rounding leaves without an area is
+//!   not returned; the evidence counts it.
 //! - Where the cut's boundary meets itself at a vertex (a pinch), the rings
 //!   are split there: each region is one connected piece of the cut's inside,
 //!   written as simple rings that may touch each other, or other regions'
@@ -70,9 +70,8 @@
 use axiolid_core::Point2;
 
 /// Refusal detail: the cut boundary meets itself at a vertex in a way the
-/// provider does not pair: an edge in and an edge out along one ray, or an
-/// in-plane region whose ring touches itself; a provider may also refuse every
-/// pinch.
+/// provider does not pair: an edge in and an edge out along one ray; a
+/// provider may also refuse every pinch.
 pub const REFUSED_PINCHED_CUT_REGION: &str = "cut region boundary pinches at a vertex";
 /// Refusal detail: rings of the cut cross or overlap each other, such as two
 /// boundary edges of one direction along one ray at a vertex.

@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-23
+
+### Changed
+
+- `FaceDomain` decides points beside the edge of a plane trimmed by straight lines to within the
+  rounding of its coordinates, where it was undecided within a billionth of the face's size (#457).
+
 ## [0.3.19] - 2026-12-23
 
 ### Fixed

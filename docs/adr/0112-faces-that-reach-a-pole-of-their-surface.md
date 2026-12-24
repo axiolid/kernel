@@ -376,3 +376,7 @@ Measured at a budget and tolerance of 1e-3, in the optimised test build:
 - **Tests and probe.** `tests/collapsed_spline_faces.rs`, each scene along `u` and
   along `v`; `brep/exact_tests.rs` for the side of an exact face;
   `scripts/probe_collapsed_spline_mutants.py`.
+- **Named by its extent.** The search beside a pole names a point where everything it could
+  not exclude lies within the parameter tolerance (`axiolid-nurbs`). It refused a cover
+  with a gap in it as rival minimizers, but a box is kept when its bound cannot exclude
+  it, not because it holds one: a point a millimetre from the head of a sail was refused.

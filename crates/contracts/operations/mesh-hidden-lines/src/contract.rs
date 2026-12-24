@@ -2,12 +2,12 @@
 //! drawing a provider returns.
 
 use axiolid_contracts::{
-    Backend, CancellationGranularity, ExecutionOptions, GeomError, ScratchRequirement,
+    Backend, CancellationGranularity, ExecutionOptions, GeomError, Operation, ScratchRequirement,
 };
 use axiolid_core::{Aabb2, Frame3, Point2};
 use axiolid_mesh::TriMesh;
 
-use crate::{FaceGroup, FaceGroups, HiddenLineError};
+use crate::{CutLineOutcome, CutLineSelection, FaceGroup, FaceGroups, HiddenLineError};
 
 /// Caller-chosen identity of one input mesh, echoed in every segment and
 /// refusal that concerns it. Ids must be unique within a request.
@@ -622,6 +622,32 @@ pub trait MeshHiddenLines: Backend {
         request: &HiddenLineRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<HiddenLineOutcome, HiddenLineError>;
+
+    /// List the lines of the same drawing that no mesh edge carries: where
+    /// triangles cross and where the near plane cuts a solid.
+    ///
+    /// Of `request.edges` only `hidden` is read: whether the hidden pieces are
+    /// listed. The provider obligations of [`hidden_lines`](Self::hidden_lines)
+    /// apply, and `request.limits` bounds the pairs of triangles examined with
+    /// those of a line and a triangle, and the pieces returned ([`CutLine`](crate::CutLine)
+    /// states the rest).
+    ///
+    /// The default returns [`GeomError::Unsupported`], so a provider written
+    /// before the operation existed does not claim it. One that implements it
+    /// must pass `CutLineConformanceSuite::run`.
+    fn cut_lines(
+        &self,
+        request: &HiddenLineRequest<'_>,
+        selection: CutLineSelection,
+        options: &ExecutionOptions,
+    ) -> Result<CutLineOutcome, HiddenLineError> {
+        let _ = (request, selection, options);
+        Err(GeomError::Unsupported {
+            backend: self.descriptor().id,
+            operation: Operation::MeshHiddenLines,
+        }
+        .into())
+    }
 }
 
 #[cfg(test)]

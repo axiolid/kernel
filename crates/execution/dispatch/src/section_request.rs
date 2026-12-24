@@ -397,7 +397,13 @@ pub(crate) fn validate_plane_section(
         } else {
             0
         })
-        .with_cut_output(section.cut_regions.as_deref().unwrap_or_default());
+        .with_cut_output(section.cut_regions.as_deref().unwrap_or_default())
+        .with_snapping(evidence.snap_displacement, evidence.rerouted_edges)
+        .with_collapsed(
+            evidence.collapsed_regions,
+            evidence.collapsed_holes,
+            evidence.collapsed_chains,
+        );
     if evidence != derived
         || !evidence.is_derived_from_input_mesh()
         || evidence.in_plane_triangles > mesh.triangle_count()

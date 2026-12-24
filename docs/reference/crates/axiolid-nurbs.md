@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.13 (2026-12-23) |
+| Latest release | 0.3.14 (2026-12-23) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,28 +42,13 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.13 (2026-12-23):
-
-### Added
-
-- `remove_knot2/3`, `reduce_degree2/3` and `reduce_surface_degree_u/v` take rational splines. They
-  work in homogeneous coordinates, and refuse where a weight would not stay positive (#202).
-
-### Changed
-
-- The deviation `remove_knot2/3` and `reduce_degree2/3` report is a bound at every parameter, read
-  off the control nets as for surfaces. It was the largest of 129 samples, which a curve can
-  exceed between them. For a knot or a degree that carries shape it is a few times larger, so a
-  tolerance just above the sampled deviation may now be refused (#202).
+Latest release, 0.3.14 (2026-12-23):
 
 ### Fixed
 
-- `elevate_degree2/3`, `reduce_degree2/3` and their surface counterparts returned another curve
-  for one whose ends are not clamped, and `bezier_segments2/3` end pieces that were not Bezier.
-  They clamp it first (#202).
-- `remove_knot2/3` and `remove_surface_knot_u/v` panicked at a knot outside the domain of a spline
-  that is not clamped, and refuse it (#202).
-- A spline broken at a knot of multiplicity `degree + 1` is refused where it was elevated,
-  reduced or split into one with a wrong number of control points (#202).
+- `invert_surface_certified` and its periodic form name a point where every box that may hold the
+  closest one lies within the parameter tolerance. A gap between such boxes was refused as
+  `Ambiguous`, though a kept box need not hold a minimizer: points beside the collapsed edge of a
+  patch were refused (#499).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

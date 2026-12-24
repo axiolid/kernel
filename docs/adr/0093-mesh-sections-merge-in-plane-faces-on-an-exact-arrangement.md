@@ -180,3 +180,24 @@ declared per element, 2560 bytes (was 1536), tallied beside
 - `crates/algorithms/reference/benches/section_in_plane.rs`: the bench.
 - `scripts/probe_section_merge_mutants.py`, with
   `probe_section_regions_mutants.py` and `probe_section_cut_regions_mutants.py`.
+
+## Amendment 2026-12-23: regions are split where they pinch (#478)
+
+An in-plane region whose boundary meets itself at a vertex was one weakly simple ring that
+visits the vertex twice, where a cut region (ADR 0092) and an overlay region (ADR 0104) are
+simple rings that touch. A `Both` region has to equal a cut region bit for bit, so a cut
+through one that pinched was refused.
+
+- **Decision.** One rule for every region: `axiolid_exact_arrangement::trace` splits a walk
+  where it comes back to a vertex. A hole that touches its outer ring is a hole, two that
+  touch are two, and none visits a vertex twice. Where every corner of a ring lies on
+  another, the exact middle of one of its edges says whether it is inside. Visible-face
+  regions (ADR 0094) and free faces (ADR 0109) are traced by the same function and follow.
+- **`Both` regions that pinch** are cut regions like any other; their refusal is gone.
+- **Not a breaking change.** The issue planned a minor version of the contracts. A ring that
+  visits a vertex twice was allowed, never promised, and every output of the new rule was a
+  valid one of the old: no type, field or signature changed, so the contracts take a patch.
+  A provider must no longer return such a ring; the conformance suites check it.
+- **Rejected.** Weakly simple rings everywhere: overlay refuses them, and the nesting of cut
+  rings is decided on simple ones.
+- **Probe.** `scripts/probe_section_regions_mutants.py`.

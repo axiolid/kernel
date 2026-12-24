@@ -9,6 +9,25 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.62] - 2026-12-23
+
+### Changed
+
+- Requires `axiolid-brep-boolean` 0.1.19, `axiolid-measure` 0.3.20 and `axiolid-nurbs` 0.3.14.
+
+### Fixed
+
+- The exact compiler cuts a flush slab whose openings were round-tripped through world coordinates
+  at every tolerance from 1e-3 to 1e-13. It refused it at 1e-8 and wherever the 9.3e-10 the round
+  trip moved the openings by are features of their own (#457).
+- A region of two half-spaces that meet in a slab thinner than the tolerance cuts its subject, at
+  zero tolerance, where the cut at the tolerance is refused. It was refused as met only within the
+  tolerance, and still is where the cut at zero tolerance is refused too (#457).
+- A point within a millimetre of the end of a B-spline patch without pcurves is named on it, where
+  some ran out of search work (#499).
+- More booleans far from the origin have an exact result for their mesh to be measured against
+  (#461).
+
 ## [0.3.61] - 2026-12-23
 
 ### Added
