@@ -528,7 +528,7 @@ fn a_removed_pane_is_not_seen_through() {
 }
 
 #[test]
-fn what_is_no_plane_is_refused_and_faces_refuse_every_one() {
+fn what_is_no_plane_is_refused() {
     let mesh = box_mesh([0.0; 3], [1.0; 3]);
     let entries = solids(std::slice::from_ref(&mesh));
     let view = View::new(plan_frame());
@@ -539,18 +539,21 @@ fn what_is_no_plane_is_refused_and_faces_refuse_every_one() {
     ];
     for (point, normal) in bad {
         let error = common::try_draw(&scalar(), &entries, view.with_clip(point, normal));
+        let faces = common::try_faces(
+            &ScalarVisibleFaces::new(),
+            &entries,
+            view.with_clip(point, normal),
+            None,
+        );
         let error = error.expect_err("refused").error;
+        assert!(faces
+            .expect_err("refused")
+            .error
+            .to_string()
+            .contains("clip plane"));
         assert!(
             matches!(&error, GeomError::InvalidInput(text) if text.contains("clip plane")),
             "{error}"
         );
-    }
-    let clipped = view.with_clip(Point3::splat(0.5), Vec3::ONE);
-    let error = common::try_faces(&ScalarVisibleFaces::new(), &entries, clipped, None);
-    match error.expect_err("refused").error {
-        GeomError::UnsupportedInput { input, .. } => {
-            assert!(input.contains("clip plane"), "{input}")
-        }
-        other => panic!("{other}"),
     }
 }

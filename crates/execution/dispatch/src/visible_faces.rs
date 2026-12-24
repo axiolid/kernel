@@ -13,6 +13,7 @@ use axiolid_core::Point2;
 use axiolid_mesh::audit_mesh_scratch_bytes;
 use axiolid_mesh_hidden_lines_contract::{
     conformance::{
+        clip::ClipConformanceSuite,
         faces::{FaceConformanceFailure, FaceConformanceReport, FaceConformanceSuite},
         perspective::{
             PerspectiveConformanceFailure, PerspectiveConformanceReport,
@@ -96,15 +97,16 @@ impl MeshVisibleFacesRegistry {
                 });
             }
         }
-        // There are no fixtures for regions of a clipped view yet (#476), and a
-        // claim is not taken unverified.
         if provider.supports_clip() {
-            report.failures.push(FaceConformanceFailure::ReturnedError {
-                case: "clip-plane claim",
-                error: HiddenLineError::request(GeomError::InvalidInput(
-                    "visible faces of a view with a clip plane cannot be verified yet".into(),
-                )),
-            });
+            let clip = ClipConformanceSuite::run_faces(&provider);
+            if !clip.is_success() {
+                report.failures.push(FaceConformanceFailure::ReturnedError {
+                    case: "clip-plane claim",
+                    error: HiddenLineError::request(GeomError::InvalidInput(format!(
+                        "clip-plane suite: {clip}"
+                    ))),
+                });
+            }
         }
         if provider.supports_occlusion(Occlusion::SeeThrough) {
             let see_through = SeeThroughConformanceSuite::run_faces(&provider);
@@ -423,6 +425,23 @@ fn behind_order(
         .unwrap_or_else(|| a.len().cmp(&b.len()))
 }
 
+fn is_cap(source: FaceSource) -> bool {
+    matches!(source, FaceSource::Cap | FaceSource::ClipCap)
+}
+
+/// Whether the view has the plane that would leave the cap `source` of `mesh`.
+fn may_cap(
+    request: &VisibleFaceRequest<'_>,
+    mesh: &HiddenLineMesh<'_>,
+    source: FaceSource,
+) -> bool {
+    let plane = match source {
+        FaceSource::ClipCap => request.view.clip.is_some(),
+        _ => request.view.near.is_some(),
+    };
+    plane && mesh.role == MeshRole::Solid
+}
+
 /// Why the `behind` list of `region` breaks the stack rules of ADR 0111, or
 /// `None`. The registry checks the structure only: what is behind a region
 /// depends on the geometry.
@@ -440,7 +459,7 @@ fn behind_fault(
         }
         _ => false,
     };
-    if region.source == FaceSource::Cap || !entry.occlusion.has_see_through() || opaque_group {
+    if is_cap(region.source) || !entry.occlusion.has_see_through() || opaque_group {
         return Some("an opaque region lists surfaces behind it");
     }
     let mut previous: Option<(u32, usize, FaceSource)> = None;
@@ -463,14 +482,12 @@ fn behind_fault(
         }
         // What occludes ends the stack: a cap, or a mesh with no see-through
         // triangle, lies in the last layer only.
-        let occludes = surface.source == FaceSource::Cap || !mesh.occlusion.has_see_through();
+        let occludes = is_cap(surface.source) || !mesh.occlusion.has_see_through();
         if occludes && surface.layer != last.layer {
             return Some("an occluding surface behind a region is not in the last layer");
         }
-        if surface.source == FaceSource::Cap
-            && (mesh.role != MeshRole::Solid || request.view.near.is_none())
-        {
-            return Some("a cap behind a region of a mesh that is not a solid cut by a near plane");
+        if is_cap(surface.source) && !may_cap(request, mesh, surface.source) {
+            return Some("a cap behind a region of a mesh that is not a solid cut by its plane");
         }
         previous = Some(key);
     }
@@ -547,10 +564,10 @@ fn validate_outcome(
                     return Err(violation("region triangle is not in the region's group"));
                 }
             }
-            FaceSource::Cap => {
-                if entry.role != MeshRole::Solid || request.view.near.is_none() {
+            FaceSource::Cap | FaceSource::ClipCap => {
+                if !may_cap(request, entry, region.source) {
                     return Err(violation(
-                        "cap region of a mesh that is not a solid cut by a near plane",
+                        "cap region of a mesh that is not a solid cut by its plane",
                     ));
                 }
                 if !region.triangles.is_empty() {

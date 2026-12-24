@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `cut_lines` lists the edge two caps of a solid share where a near depth and a clip plane both cut it (#476).
+- `ScalarVisibleFaces` cuts by a view's clip plane.
+
 ## [0.1.10] - 2026-12-24
 
 ### Added

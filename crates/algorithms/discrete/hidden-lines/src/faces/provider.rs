@@ -8,7 +8,7 @@ use axiolid_contracts::{
 };
 use axiolid_exact_arrangement::{arrange, PairBudget, Segment};
 use axiolid_mesh_hidden_lines_contract::{
-    FaceGroups, HiddenLineError, MeshVisibleFaces, Occlusion, VisibleFaceEvidence,
+    FaceGroups, FaceSource, HiddenLineError, MeshVisibleFaces, Occlusion, VisibleFaceEvidence,
     VisibleFaceOutcome, VisibleFaceRequest,
 };
 
@@ -16,11 +16,11 @@ use super::intersect::intersection_segments;
 use super::label::label_piece;
 use super::points::Points;
 use super::regions::{build, OutputLimits};
-use super::segments::{clip_segments, crop_segments, edge_segments, PAIRS};
+use super::segments::{cap_edge_segments, clip_segments, crop_segments, edge_segments, PAIRS};
 use super::{Faces, Work};
 use crate::broad::{Broad, BroadPhase};
 use crate::prepare::{prepare, Prepared, ResourceNames, SharedLimits};
-use crate::view::require_plain;
+use crate::view::require_parallel;
 
 /// Bytes of scratch per source triangle that the provider declares.
 const SCRATCH_PER_ELEMENT: usize = 3072;
@@ -43,7 +43,9 @@ const SCRATCH_PER_ELEMENT: usize = 3072;
 /// area and makes no region. A near plane that cuts a
 /// [`MeshRole::Solid`](axiolid_mesh_hidden_lines_contract::MeshRole::Solid)
 /// leaves a [`FaceSource::Cap`](axiolid_mesh_hidden_lines_contract::FaceSource::Cap)
-/// region. A region that collapses under rounding is dropped and counted in
+/// region, and so does the view's clip plane a
+/// [`FaceSource::ClipCap`](axiolid_mesh_hidden_lines_contract::FaceSource::ClipCap)
+/// region where it is seen from its removed side. A region that collapses under rounding is dropped and counted in
 /// the evidence, never refused.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ScalarVisibleFaces;
@@ -76,6 +78,10 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_clip(&self) -> bool {
+        true
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -85,7 +91,7 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_plain(&request.view, Self::ID, Operation::MeshVisibleFaces)?;
+        require_parallel(&request.view, Self::ID, Operation::MeshVisibleFaces)?;
         run(BroadPhase::Tree, true, request, options)
     }
 }
@@ -114,6 +120,10 @@ impl MeshVisibleFaces for ScanVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_clip(&self) -> bool {
+        true
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -123,7 +133,7 @@ impl MeshVisibleFaces for ScanVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_plain(
+        require_parallel(
             &request.view,
             self.descriptor().id,
             Operation::MeshVisibleFaces,
@@ -158,6 +168,10 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_clip(&self) -> bool {
+        true
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -167,7 +181,7 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_plain(
+        require_parallel(
             &request.view,
             self.descriptor().id,
             Operation::MeshVisibleFaces,
@@ -243,9 +257,18 @@ fn run(
         &mut segments,
     )?;
     clip_segments(&faces, &mut points, &mut work, options, &mut segments)?;
+    let per_element = SCRATCH_PER_ELEMENT.saturating_mul(*total_triangles);
+    cap_edge_segments(
+        &faces,
+        request.meshes,
+        &mut points,
+        per_element,
+        &mut work,
+        options,
+        &mut segments,
+    )?;
     crop_segments(&faces, &mut points, &mut segments)?;
     let outline_segments = segments.len();
-    let per_element = SCRATCH_PER_ELEMENT.saturating_mul(*total_triangles);
     intersection_segments(
         &faces,
         &mut points,
@@ -304,7 +327,7 @@ fn run(
     evidence.regions = regions.len();
     evidence.cap_regions = regions
         .iter()
-        .filter(|r| r.source == axiolid_mesh_hidden_lines_contract::FaceSource::Cap)
+        .filter(|r| matches!(r.source, FaceSource::Cap | FaceSource::ClipCap))
         .count();
     evidence.snap_displacement = built.snap_displacement;
     evidence.rerouted_edges = built.rerouted_edges;

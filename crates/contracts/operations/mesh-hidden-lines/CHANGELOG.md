@@ -9,14 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `CutLineSource::CapEdge`: the edge the caps in the near plane and the clip plane share inside a solid (#476).
+- `FaceSource::ClipCap`: a cap in the clip plane as a visible region. `ClipConformanceSuite::run_faces`.
+
 ## [0.1.11] - 2026-12-24
 
 ### Added
 
 - `View::with_clip` and `ClipPlane`: a plane lying any way that cuts the scene, with caps, besides the depths
   (#476). `supports_clip` on both traits says whether a provider cuts by it, `false` by default.
-- `CutLineSource::ClipCap`: the outline of a cap in that plane. `CutLineSource::CapEdge`: the edge it shares with a
-  cap at the near depth.
+- `CutLineSource::ClipCap`: the outline of a cap in that plane.
 - `conformance::clip::ClipConformanceSuite`.
 
 ## [0.1.10] - 2026-12-24

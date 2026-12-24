@@ -533,6 +533,11 @@ pub(super) fn check_shape(
                     detail.get_or_insert("cap lists triangles".into());
                 }
             }
+            // No scene of this suite has a clip plane.
+            FaceSource::ClipCap => {
+                caps += 1;
+                detail.get_or_insert("cap in a clip plane the view has not".into());
+            }
         }
         if let Some((prev_mesh, prev_source, prev_outer)) = previous {
             let order = prev_mesh

@@ -14,24 +14,20 @@ use axiolid_guarantees::Sign;
 use axiolid_mesh_hidden_lines_contract::{ClipPlane, HiddenLineError, View, ViewProjection};
 
 /// The refusal of a view this crate does not draw, by name. The providers
-/// leave `supports_projection` and `supports_clip` at their defaults, so a registry does not reach
+/// leave `supports_projection` at its default, so a registry does not reach
 /// them with such a view (ADR 0107); a direct call is refused here.
-pub(crate) fn require_plain(
+pub(crate) fn require_parallel(
     view: &View,
     backend: BackendId,
     operation: Operation,
 ) -> Result<(), HiddenLineError> {
-    let input = if view.projection != ViewProjection::Orthographic {
-        "perspective view"
-    } else if view.clip.is_some() {
-        "view with a clip plane"
-    } else {
+    if view.projection == ViewProjection::Orthographic {
         return Ok(());
-    };
+    }
     Err(GeomError::UnsupportedInput {
         backend,
         operation,
-        input,
+        input: "perspective view",
     }
     .into())
 }

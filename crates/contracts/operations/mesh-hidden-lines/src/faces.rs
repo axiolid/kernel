@@ -107,7 +107,7 @@ impl FaceGroups<'_> {
 
 /// What a visible region is a region of.
 ///
-/// The derived order puts every `Group` before `Cap`.
+/// The derived order puts every `Group` before `Cap`, and that before `ClipCap`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FaceSource {
@@ -117,6 +117,10 @@ pub enum FaceSource {
     /// depth `near` covering the image points whose point in that plane lies
     /// inside the solid. A drawing fills it with the cut pattern.
     Cap,
+    /// As [`Cap`](Self::Cap), in the view's clip plane
+    /// ([`View::with_clip`](crate::View::with_clip)) where that is seen from its
+    /// removed side.
+    ClipCap,
 }
 
 /// Hard bounds for one visible-face request.
@@ -334,7 +338,7 @@ pub struct VisibleFaceEvidence {
     pub exact_escalations: usize,
     /// Output regions.
     pub regions: usize,
-    /// Output regions whose source is [`FaceSource::Cap`].
+    /// Output regions whose source is [`FaceSource::Cap`] or [`FaceSource::ClipCap`].
     pub cap_regions: usize,
     /// Bound, in the maximum norm of the image, on how far snap rounding
     /// moved region boundaries (ADR 0100): an image point farther than this
@@ -422,7 +426,8 @@ impl VisibleFaceOutcome {
 /// Provider obligations beyond the types:
 ///
 /// - a [`FaceSource::Cap`] region exists only for a [`MeshRole::Solid`](crate::MeshRole::Solid) that
-///   `view.near` cuts, and has no `triangles`;
+///   `view.near` cuts, a [`FaceSource::ClipCap`] region only for one that `view.clip` cuts, and neither
+///   has `triangles`;
 /// - regions of one source never overlap; regions of different sources
 ///   overlap only where they tie in depth, and a drawing that composites the
 ///   `behind` lists paints one of the tied regions only;

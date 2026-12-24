@@ -3,7 +3,8 @@
 Each mutant forgets the plane for one question, or asks it on the wrong side, and must turn a test red.
 
 Not probed: on which side a corner on the near plane counts for the edge two caps share. A face in the near plane
-that the clip plane cuts has that very line as its outline, which is taken out, so both ways draw the same.
+that the clip plane cuts has that very line as its outline, which is taken out, so both ways draw the same. Nor that
+visible faces skip the caps of a plane seen from its kept side: the rest of the solid is in front of them.
 """
 import probe_lib
 
@@ -13,6 +14,11 @@ C = "crates/algorithms/discrete/hidden-lines/src/caps.rs"
 V = "crates/algorithms/discrete/hidden-lines/src/view.rs"
 P = "crates/algorithms/discrete/hidden-lines/src/provider.rs"
 K = "crates/algorithms/discrete/hidden-lines/src/cuts.rs"
+L = "crates/algorithms/discrete/hidden-lines/src/faces/label.rs"
+G = "crates/algorithms/discrete/hidden-lines/src/faces/segments.rs"
+N = "crates/algorithms/discrete/hidden-lines/src/faces/side.rs"
+F = "crates/algorithms/discrete/hidden-lines/src/faces.rs"
+FACES = ["-p", "axiolid-hidden-lines", "--test", "faces_clip_plane"]
 TESTS = ["-p", "axiolid-hidden-lines", "--test", "clip_plane"]
 
 MUTANTS = [
@@ -31,6 +37,17 @@ MUTANTS = [
     ("edges of two caps left out", P, "                found.extend(edges);\n", "                drop(edges);\n", TESTS),
     ("a corner on the clip plane goes with its edge", K, "let kept = ordering(here.sign())? == Ordering::Greater;", "let kept = ordering(here.sign())?.then(ordering(cp.sign())?) == Ordering::Greater;", TESTS),
     ("an outline on the shared edge is drawn twice", K, "if a.in_line(first, last)? && b.in_line(first, last)? {", "if false && b.in_line(first, last)? {", TESTS),
+    ("faces: removed triangles seen", L, "            kept = both(kept, not(signs, wrong));", "            let _ = (signs, wrong);", FACES),
+    ("faces: the near cap where the plane took it", L, "            asked = both(asked, not(signs, wrong));", "            let _ = (signs, wrong);", FACES),
+    ("faces: the plane's cap beyond the near depth", L, "asked = both(asked, signs.map(|sign| sign == Ordering::Greater));", "let _ = signs;", FACES),
+    ("faces: two caps in one plane", L, "asked = both(asked, signs.map(|sign| sign == Ordering::Greater));", "asked = both(asked, not(signs, Ordering::Less));", FACES),
+    ("faces: the plane's cap beyond the far depth", L, "            let signs = signs_at(beside, &plane.above(far), &mut work.escalations)?;\n            asked = both(asked, not(signs, Ordering::Less));", "            let _ = far;", FACES),
+    ("faces: no outline of the plane's caps", G, "(faces.clip, faces.covers(t) || in_clip_cap[t])", "(faces.clip, faces.covers(t))", FACES),
+    ("faces: triangles not cut", G, "(faces.clip, faces.covers(t) || in_clip_cap[t])", "(faces.clip, in_clip_cap[t])", FACES),
+    ("faces: caps do not end at the near depth", G, "        faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),", "        None,", FACES),
+    ("faces: caps do not end at the far depth", G, "        faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),", "        None,", FACES),
+    ("faces: a plane seen edge-on left out", F, "                None => faces.crop.push(Form::of_clip(row)),", "                None => {}", FACES),
+    ("faces: the plane's other sense", N, "sign => sign == Sign::Negative,", "sign => sign == Sign::Positive,", FACES),
 ]
 
 probe_lib.main(MUTANTS, timeout=300, reject_uncompiled=True, baseline=True)
