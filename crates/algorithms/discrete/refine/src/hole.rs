@@ -31,29 +31,38 @@
 //!
 //! # Refusals
 //!
-//! A boundary loop whose projection onto its own mean plane (the Newell
-//! normal's) is not a simple polygon is refused: such a loop either
-//! crosses itself or folds over, and the minimum-weight triangulation of
-//! it would fold too. This is conservative. A strongly curved hole, for
-//! example a slot wrapping more than halfway round a cylinder, projects
-//! onto itself and is refused although it could be filled. Intersections
-//! between the finished patch and the rest of the mesh are not checked;
-//! run `axiolid-heal`'s `self_intersections` on the result when that
-//! matters.
+//! The finished patch is checked, exactly, against itself and against the mesh
+//! around it (`axiolid-heal`'s `self_intersections`), and refused where they
+//! cross. Two faces that share a vertex are not told to cross there, nor by
+//! folding over each other. A loop that overlaps itself seen along its mean
+//! normal, such as a slot round most of a cylinder, is filled like any other;
+//! only if its patch crosses is the loop named as the reason.
+//!
+//! # Large holes
+//!
+//! Up to [`WHOLE_LOOP`] boundary vertices the largest dihedral angle is the
+//! exact minimum. A larger loop is first divided by short diagonals, neither
+//! part under a quarter of the loop, and each part is triangulated to its own
+//! minimum, so the whole is near the minimum and not at it.
 //!
 //! Every refusal leaves the mesh unchanged: the work happens on a copy that
 //! replaces the mesh only on success.
 
 use core::f64::consts::PI;
+use std::collections::HashMap;
 
 use axiolid_contracts::Sign;
-use axiolid_core::{Point2, Point3, Scalar, Vec3};
+use axiolid_core::{Aabb, Point2, Point3, Scalar, Vec3};
 use axiolid_mesh::halfedge::{
     EdgeId, FaceId, HalfedgeEditError, HalfedgeId, HalfedgeMesh, VertexId,
 };
+use axiolid_mesh::TriMesh;
 use axiolid_predicates::orient2d;
 
-use crate::fair::{fair, FairError, FairOptions, FairReport};
+use crate::fair::{fair, FairError, FairOptions, FairReport, FairingOrder};
+
+/// The largest loop triangulated in one piece; see the [module](self).
+pub const WHOLE_LOOP: usize = 200;
 
 /// Options of [`fill_hole`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,8 +77,9 @@ pub struct HoleFillOptions {
     /// Fair the new interior vertices; `None` leaves them where refinement
     /// put them (on the flat initial triangulation).
     pub fairing: Option<FairOptions>,
-    /// Largest hole accepted, in boundary vertices. The triangulation costs
-    /// `O(n^4)` time and `O(n^3)` memory: about 30 MB at the default 200.
+    /// Largest hole accepted, in boundary vertices: 5000 by default. Up to
+    /// [`WHOLE_LOOP`] the triangulation costs `O(n^4)` time and `O(n^3)`
+    /// memory, about 30 MB there; larger loops are divided first.
     pub max_boundary_vertices: usize,
     /// Largest number of new vertices refinement may add.
     pub max_new_vertices: usize,
@@ -81,7 +91,7 @@ impl Default for HoleFillOptions {
             refine: true,
             density: core::f64::consts::SQRT_2,
             fairing: Some(FairOptions::default()),
-            max_boundary_vertices: 200,
+            max_boundary_vertices: 5000,
             max_new_vertices: 1_000_000,
         }
     }
@@ -131,8 +141,8 @@ pub enum HoleFillError {
     /// finite), so it has no mean plane.
     #[error("hole boundary spans no area")]
     DegenerateBoundary,
-    /// The boundary loop, projected onto its mean plane, crosses or touches
-    /// itself. Positions are indices into the loop starting at the given
+    /// The patch crosses itself or the mesh, and the boundary loop, projected
+    /// onto its mean plane, crosses or touches itself. Positions are indices into the loop starting at the given
     /// halfedge.
     #[error("hole boundary edges {first} and {second} cross in projection")]
     SelfIntersectingBoundary {
@@ -140,6 +150,12 @@ pub enum HoleFillError {
         first: usize,
         /// Position of the other.
         second: usize,
+    },
+    /// The patch crosses itself or the mesh around the hole.
+    #[error("the patch crosses itself or the mesh in {pairs} pairs of faces")]
+    Crossing {
+        /// How many pairs of faces cross, at least one of each in the patch.
+        pairs: usize,
     },
     /// Every triangulation of the loop needs a degenerate triangle or an
     /// edge the mesh already has.
@@ -204,17 +220,28 @@ pub fn fill_hole(
     }
     let corners: Vec<VertexId> = loop_halfedges.iter().map(|&h| mesh.source(h)).collect();
     let points: Vec<Point3> = corners.iter().map(|&v| mesh.position(v)).collect();
-    require_simple_projection(&points)?;
+    let projection = Projection::new(&points)?;
+    let overlap = projection.overlap();
 
-    let plan = triangulate(mesh, &loop_halfedges, &corners, &points)?;
-    let max_dihedral = plan.max_dihedral();
+    // Normal of the face across each boundary edge `i -> i + 1`.
+    let outside = loop_halfedges.iter().map(|&h| {
+        let f = mesh
+            .face(mesh.opposite(h))
+            .expect("an edge never has a boundary on both sides");
+        face_normal(mesh, f)
+    });
+    let flat = overlap.is_none().then_some(projection.flat.as_slice());
+    let tiling = tile(mesh, &corners, &points, outside.collect(), flat)?;
+    let max_dihedral = tiling.cos.clamp(-1.0, 1.0).acos();
     // Scale of each boundary vertex, read before the patch adds edges.
     let boundary_sigma: Vec<Scalar> = corners.iter().map(|&v| mean_edge_length(mesh, v)).collect();
 
     let mut work = mesh.clone();
     let first_face = work.fill_hole(boundary)?;
     let mut patch = PatchFaces::new(first_face);
-    insert_diagonals(&mut work, &mut patch, &corners, &plan)?;
+    for &(a, b) in &tiling.diagonals {
+        connect(&mut work, &mut patch, corners[a], corners[b])?;
+    }
 
     let mut new_vertices = Vec::new();
     if options.refine {
@@ -232,10 +259,26 @@ pub fn fill_hole(
     }
     let fairing = match options.fairing {
         Some(fair_options) if !new_vertices.is_empty() => {
+            if fair_options.order == FairingOrder::Triharmonic {
+                // It continues the curvature of the patch as it lies, and
+                // the flat one has none.
+                let first = FairOptions {
+                    order: FairingOrder::Biharmonic,
+                    ..fair_options
+                };
+                fair(&mut work, &new_vertices, &first)?;
+            }
             Some(fair(&mut work, &new_vertices, &fair_options)?)
         }
         _ => None,
     };
+    let pairs = crossings(&work, &patch);
+    if pairs > 0 {
+        return Err(match overlap {
+            Some((first, second)) => HoleFillError::SelfIntersectingBoundary { first, second },
+            None => HoleFillError::Crossing { pairs },
+        });
+    }
     *mesh = work;
     new_vertices.sort_unstable();
     Ok(HoleFillReport {
@@ -280,53 +323,103 @@ impl PatchFaces {
     }
 }
 
-// ---- step 0: the loop must project to a simple polygon --------------------
-
-fn require_simple_projection(points: &[Point3]) -> Result<(), HoleFillError> {
-    let n = points.len();
-    let centroid = points.iter().fold(Vec3::ZERO, |s, &p| s + p) / n as Scalar;
-    let mut normal = Vec3::ZERO;
-    for i in 0..n {
-        let a = points[i] - centroid;
-        let b = points[(i + 1) % n] - centroid;
-        normal += a.cross(b);
+/// How many pairs of faces cross, one of each in the patch at least.
+fn crossings(mesh: &HalfedgeMesh, patch: &PatchFaces) -> usize {
+    let corners = |f: FaceId| mesh.face_vertices(f).collect::<Vec<_>>();
+    let bounds = |f: FaceId| {
+        let mut points = mesh.face_vertices(f).map(|v| mesh.position(v));
+        let mut out = Aabb::from_point(points.next().unwrap_or_default());
+        points.for_each(|p| out.extend(p));
+        out
+    };
+    let faces = patch.sorted();
+    let Some((&first, rest)) = faces.split_first() else {
+        return 0;
+    };
+    let mut all = bounds(first);
+    for &f in rest {
+        let b = bounds(f);
+        all.extend(b.min);
+        all.extend(b.max);
     }
-    let length = normal.length();
-    if !(length.is_finite() && length > 0.0) {
-        return Err(HoleFillError::DegenerateBoundary);
-    }
-    let normal = normal / length;
-    let u = normal.any_orthonormal_vector();
-    let v = normal.cross(u);
-    let flat: Vec<Point2> = points
-        .iter()
-        .map(|&p| {
-            let d = p - centroid;
-            Point2::new(d.dot(u), d.dot(v))
-        })
-        .collect();
-    for i in 0..n {
-        let (a, b) = (flat[i], flat[(i + 1) % n]);
-        for j in (i + 1)..n {
-            let (c, d) = (flat[j], flat[(j + 1) % n]);
-            let adjacent = j == i + 1 || (i == 0 && j == n - 1);
-            let crossing = if adjacent {
-                // Neighbouring edges share a corner; they intersect
-                // elsewhere only by folding back along one line.
-                let (shared, p, q) = if j == i + 1 { (b, a, d) } else { (a, b, c) };
-                n > 3 && side(p, shared, q) == 0 && (p - shared).dot(q - shared) > 0.0
-            } else {
-                segments_meet(a, b, c, d)
-            };
-            if crossing {
-                return Err(HoleFillError::SelfIntersectingBoundary {
-                    first: i,
-                    second: j,
-                });
-            }
+    // The patch first, then whatever of the mesh comes near it.
+    let near = mesh
+        .faces()
+        .filter(|&f| !patch.contains(Some(f)) && bounds(f).intersects(&all));
+    let mut indices = Vec::new();
+    let mut own = 0;
+    for (k, f) in faces.iter().copied().chain(near).enumerate() {
+        let ring = corners(f);
+        for t in 1..ring.len() - 1 {
+            indices.extend([ring[0], ring[t], ring[t + 1]].map(|v| v.index() as u32));
+        }
+        if k < faces.len() {
+            own = indices.len() / 3;
         }
     }
-    Ok(())
+    let triangles = TriMesh::new(mesh.positions().to_vec(), indices);
+    let pairs = axiolid_heal::self_intersections(&triangles);
+    pairs.iter().filter(|p| (p.first as usize) < own).count()
+}
+
+// ---- step 0: the loop seen along its mean normal --------------------------
+
+/// The loop in its mean plane.
+struct Projection {
+    flat: Vec<Point2>,
+}
+
+impl Projection {
+    fn new(points: &[Point3]) -> Result<Self, HoleFillError> {
+        let n = points.len();
+        let centroid = points.iter().fold(Vec3::ZERO, |s, &p| s + p) / n as Scalar;
+        let mut normal = Vec3::ZERO;
+        for i in 0..n {
+            let a = points[i] - centroid;
+            let b = points[(i + 1) % n] - centroid;
+            normal += a.cross(b);
+        }
+        let length = normal.length();
+        if !(length.is_finite() && length > 0.0) {
+            return Err(HoleFillError::DegenerateBoundary);
+        }
+        let normal = normal / length;
+        let u = normal.any_orthonormal_vector();
+        let v = normal.cross(u);
+        let flat: Vec<Point2> = points
+            .iter()
+            .map(|&p| {
+                let d = p - centroid;
+                Point2::new(d.dot(u), d.dot(v))
+            })
+            .collect();
+        Ok(Self { flat })
+    }
+
+    /// Two edges that cross or touch but as neighbours, if there are any.
+    fn overlap(&self) -> Option<(usize, usize)> {
+        let flat = &self.flat;
+        let n = flat.len();
+        for i in 0..n {
+            let (a, b) = (flat[i], flat[(i + 1) % n]);
+            for j in (i + 1)..n {
+                let (c, d) = (flat[j], flat[(j + 1) % n]);
+                let adjacent = j == i + 1 || (i == 0 && j == n - 1);
+                let crossing = if adjacent {
+                    // Neighbouring edges share a corner; they intersect
+                    // elsewhere only by folding back along one line.
+                    let (shared, p, q) = if j == i + 1 { (b, a, d) } else { (a, b, c) };
+                    n > 3 && side(p, shared, q) == 0 && (p - shared).dot(q - shared) > 0.0
+                } else {
+                    segments_meet(a, b, c, d)
+                };
+                if crossing {
+                    return Some((i, j));
+                }
+            }
+        }
+        None
+    }
 }
 
 /// Exact orientation sign of `c` against `a -> b`: 1, -1 or 0.
@@ -353,7 +446,138 @@ fn segments_meet(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
         || (o4 == 0 && within(c, d, b))
 }
 
-// ---- step 1: minimum-weight triangulation ---------------------------------
+// ---- step 1: the triangles ------------------------------------------------
+
+/// The loop's triangulation.
+struct Tiling {
+    /// Cosine of the largest dihedral angle.
+    cos: Scalar,
+    /// The diagonals as positions in the loop, each inside what those before
+    /// it leave.
+    diagonals: Vec<(usize, usize)>,
+}
+
+/// Triangulate a loop, divided first if it is large. `flat` is the loop in
+/// its mean plane, if it does not overlap itself there.
+fn tile(
+    mesh: &HalfedgeMesh,
+    corners: &[VertexId],
+    points: &[Point3],
+    outside: Vec<Vec3>,
+    flat: Option<&[Point2]>,
+) -> Result<Tiling, HoleFillError> {
+    let n = corners.len();
+    let mut diagonals = Vec::new();
+    let mut parts = Vec::new();
+    let mut waiting = vec![(0..n).collect::<Vec<usize>>()];
+    while let Some(part) = waiting.pop() {
+        if part.len() <= WHOLE_LOOP {
+            parts.push(part);
+            continue;
+        }
+        let (i, k) = divide(mesh, corners, points, &part, flat)
+            .ok_or(HoleFillError::NoValidTriangulation)?;
+        diagonals.push((part[i], part[k]));
+        let rest = part[k..].iter().chain(&part[..=i]).copied().collect();
+        waiting.push(rest);
+        waiting.push(part[i..=k].to_vec());
+    }
+    // Normals across dividing diagonals, once the part there is known.
+    let mut across: HashMap<(usize, usize), Vec3> = HashMap::new();
+    let mut cos: Scalar = 1.0;
+    for part in parts {
+        let m = part.len();
+        let edges = |s: usize| (part[s], part[(s + 1) % m]);
+        let beyond: Vec<Option<Vec3>> = (0..m)
+            .map(|s| {
+                let (a, b) = edges(s);
+                if (a + 1) % n == b {
+                    Some(outside[a])
+                } else {
+                    across.get(&(b, a)).copied()
+                }
+            })
+            .collect();
+        let own_corners: Vec<VertexId> = part.iter().map(|&a| corners[a]).collect();
+        let own_points: Vec<Point3> = part.iter().map(|&a| points[a]).collect();
+        let plan = triangulate(mesh, &own_corners, &own_points, &beyond)?;
+        cos = cos.min(plan.cell(0, m - 1, 0).weight.cos);
+        let mut stack = vec![(0, m - 1, 0)];
+        while let Some((i, k, j)) = stack.pop() {
+            let a = plan.cell(i, k, j).apex as usize;
+            let normal = unit_normal(own_points[i], own_points[a], own_points[k]);
+            for (from, to) in [(i, a), (a, k), (k, i)] {
+                across.extend(normal.map(|normal| ((part[from], part[to]), normal)));
+            }
+            for (from, to, above) in [(i, a, k), (a, k, i)] {
+                if to - from >= 2 {
+                    diagonals.push((part[from], part[to]));
+                    stack.push((from, to, above));
+                }
+            }
+        }
+    }
+    Ok(Tiling { cos, diagonals })
+}
+
+/// Diagonals tried from each corner before a large loop is given up.
+const TRIED: usize = 8;
+
+/// The shortest diagonal of a part that leaves no less than a quarter of it on
+/// either side, and lies inside it in the mean plane where that tells.
+fn divide(
+    mesh: &HalfedgeMesh,
+    corners: &[VertexId],
+    points: &[Point3],
+    part: &[usize],
+    flat: Option<&[Point2]>,
+) -> Option<(usize, usize)> {
+    let m = part.len();
+    let least = m / 4;
+    let mut candidates = Vec::with_capacity(TRIED * m);
+    for i in 0..m {
+        let mut from: Vec<(Scalar, usize, usize)> = (i + least..m.min(i + m - least + 1))
+            .map(|k| (points[part[i]].distance_squared(points[part[k]]), i, k))
+            .collect();
+        let by = |a: &(Scalar, usize, usize), b: &(Scalar, usize, usize)| {
+            a.0.total_cmp(&b.0).then(a.2.cmp(&b.2))
+        };
+        if from.len() > TRIED {
+            from.select_nth_unstable_by(TRIED - 1, by);
+            from.truncate(TRIED);
+        }
+        candidates.extend(from);
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let fits = |&(long, i, k): &(Scalar, usize, usize)| {
+        long > 0.0
+            && mesh
+                .find_halfedge(corners[part[i]], corners[part[k]])
+                .is_none()
+            && flat.is_none_or(|flat| inside(flat, part, i, k))
+    };
+    candidates.iter().find(|c| fits(c)).map(|&(_, i, k)| (i, k))
+}
+
+/// Whether the diagonal of a simple polygon lies inside it. The loop runs
+/// counter-clockwise about its Newell normal.
+fn inside(flat: &[Point2], part: &[usize], i: usize, k: usize) -> bool {
+    let m = part.len();
+    let at = |s: usize| flat[part[s % m]];
+    let (a, b) = (at(i), at(k));
+    let (before, after) = (at(i + m - 1), at(i + 1));
+    let within = if side(before, a, after) > 0 {
+        side(a, b, before) > 0 && side(b, a, after) > 0
+    } else {
+        !(side(a, b, after) >= 0 && side(b, a, before) >= 0)
+    };
+    within
+        && (0..m)
+            .filter(|&s| ![s, (s + 1) % m].iter().any(|e| *e == i || *e == k))
+            .all(|s| !segments_meet(a, b, at(s), at(s + 1)))
+}
+
+// Minimum-weight triangulation.
 //
 // Liepa's and CGAL's recurrence weighs a sub-polygon `i..=k` by its own
 // best triangulation and only then compares its top triangle with the
@@ -430,14 +654,6 @@ impl Plan {
     fn cell(&self, i: usize, k: usize, j: usize) -> Cell {
         self.cells[self.slot(i, k, j)]
     }
-
-    fn max_dihedral(&self) -> Scalar {
-        self.cell(0, self.n - 1, 0)
-            .weight
-            .cos
-            .clamp(-1.0, 1.0)
-            .acos()
-    }
 }
 
 fn unit_normal(a: Point3, b: Point3, c: Point3) -> Option<Vec3> {
@@ -466,23 +682,17 @@ fn face_normal(mesh: &HalfedgeMesh, f: FaceId) -> Vec3 {
     normal.normalize_or_zero()
 }
 
+/// The best triangulation of a loop, given the normal across each edge
+/// `i -> i + 1` where it is known.
 fn triangulate(
     mesh: &HalfedgeMesh,
-    loop_halfedges: &[HalfedgeId],
     corners: &[VertexId],
     points: &[Point3],
+    outside: &[Option<Vec3>],
 ) -> Result<Plan, HoleFillError> {
     let n = corners.len();
-    // Normal of the face across each boundary edge `i -> i + 1`.
-    let outside: Vec<Vec3> = loop_halfedges
-        .iter()
-        .map(|&h| {
-            let f = mesh
-                .face(mesh.opposite(h))
-                .expect("an edge never has a boundary on both sides");
-            face_normal(mesh, f)
-        })
-        .collect();
+    // Across an edge to a part not triangulated yet nothing is known.
+    let bend = |normal: Vec3, edge: usize| outside[edge].map_or(1.0, |o| normal.dot(o));
     let mut offset = vec![0usize; n * n];
     let mut total = 0;
     for span in 2..n {
@@ -510,7 +720,7 @@ fn triangulate(
             }
             above.clear();
             if closing {
-                above.push((0, Some(outside[n - 1])));
+                above.push((0, Some(Vec3::ZERO)));
             } else {
                 for j in (0..i).chain(k + 1..n) {
                     let normal = if j < i {
@@ -529,7 +739,7 @@ fn triangulate(
                 // above it.
                 let left = if m == i + 1 {
                     Weight {
-                        cos: tn.dot(outside[i]),
+                        cos: bend(tn, i),
                         area: 0.0,
                     }
                 } else {
@@ -537,7 +747,7 @@ fn triangulate(
                 };
                 let right = if k == m + 1 {
                     Weight {
-                        cos: tn.dot(outside[m]),
+                        cos: bend(tn, m),
                         area: 0.0,
                     }
                 } else {
@@ -558,7 +768,11 @@ fn triangulate(
                 for &(j, normal) in &above {
                     let Some(normal) = normal else { continue };
                     let candidate = Weight {
-                        cos: below.cos.min(tn.dot(normal)),
+                        cos: below.cos.min(if closing {
+                            bend(tn, n - 1)
+                        } else {
+                            tn.dot(normal)
+                        }),
                         area: below.area,
                     };
                     let slot = plan.slot(i, k, j);
@@ -577,28 +791,6 @@ fn triangulate(
         return Err(HoleFillError::NoValidTriangulation);
     }
     Ok(plan)
-}
-
-/// Turn the face that closes the hole into the planned triangles.
-fn insert_diagonals(
-    mesh: &mut HalfedgeMesh,
-    patch: &mut PatchFaces,
-    corners: &[VertexId],
-    plan: &Plan,
-) -> Result<(), HoleFillError> {
-    let n = corners.len();
-    // Diagonal and the apex above it.
-    let mut stack = vec![(0usize, n - 1, 0usize)];
-    while let Some((i, k, j)) = stack.pop() {
-        let m = plan.cell(i, k, j).apex as usize;
-        for (a, b, above) in [(i, m, k), (m, k, i)] {
-            if b - a >= 2 {
-                connect(mesh, patch, corners[a], corners[b])?;
-                stack.push((a, b, above));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Join two corners of one patch face by a diagonal.

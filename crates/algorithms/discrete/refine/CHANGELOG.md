@@ -9,6 +9,24 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `FairingOrder::Triharmonic`: fairing that continues the curvature of the surroundings. A cap cut from a
+  ball comes out 4 to 26 times nearer to the ball than by the biharmonic order (#129).
+- `HoleFillError::Crossing`, `WHOLE_LOOP`.
+
+### Changed
+
+- `fill_hole` checks its patch, exactly, against itself and the mesh around it, and refuses one that
+  crosses; before, it was returned (#129).
+- `fill_hole` fills loops that overlap themselves seen along their mean normal, such as a slot round most
+  of a cylinder. `SelfIntersectingBoundary` now says that the patch of such a loop crosses.
+- `fill_hole` takes loops of up to 5000 boundary vertices by default, 200 before; those over 200 are
+  divided first.
+- `fair` stops where rounding of the system's own terms leaves more than the tolerance asked for, and
+  reports the residual; fine patches were refused as not converged.
+- Needs `axiolid-heal`.
+
 ## [0.3.5] - 2026-12-24
 
 ### Added

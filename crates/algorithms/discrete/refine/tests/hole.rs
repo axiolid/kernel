@@ -4,9 +4,10 @@
 
 use axiolid_core::{Point3, Vec3};
 use axiolid_mesh::halfedge::{HalfedgeId, HalfedgeMesh, VertexId};
+use axiolid_mesh::TriMesh;
 use axiolid_refine::{
     fair, fill_hole, FairError, FairOptions, FairingOrder, FairingWeights, HoleFillError,
-    HoleFillOptions,
+    HoleFillOptions, HoleFillReport,
 };
 
 /// `n x n` squares of the unit grid in the plane `z = 0`, each split into
@@ -487,9 +488,9 @@ fn refuses_bad_options_and_oversized_holes() {
 }
 
 #[test]
-fn refuses_a_boundary_that_overlaps_itself_in_projection() {
+fn a_ramp_wound_over_itself_gets_its_underside() {
     // A helical ramp of 1.5 turns: its boundary winds round the axis
-    // one and a half times, so its projection covers itself.
+    // one and a half times, so its projection covers itself. The patch is a second skin.
     let steps = 36u32;
     let mut positions = Vec::new();
     for k in 0..=steps {
@@ -505,11 +506,8 @@ fn refuses_a_boundary_that_overlaps_itself_in_projection() {
         faces.push([i0, o1, i1]);
     }
     let mesh = HalfedgeMesh::from_faces(positions, &faces).expect("manifold strip");
-    let hole = only_hole(&mesh);
-    assert!(matches!(
-        assert_refused_unchanged(&mesh, hole, &HoleFillOptions::default()),
-        HoleFillError::SelfIntersectingBoundary { .. }
-    ));
+    let filled = check_filled(&mesh, only_hole(&mesh), &HoleFillOptions::default());
+    assert!(filled.1.max_dihedral > 3.0, "{}", filled.1.max_dihedral);
 }
 
 #[test]
@@ -945,4 +943,325 @@ fn the_triangulation_minimises_the_largest_dihedral_angle() {
         beat_least_area,
         "no fixture separates the angle from the area"
     );
+}
+
+/// Every triangle of a mesh, for the crossing test.
+fn triangles(mesh: &HalfedgeMesh) -> TriMesh {
+    let mut indices = Vec::new();
+    for f in mesh.faces() {
+        let ring: Vec<u32> = mesh.face_vertices(f).map(|v| v.index() as u32).collect();
+        for t in 1..ring.len() - 1 {
+            indices.extend([ring[0], ring[t], ring[t + 1]]);
+        }
+    }
+    TriMesh::new(mesh.positions().to_vec(), indices)
+}
+
+/// Fill a hole, and check that the loop is gone and nothing crosses.
+fn check_filled(
+    mesh: &HalfedgeMesh,
+    hole: HalfedgeId,
+    options: &HoleFillOptions,
+) -> (HalfedgeMesh, HoleFillReport) {
+    let mut filled = mesh.clone();
+    let report = fill_hole(&mut filled, hole, options).expect("filled");
+    let loops = mesh.boundary_loops().len();
+    assert_eq!(filled.boundary_loops().len(), loops - 1);
+    let all = triangles(&filled);
+    let crossing = if all.indices.len() < 6000 {
+        axiolid_heal::self_intersections_brute_force(&all)
+    } else {
+        axiolid_heal::self_intersections(&all)
+    };
+    assert_eq!(crossing, []);
+    (filled, report)
+}
+
+/// A tube round the z axis with a slot over `open` of its `round` columns.
+fn slotted_tube(round: u32, high: u32, open: u32) -> HalfedgeMesh {
+    let mut positions = Vec::new();
+    for j in 0..=high {
+        for i in 0..round {
+            let a = f64::from(i) / f64::from(round) * std::f64::consts::TAU;
+            positions.push(Point3::new(a.cos(), a.sin(), 0.15 * f64::from(j)));
+        }
+    }
+    let at = |i: u32, j: u32| j * round + i % round;
+    let mut faces = Vec::new();
+    for j in 0..high {
+        for i in 0..round {
+            if i >= open || j < 3 || j + 3 >= high {
+                faces.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+                faces.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+            }
+        }
+    }
+    compact(positions, &faces)
+}
+
+/// A slot round most of a tube, which covers itself seen from the side: the patch goes on round it.
+#[test]
+fn a_slot_round_a_tube_is_filled_round_it() {
+    let mesh = slotted_tube(40, 12, 34);
+    let hole = *mesh
+        .boundary_loops()
+        .iter()
+        .max_by_key(|&&h| mesh.loop_halfedges(h).count())
+        .expect("a slot");
+    let (filled, report) = check_filled(&mesh, hole, &HoleFillOptions::default());
+    assert!(!report.vertices.is_empty());
+    for &v in &report.vertices {
+        let p = filled.position(v);
+        let off = (p.truncate().length() - 1.0).abs();
+        assert!(off < 0.06, "{p}: {off}");
+    }
+}
+
+/// Something in the way of the patch, which touches no vertex of it.
+#[test]
+fn a_patch_through_something_else_is_refused() {
+    let grid = holed_grid(8, 2.0);
+    let mut positions = grid.positions().to_vec();
+    let mut faces: Vec<[u32; 3]> = grid
+        .faces()
+        .map(|f| {
+            let ring: Vec<u32> = grid.face_vertices(f).map(|v| v.index() as u32).collect();
+            [ring[0], ring[1], ring[2]]
+        })
+        .collect();
+    let hole = inner_hole(&grid);
+    let ring: Vec<Point3> = grid
+        .loop_halfedges(hole)
+        .map(|h| grid.position(grid.source(h)))
+        .collect();
+    let middle = ring.iter().fold(Vec3::ZERO, |s, p| s + *p) / ring.len() as f64;
+    for (lift, crosses) in [(0.0, true), (1.0, false)] {
+        let first = positions.len() as u32;
+        let from = middle + Vec3::new(0.013, 0.021, lift - 0.3);
+        positions.extend([
+            from,
+            from + Vec3::new(0.1, 0.0, 0.5),
+            from + Vec3::new(0.0, 0.1, 0.5),
+        ]);
+        let own = faces.len();
+        faces.push([first, first + 1, first + 2]);
+        let mesh = compact(positions.clone(), &faces);
+        let hole = *mesh
+            .boundary_loops()
+            .iter()
+            .find(|&&h| mesh.loop_halfedges(h).count() == ring.len())
+            .expect("the hole");
+        if crosses {
+            assert!(matches!(
+                assert_refused_unchanged(&mesh, hole, &HoleFillOptions::default()),
+                HoleFillError::Crossing { pairs: 1.. }
+            ));
+        } else {
+            check_filled(&mesh, hole, &HoleFillOptions::default());
+        }
+        faces.truncate(own);
+    }
+}
+
+/// A loop whose own edges pass through its patch, however it is laid.
+#[test]
+fn a_loop_whose_patch_must_cross_names_the_loop() {
+    // A band along a trefoil: a disc on a knot always crosses itself.
+    let count = 90_u32;
+    let at = |t: f64| {
+        Point3::new(
+            t.sin() + 2.0 * (2.0 * t).sin(),
+            t.cos() - 2.0 * (2.0 * t).cos(),
+            -(3.0 * t).sin(),
+        )
+    };
+    let mut positions = Vec::new();
+    for k in 0..count {
+        let p = at(f64::from(k) / f64::from(count) * std::f64::consts::TAU);
+        positions.extend([p, p + Vec3::new(0.0, 0.0, 0.2)]);
+    }
+    let mut faces = Vec::new();
+    for k in 0..count {
+        let (a, b) = (2 * k, 2 * ((k + 1) % count));
+        faces.extend([[a, b, b + 1], [a, b + 1, a + 1]]);
+    }
+    let mesh = HalfedgeMesh::from_faces(positions, &faces).expect("a band");
+    for hole in mesh.boundary_loops() {
+        assert!(matches!(
+            assert_refused_unchanged(&mesh, hole, &HoleFillOptions::default()),
+            HoleFillError::SelfIntersectingBoundary { .. }
+        ));
+    }
+}
+
+/// A rim of triangles along a closed line in the plane, whose inside is the hole; its area.
+fn rim(line: &[(f64, f64)]) -> (HalfedgeMesh, HalfedgeId, f64) {
+    let n = line.len();
+    let mut positions: Vec<Point3> = line.iter().map(|&(x, y)| Point3::new(x, y, 0.0)).collect();
+    // The outer ends hang down, so that they are out of each other's way.
+    positions.extend(line.iter().map(|&(x, y)| Point3::new(x, y, -0.2)));
+    let mut faces = Vec::new();
+    for k in 0..n as u32 {
+        let (a, b, n) = (k, (k + 1) % n as u32, n as u32);
+        faces.extend([[a, a + n, b + n], [a, b + n, b]]);
+    }
+    let mesh = HalfedgeMesh::from_faces(positions, &faces).expect("a rim");
+    let hole = *mesh
+        .boundary_loops()
+        .iter()
+        .find(|&&h| mesh.position(mesh.source(h)).z == 0.0)
+        .expect("the upper loop");
+    let area = 0.5
+        * (0..n)
+            .map(|k| {
+                let ((a, b), (c, d)) = (line[k], line[(k + 1) % n]);
+                a * d - b * c
+            })
+            .sum::<f64>();
+    (mesh, hole, area)
+}
+
+/// Loops of more corners than are triangulated in one piece: a gear, a comb and a ball's.
+#[test]
+fn large_holes_are_divided() {
+    let gear: Vec<(f64, f64)> = (0..900)
+        .map(|k| {
+            let a = f64::from(k) / 900.0 * std::f64::consts::TAU;
+            let r = if k / 6 % 2 == 0 { 10.0 } else { 9.0 };
+            (r * a.cos(), r * a.sin())
+        })
+        .collect();
+    let mut comb = Vec::new();
+    for k in 0..120 {
+        let x = f64::from(k);
+        comb.extend([(x, 0.0), (x + 0.5, 0.0), (x + 0.6, 9.0), (x + 0.9, 9.0)]);
+    }
+    comb.extend([(120.0, 0.0), (120.0, 12.0), (0.0, 12.0)]);
+    for (what, line) in [("gear", gear), ("comb", comb)] {
+        let (mesh, hole, area) = rim(&line);
+        let options = HoleFillOptions {
+            refine: false,
+            ..HoleFillOptions::default()
+        };
+        let (filled, report) = check_filled(&mesh, hole, &options);
+        assert_eq!(report.boundary_vertices, line.len());
+        assert_eq!(report.faces.len(), line.len() - 2, "{what}");
+        let mut covered = 0.0;
+        for &f in &report.faces {
+            let p: Vec<Point3> = filled
+                .face_vertices(f)
+                .map(|v| filled.position(v))
+                .collect();
+            let one = 0.5 * (p[1] - p[0]).cross(p[2] - p[0]).z;
+            assert!(one * area > 0.0, "{what}: a face turned over");
+            covered += one;
+        }
+        assert!(
+            (covered - area).abs() < 1e-9 * area.abs(),
+            "{what}: {covered} {area}"
+        );
+    }
+    // The top of a ball, whose fairing cannot get below rounding.
+    let mesh = open_ball(512);
+    let hole = only_hole(&mesh);
+    let (filled, report) = check_filled(&mesh, hole, &HoleFillOptions::default());
+    assert!(report.boundary_vertices == 512 && report.vertices.len() > 1000);
+    assert!(filled.boundary_loops().is_empty() && signed_volume(&filled) > 0.0);
+}
+
+/// A ball up to 40 degrees from its pole, by rings of squares cut in two.
+fn open_ball(round: u32) -> HalfedgeMesh {
+    let rings = 12;
+    let mut positions = Vec::new();
+    for j in 0..=rings {
+        let down = (40.0 + 4.0 * f64::from(j)).to_radians();
+        for i in 0..round {
+            let a = f64::from(i) / f64::from(round) * std::f64::consts::TAU;
+            positions.push(Point3::new(
+                down.sin() * a.cos(),
+                down.sin() * a.sin(),
+                down.cos(),
+            ));
+        }
+    }
+    let bottom = positions.len() as u32;
+    positions.push(Point3::new(0.0, 0.0, -1.0));
+    let at = |i: u32, j: u32| j * round + i % round;
+    let mut faces = Vec::new();
+    for i in 0..round {
+        for j in 0..rings {
+            faces.push([at(i, j), at(i, j + 1), at(i + 1, j + 1)]);
+            faces.push([at(i, j), at(i + 1, j + 1), at(i + 1, j)]);
+        }
+        faces.push([at(i, rings), bottom, at(i + 1, rings)]);
+    }
+    HalfedgeMesh::from_faces(positions, &faces).expect("an open ball")
+}
+
+/// With the curvature continued a ball's cap comes out far nearer to the ball.
+#[test]
+fn triharmonic_fairing_continues_the_curvature() {
+    let mesh = holed_sphere(4, 0.6);
+    let hole = only_hole(&mesh);
+    let off = |order: FairingOrder| {
+        let options = HoleFillOptions {
+            fairing: Some(FairOptions {
+                order,
+                ..FairOptions::default()
+            }),
+            ..HoleFillOptions::default()
+        };
+        let (filled, report) = check_filled(&mesh, hole, &options);
+        report
+            .vertices
+            .iter()
+            .map(|&v| (filled.position(v).length() - 1.0).abs())
+            .fold(0.0, f64::max)
+    };
+    let two = off(FairingOrder::Biharmonic);
+    let three = off(FairingOrder::Triharmonic);
+    assert!(three < 0.2 * two, "{two} {three}");
+}
+
+/// Each Laplacian of the regular grid takes two degrees off a polynomial, but for terms of lower degree:
+/// three of them leave nothing of the fifth, two leave something.
+#[test]
+fn fairing_reproduces_a_fifth_degree_height_field_triharmonically() {
+    let (flat, _) = grid(14);
+    let height = |x: f64, y: f64| {
+        let (x, y) = ((x - 7.0) / 5.0, (y - 6.5) / 5.0);
+        x.powi(5) - 2.0 * x.powi(3) * y * y + 0.5 * y.powi(4) - x * y + y.powi(5)
+    };
+    let vertices: Vec<VertexId> = flat.vertices().collect();
+    let free: Vec<VertexId> = vertices
+        .iter()
+        .copied()
+        .filter(|&v| {
+            let p = flat.position(v);
+            (3.0..=11.0).contains(&p.x) && (3.0..=11.0).contains(&p.y)
+        })
+        .collect();
+    let mut exact = flat.clone();
+    for &v in &vertices {
+        let p = flat.position(v);
+        exact.set_position(v, Point3::new(p.x, p.y, height(p.x, p.y)));
+    }
+    let off = |order: FairingOrder| {
+        let mut mesh = exact.clone();
+        for &v in &free {
+            mesh.set_position(v, flat.position(v));
+        }
+        let options = FairOptions {
+            weights: FairingWeights::Uniform,
+            order,
+            ..FairOptions::default()
+        };
+        fair(&mut mesh, &free, &options).expect("fairable");
+        free.iter()
+            .map(|&v| (mesh.position(v) - exact.position(v)).length())
+            .fold(0.0, f64::max)
+    };
+    let two = off(FairingOrder::Biharmonic);
+    let three = off(FairingOrder::Triharmonic);
+    assert!(three < 1e-8 && two > 1e-3, "{two} {three}");
 }
