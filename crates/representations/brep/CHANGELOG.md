@@ -9,6 +9,10 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `ExactBRep::with_shells_forward`: the same B-rep with no face used reversed by a shell (#137).
+
 ## [0.3.8] - 2026-12-24
 
 ### Added

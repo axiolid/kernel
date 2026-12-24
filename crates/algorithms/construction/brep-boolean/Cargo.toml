@@ -55,3 +55,7 @@ required-features = ["form"]
 [[test]]
 name = "reshape"
 required-features = ["form"]
+
+[[test]]
+name = "mend"
+required-features = ["form"]

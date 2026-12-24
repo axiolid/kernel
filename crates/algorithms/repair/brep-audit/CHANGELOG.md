@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- The end of a pcurve with a parameter of its own is judged by its distance to the edge's end, within the
+  tolerance, and no longer by a millionth of the edge's length whatever the tolerance (#137).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added

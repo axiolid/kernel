@@ -64,7 +64,9 @@ const SAMPLES: [Scalar; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// parameterisation: each lifted sample is projected onto the edge (by
 /// inversion), and must land within the edge's span, at the use's start and
 /// end for the end samples, and in order along the use between them. A
-/// sample that fails any of these counts as infinitely far.
+/// sample that fails any of these counts as infinitely far. Being at an end,
+/// or past it, is judged by the distance to it in space, within the tolerance:
+/// two edges sewn into one end that far apart (#137).
 fn follows_in_order(
     pcurve: &axiolid_curve::Curve2,
     pcurve_interval: axiolid_core::Interval,
@@ -89,6 +91,9 @@ fn follows_in_order(
         _ => false,
     };
     let slack = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
+    let near = |p: Point3, t: Scalar| {
+        curve::evaluate3(curve3, t).is_ok_and(|end| distance(p, end) <= tolerance.linear())
+    };
     let mut worst: Scalar = 0.0;
     let mut previous: Option<Scalar> = None;
     for i in 0..=DENSE {
@@ -112,6 +117,7 @@ fn follows_in_order(
             .iter()
             .map(|k| t + k * core::f64::consts::TAU)
             .find(|t| *t >= lo - slack && *t <= hi + slack)
+            .or_else(|| [lo, hi].into_iter().find(|&end| near(lifted, end)))
         else {
             return Scalar::INFINITY;
         };
@@ -124,7 +130,15 @@ fn follows_in_order(
         // The end samples at the use's ends (a closed edge's end may read
         // as its start).
         let at_end = |target: Scalar| {
-            (along - target).abs() <= 1e-6 || (closed && (along - (1.0 - target)).abs() <= 1e-6)
+            let end = match (target == 0.0, orientation) {
+                (true, Orientation::Forward) | (false, Orientation::Reversed) => {
+                    edge_interval.start
+                }
+                _ => edge_interval.end,
+            };
+            (along - target).abs() <= 1e-6
+                || (closed && (along - (1.0 - target)).abs() <= 1e-6)
+                || near(lifted, end)
         };
         if (i == 0 && !at_end(0.0)) || (i == DENSE && !at_end(1.0)) {
             return Scalar::INFINITY;

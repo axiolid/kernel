@@ -13,9 +13,13 @@ caret rule for `0.x` versions.
 
 - Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
   walls for a mould (#123, ADR 0120).
+- Feature `form`: `mend::sew` joins loose faces into solids within a tolerance, and `mend::unify` makes
+  one of split faces and edges (#137, ADR 0121).
 
 ### Fixed
 
+- A boolean of a solid whose shells use faces reversed, as the cavity of a turned profile with a hole
+  does, gave wrong solids without a word (#137).
 - A whole circle on a cone, torus or ball could get a pcurve running the wrong way round (#123).
 
 ## [0.1.21] - 2026-12-24

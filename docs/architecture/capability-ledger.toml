@@ -87,13 +87,6 @@ effort = "Medium"
 number = 134
 
 [[issue]]
-key = "shape-healing-brep"
-title = "B-rep shape healing: sewing, tolerance repair and small-feature removal"
-priority = "Medium"
-effort = "High"
-number = 137
-
-[[issue]]
 key = "hidden-line-drawing"
 title = "Hidden-line drawing of exact B-rep and smooth silhouettes, oblique clip planes and the C ABI"
 priority = "Medium"
@@ -504,12 +497,11 @@ cgal = []
 id = "C15"
 area = "brep"
 name = "shape healing / fixing"
-level = "narrow"
-summary = "Healing exists for triangle MESHES (weld vertices, unify orientation, drop degenerate elements, orient outward, split T-junctions -- opt-in RepairPlan, no blanket \"fix everything\") and for B-rep it is AUDIT-only (C2): no B-rep-level repair/fixing (e.g. gap closing, edge merging on a BRep) found, only mesh repair"
-evidence = ["crates/algorithms/repair/heal/src/repair.rs::RepairAction", "crates/algorithms/repair/heal/tests/mesh.rs", "crates/algorithms/repair/heal/tests/orient_outward.rs", "crates/algorithms/repair/heal/tests/self_intersection.rs", "crates/algorithms/repair/heal/src/tjunction.rs::split_t_junctions"]
+level = "implemented"
+summary = "B-reps (axiolid-brep-boolean, feature form, ADR 0121): mend::sew joins loose faces along free edges within a tolerance, divides edges others end on, turns faces alike and shells out, drops edges and slivers below the tolerance, makes solids of what closes and counts the free edges of what does not; mend::unify makes one of faces split on one surface and of edges split on one curve. Triangle meshes (axiolid-heal): weld vertices, unify orientation, drop degenerate elements, orient outward, split T-junctions, by an opt-in RepairPlan. Not covered: gaps wider than the tolerance, missing pcurves, faces that cross themselves, removing holes or blends above the tolerance, and uniting faces that then go all the way round."
+evidence = ["crates/algorithms/construction/brep-boolean/src/mend.rs::sew", "crates/algorithms/construction/brep-boolean/src/mend.rs::unify", "crates/algorithms/construction/brep-boolean/tests/mend.rs", "scripts/probe_mend_mutants.py", "crates/algorithms/repair/heal/src/repair.rs::RepairAction", "crates/algorithms/repair/heal/tests/mesh.rs", "crates/algorithms/repair/heal/tests/orient_outward.rs", "crates/algorithms/repair/heal/tests/self_intersection.rs", "crates/algorithms/repair/heal/src/tjunction.rs::split_t_junctions"]
 occt = ["src/ModelingAlgorithms/TKShHealing/ShapeFix", "src/ModelingAlgorithms/TKShHealing/ShapeAnalysis", "src/ModelingAlgorithms/TKShHealing/ShapeUpgrade"]
 cgal = []
-issue = "shape-healing-brep"
 
 [[capability]]
 id = "C16"

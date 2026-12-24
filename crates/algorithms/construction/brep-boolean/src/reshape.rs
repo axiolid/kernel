@@ -294,6 +294,11 @@ impl<'a> Shape<'a> {
     fn new(body: &'a ExactBRep, tolerance: Tolerance) -> Result<Self, FormError> {
         let topology = body.topology();
         let mut sides = Vec::with_capacity(topology.faces().len());
+        // A shell may use a face from its other side.
+        let mut turned = vec![false; topology.faces().len()];
+        for (face, way) in topology.shells().iter().flat_map(|s| &s.faces) {
+            turned[face.index()] = *way == Orientation::Reversed;
+        }
         let mut beside: Vec<Vec<usize>> = vec![Vec::new(); topology.edges().len()];
         for (k, face) in topology.faces().iter().enumerate() {
             let surface = face
@@ -306,7 +311,7 @@ impl<'a> Shape<'a> {
             let against = crate::split::face_against(body, id)?;
             sides.push(Side {
                 surface,
-                out: (face.orientation == Orientation::Forward) != against,
+                out: ((face.orientation == Orientation::Forward) != against) != turned[k],
             });
             for bound in &face.bounds {
                 for used in &topology.loops()[bound.loop_id.index()].edges {
