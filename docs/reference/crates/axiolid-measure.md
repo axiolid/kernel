@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.21 (2026-12-24) |
+| Latest release | 0.3.22 (2026-12-24) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,11 +42,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.21 (2026-12-24):
+Latest release, 0.3.22 (2026-12-24):
 
-### Changed
+### Added
 
-- `cycle_volume_properties` measures a mesh that is closed by triangles without area, as exporters
-  close a straight edge with a vertex in it. It refused them. Requires `axiolid-mesh` 0.3.8 (#545).
+- `geodesics`: the shortest ways over a triangle mesh from some of its vertices to all others, exact but
+  for rounding, with their paths; `geodesics_within` stops at a distance or a number of windows (#130).
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

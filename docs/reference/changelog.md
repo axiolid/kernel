@@ -4939,6 +4939,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-measure
 
+### 0.3.22 - 2026-12-24
+
+### Added
+
+- `geodesics`: the shortest ways over a triangle mesh from some of its vertices to all others, exact but
+  for rounding, with their paths; `geodesics_within` stops at a distance or a number of windows (#130).
+
 ### 0.3.21 - 2026-12-24
 
 ### Changed
@@ -11146,6 +11153,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-refine
+
+### 0.3.5 - 2026-12-24
+
+### Added
+
+- `deform`: moves some vertices of a triangle mesh to places and lets the others follow as rigidly as
+  possible, with a report of the energy left and whether it settled (#132).
+- `flatten`: lays a disc of triangles in the plane, one to one onto a disc (Tutte) or with triangles as
+  near to their shape as can be, and tells the stretch and triangles turned over (#130).
 
 ### 0.3.4 - 2026-11-07
 

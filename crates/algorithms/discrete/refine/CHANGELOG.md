@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-24
+
 ### Added
 
 - `deform`: moves some vertices of a triangle mesh to places and lets the others follow as rigidly as

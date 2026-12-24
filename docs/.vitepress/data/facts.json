@@ -301,10 +301,10 @@
       "description": "Metric properties: area, volume, centroid, moments of inertia.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/measure",
-      "released": "0.3.21",
+      "released": "0.3.22",
       "released_date": "2026-12-24",
       "role": "algorithm.query",
-      "version": "0.3.21"
+      "version": "0.3.22"
     },
     "axiolid-mesh": {
       "description": "Triangle meshes: the discrete representation every backend consumes.",
@@ -517,10 +517,10 @@
       "description": "Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdivision surfaces",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/refine",
-      "released": "0.3.4",
-      "released_date": "2026-11-07",
+      "released": "0.3.5",
+      "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.3.4"
+      "version": "0.3.5"
     },
     "axiolid-route": {
       "description": "Exact planar shortest path over a visibility graph",

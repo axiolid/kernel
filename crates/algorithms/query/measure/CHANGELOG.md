@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.22] - 2026-12-24
+
 ### Added
 
 - `geodesics`: the shortest ways over a triangle mesh from some of its vertices to all others, exact but
