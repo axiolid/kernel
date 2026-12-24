@@ -13,6 +13,9 @@ caret rule for `0.x` versions.
 
 ### Fixed
 
+- A torus cut by a plane square to its axis was refused about half of the time where both were turned: a
+  tilt by rounding left slivers for the two circles they meet in, just where the torus has its seams
+  (#560). Such planes, and those along the axis, are read as what they are.
 - A cone cut exactly through its apex, such as a cone halved along its axis, was refused as a surface that
   cannot be evaluated: the cut's rulings could end a rounding past the apex (#559).
 

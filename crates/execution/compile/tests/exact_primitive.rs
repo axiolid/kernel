@@ -246,11 +246,6 @@ fn they_are_operands_of_booleans() {
     ];
     for place in [Transform3::IDENTITY, turn] {
         for (what, primitive, want) in cases {
-            // A torus cut in its own plane and along its axis at once is often refused once it is
-            // turned: its seams lie in those planes but for rounding.
-            if what == "torus" && place != Transform3::IDENTITY {
-                continue;
-            }
             let solid = exact(|g| {
                 let left = placed(g, primitive, place);
                 let right = placed(g, octant, place * beside);
