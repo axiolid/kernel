@@ -164,13 +164,6 @@ effort = "High"
 number = 152
 
 [[issue]]
-key = "smooth-surface-meshing"
-title = "Surface meshing of smooth and implicit surfaces with quality bounds"
-priority = "Low"
-effort = "High"
-number = 153
-
-[[issue]]
 key = "curved-arrangement-2d"
 title = "2D arrangements of circular arcs and conic curves"
 priority = "Low"
@@ -882,10 +875,9 @@ cgal = ["Mesh_3", "Tetrahedral_remeshing"]
 id = "E6"
 area = "triangulation"
 name = "surface meshing of implicit/smooth surfaces"
-issue = "smooth-surface-meshing"
-level = "narrow"
-summary = "axiolid-levelset extracts a surface mesh from a signed scalar field via marching-cubes-family extraction (see G5); \"meshing of an implicit surface\" and \"isosurface extraction\" are the same underlying capability here, so this row and G5 report the same evidence. No dedicated Delaunay-refinement ..."
-evidence = ["crates/algorithms/sampled/levelset/src/lib.rs", "crates/algorithms/sampled/levelset/tests/extract.rs::a_surface_reaching_the_bounds_still_closes"]
+level = "implemented"
+summary = "surface_mesh makes a closed two-manifold of the surface where a function is zero, by restricted Delaunay refinement (Boissonnat and Oudot 2005, ADR 0118): every triangle within a radius, a least angle of up to 30 degrees and a deviation from the surface, every corner on the surface to the last places, and every part as wide as the radius found. axiolid-levelset extracts one on a grid (G5). tetrahedral_mesh fills the result. Not covered: edges and corners of the surface, which are cut off within the deviation and not kept, sizes that vary over space, and a surface given as B-rep faces, which the compiler tessellates."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/implicit.rs::surface_mesh", "crates/algorithms/discrete/tetrahedralize/tests/implicit.rs", "scripts/probe_implicit_mutants.py", "crates/algorithms/sampled/levelset/src/lib.rs", "crates/algorithms/sampled/levelset/tests/extract.rs::a_surface_reaching_the_bounds_still_closes"]
 occt = []
 cgal = ["Surface_mesher", "Mesh_3"]
 

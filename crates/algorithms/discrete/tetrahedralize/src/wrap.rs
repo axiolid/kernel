@@ -258,7 +258,7 @@ impl PartialOrd for Gate {
 }
 
 /// The centre of the sphere through four points, `None` where they are nearly in one plane.
-fn centre([a, b, c, d]: [Point3; 4]) -> Option<Point3> {
+pub(crate) fn centre([a, b, c, d]: [Point3; 4]) -> Option<Point3> {
     let (u, v, w) = (b - a, c - a, d - a);
     let volume = 2.0 * u.dot(v.cross(w));
     let sum = v.cross(w) * u.length_squared()
@@ -268,7 +268,7 @@ fn centre([a, b, c, d]: [Point3; 4]) -> Option<Point3> {
 }
 
 /// The centre of the circle through three points.
-fn middle([a, b, c]: [Point3; 3]) -> Point3 {
+pub(crate) fn middle([a, b, c]: [Point3; 3]) -> Point3 {
     let (u, v) = (b - a, c - a);
     let normal = u.cross(v);
     let sum = normal.cross(u) * v.length_squared() + v.cross(normal) * u.length_squared();
@@ -528,7 +528,7 @@ impl Carving {
 }
 
 /// Whether the sides across a corner, one per triangle there, run round it once.
-fn whole(fan: &[[u32; 2]]) -> bool {
+pub(crate) fn whole(fan: &[[u32; 2]]) -> bool {
     let next: HashMap<u32, u32> = fan.iter().map(|&[q, r]| (q, r)).collect();
     let mut at = fan[0][0];
     for step in 1..=fan.len() {
