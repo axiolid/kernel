@@ -72,6 +72,7 @@ fn lines(meshes: &[TriMesh], view: View) -> Lines {
     out.extend(cut.lines.iter().map(|line| {
         let triangle = match line.source {
             CutLineSource::Cap { triangle } | CutLineSource::ClipCap { triangle } => triangle,
+            // None: at most one plane cuts here.
             other => panic!("{other:?}"),
         };
         (
@@ -348,6 +349,150 @@ fn slanted_cuts_agree_with_rays() {
     );
     assert!(checked > 10_000 && hidden > 2_000 && on_caps > 1_000);
     assert!(unsure * 20 < checked && (60..180).contains(&facing));
+}
+
+/// The edges the caps of `mesh` in the depth `near` and in a clip plane share,
+/// as `(visible, from, to)` in the image, and the length of all outlines.
+fn cap_edges(
+    mesh: &TriMesh,
+    near: f64,
+    at: Point3,
+    normal: Vec3,
+) -> (Vec<(bool, Point2, Point2)>, f64) {
+    let meshes = [mesh.clone()];
+    let entries = solids(&meshes);
+    let view = View::new(plan_frame())
+        .with_near(near)
+        .with_clip(at, normal);
+    let request = HiddenLineRequest::new(
+        &entries,
+        view,
+        EdgeSelection::new(None).with_hidden(true),
+        LIMITS,
+    );
+    let cut = scalar()
+        .cut_lines(&request, CutLineSelection::all(), &options())
+        .expect("cut lines");
+    let length = cut.lines.iter().map(|l| l.start.distance(l.end)).sum();
+    let edges = cut
+        .lines
+        .iter()
+        .filter(|l| matches!(l.source, CutLineSource::CapEdge { .. }));
+    let visible = |v| v == Visibility::Visible;
+    (
+        edges
+            .map(|l| (visible(l.visibility), l.start, l.end))
+            .collect(),
+        length,
+    )
+}
+
+/// The caps of a box, 2 x 2 x 2 from the origin, in the depth 1 and in a plane
+/// that meets it at `x = 1`: they share the line across the box there.
+#[test]
+fn caps_in_both_planes_share_an_edge() {
+    let cube = box_mesh([0.0; 3], [2.0; 3]);
+    let p = Point2::new;
+    let slope = Vec3::new(1.0, 0.0, 1.0);
+    let (edges, length) = cap_edges(&cube, 1.0, Point3::new(2.0, 0.0, 0.0), slope);
+    assert_eq!(edges, [(true, p(1.0, 0.0), p(1.0, 2.0))]);
+    // Round both caps, 1 x 2 each in the image, the shared side once.
+    assert!((length - 10.0).abs() < 1e-12, "{length}");
+    // The other side of the plane: the clip cap faces away, under the other.
+    let (edges, _) = cap_edges(&cube, 1.0, Point3::new(2.0, 0.0, 0.0), -slope);
+    assert_eq!(edges, [(true, p(1.0, 0.0), p(1.0, 2.0))]);
+    // The planes meet outside, and in a face, where the outline is the line.
+    for x in [5.0, -1.0, 3.0, 1.0] {
+        let (edges, _) = cap_edges(&cube, 1.0, Point3::new(x, 0.0, 0.0), slope);
+        assert!(edges.is_empty(), "{x}: {edges:?}");
+    }
+}
+
+/// The shared edges of tilted planes with many boxes, whose corners and
+/// diagonals often lie on a plane, against samples along the shared line.
+#[test]
+fn shared_edges_of_caps_are_where_the_line_is_inside() {
+    let mut rng = Lcg(4760);
+    let mut found = 0;
+    for _ in 0..1500 {
+        let corner = [0, 1, 2].map(|_| rng.below(3) as f64);
+        let size = [0, 1, 2].map(|_| 1.0 + rng.below(3) as f64);
+        let mesh = box_mesh(corner, [0, 1, 2].map(|k| corner[k] + size[k]));
+        let near = 1.0 + rng.below(4) as f64;
+        let normal = Vec3::new(
+            rng.below(5) as f64 - 2.0,
+            rng.below(5) as f64 - 2.0,
+            rng.below(3) as f64,
+        );
+        if normal.x == 0.0 && normal.y == 0.0 {
+            continue;
+        }
+        let at = Point3::new(rng.below(5) as f64, rng.below(5) as f64, near);
+        let (edges, _) = cap_edges(&mesh, near, at, normal);
+        let along = Point2::new(-normal.y, normal.x);
+        let steps = 4001;
+        // Inside in the image and, for the box to have a cap there, in depth.
+        let deep = corner[2] < near && near < corner[2] + size[2];
+        let inside = (0..steps)
+            .filter(|k| {
+                let q = Point2::new(at.x, at.y) + along * (f64::from(*k) / 200.0 - 10.0025);
+                deep && (0..2).all(|i| corner[i] < q[i] && q[i] < corner[i] + size[i])
+            })
+            .count();
+        let want = along.length() * inside as f64 / 200.0;
+        let got: f64 = edges.iter().map(|(_, a, b)| a.distance(*b)).sum();
+        assert!(
+            (want - got).abs() < 0.05,
+            "{corner:?} {size:?} {near} {at} {normal}: {got} {want}"
+        );
+        found += usize::from(got > 0.0);
+    }
+    assert!(found > 100, "{found}");
+}
+
+/// Parts of a solid that only touch the planes where they meet have no edge
+/// there, whatever the rest of it does.
+#[test]
+fn parts_that_touch_both_planes_share_no_edge() {
+    let join = |parts: &[TriMesh]| {
+        let mut all = TriMesh::new(Vec::new(), Vec::new());
+        for part in parts {
+            let base = all.positions.len() as u32;
+            all.positions.extend(&part.positions);
+            all.indices.extend(part.indices.iter().map(|i| i + base));
+        }
+        all
+    };
+    // The planes z = 1 and x + z = 2 meet over x = 1; this box is cut there
+    // over y from 0 to 1.
+    let cut = box_mesh([0.0; 3], [2.0, 1.0, 2.0]);
+    let expected = [(true, Point2::new(1.0, 0.0), Point2::new(1.0, 1.0))];
+    // One that stands on the plane z = 1 from above.
+    let above = box_mesh([0.0, 3.0, 1.0], [2.0, 4.0, 2.0]);
+    // A ridge along the shared line, from below.
+    let ridge = {
+        let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+        let corners = [5.0, 6.0].map(|y| [p(0.0, y, 0.0), p(3.0, y, 0.0), p(1.0, y, 1.0)]);
+        let faces = [
+            [0, 1, 2],
+            [5, 4, 3],
+            [0, 3, 4],
+            [0, 4, 1],
+            [1, 4, 5],
+            [1, 5, 2],
+            [2, 5, 3],
+            [2, 3, 0],
+        ];
+        TriMesh::new(corners.concat(), faces.concat())
+    };
+    for touching in [&above, &ridge] {
+        let mesh = join(&[cut.clone(), touching.clone()]);
+        let slope = Vec3::new(1.0, 0.0, 1.0);
+        for normal in [slope, -slope] {
+            let (edges, _) = cap_edges(&mesh, 1.0, Point3::new(2.0, 0.0, 0.0), normal);
+            assert_eq!(edges, expected, "{normal}");
+        }
+    }
 }
 
 #[test]

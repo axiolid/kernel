@@ -3,8 +3,8 @@
 //! The other tests sample the exact surface against the mesh; here points
 //! of the mesh are measured against the exact shape in closed form, and none
 //! may lie further from it than `two_sided` says. A path that certifies one
-//! direction only (a branch and bound over the exact surface, a boolean
-//! with a curved exact result) must say `None`, whatever `bound` is.
+//! direction only (a branch and bound over the exact surface) must say
+//! `None`, whatever `bound` is.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 

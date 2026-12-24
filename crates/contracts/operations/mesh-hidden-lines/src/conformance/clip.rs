@@ -7,7 +7,8 @@
 //! it. One that answers `true` draws the fixtures, whose results follow by
 //! hand: an edge that runs through a cut cube, solid and as a surface, on
 //! either side of the plane; an edge under a wall seen edge-on, from afar and,
-//! when it claims perspective, from an eye; and the outline of the cube's cap.
+//! when it claims perspective, from an eye; the outline of the cube's cap; and the
+//! edge it shares with a cap at the near depth.
 
 use core::fmt;
 
@@ -51,6 +52,14 @@ pub enum ClipConformanceFailure {
     },
     /// The visible outline of a cap in the clip plane has another length.
     WrongOutline {
+        /// Its length in the image.
+        expected: f64,
+        /// The length returned.
+        actual: f64,
+    },
+    /// The edge shared by the caps in the near plane and the clip plane has
+    /// another visible length.
+    WrongCapEdge {
         /// Its length in the image.
         expected: f64,
         /// The length returned.
@@ -323,6 +332,34 @@ impl ClipConformanceSuite {
                 ) => {}
             Err(error) => {
                 let case = "the outline of a cap";
+                failures.push(ClipConformanceFailure::ReturnedError { case, error });
+            }
+        }
+        // Cut at depth 1 as well: the caps share the line x = 1.5 there.
+        let mut both = cases.into_iter().next().expect("a case");
+        both.view = both
+            .view
+            .with_near(1.0)
+            .with_clip(Point3::new(2.5, 0.0, 0.0), Vec3::new(1.0, 0.0, 1.0));
+        match with_request(&both, |r| provider.cut_lines(r, selection, &options)) {
+            Ok(outcome) => {
+                let edges = outcome.lines.iter().filter(|line| {
+                    line.source == CutLineSource::CapEdge { mesh: MeshId(2) }
+                        && line.visibility == Visibility::Visible
+                });
+                let actual: f64 = edges.map(|line| line.start.distance(line.end)).sum();
+                if (actual - 2.0).abs() > LENGTH {
+                    let expected = 2.0;
+                    failures.push(ClipConformanceFailure::WrongCapEdge { expected, actual });
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.error,
+                    GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                ) => {}
+            Err(error) => {
+                let case = "the edge two caps share";
                 failures.push(ClipConformanceFailure::ReturnedError { case, error });
             }
         }

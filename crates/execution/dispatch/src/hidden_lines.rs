@@ -527,6 +527,12 @@ fn validate_cut_lines(
             {
                 place(triangle).map(|triangle| (2, triangle, triangle))
             }
+            CutLineSource::CapEdge { mesh }
+                if selection.caps && request.view.clip.is_some() && request.view.near.is_some() =>
+            {
+                let position = request.meshes.iter().position(|m| m.id == mesh);
+                position.map(|mesh| (3, (mesh, 0), (mesh, 0)))
+            }
             _ => return Err(violation("line of a kind that was not selected")),
         };
         let Some(key) = key else {

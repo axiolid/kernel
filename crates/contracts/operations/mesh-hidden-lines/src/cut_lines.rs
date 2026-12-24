@@ -96,6 +96,12 @@ pub enum CutLineSource {
         /// The triangle cut.
         triangle: SourceTriangle,
     },
+    /// The near plane and the clip plane meet inside a solid: the edge its two
+    /// caps share, which is on no triangle.
+    CapEdge {
+        /// The solid.
+        mesh: MeshId,
+    },
 }
 
 /// A maximal positive-length piece of one line with one visibility and one

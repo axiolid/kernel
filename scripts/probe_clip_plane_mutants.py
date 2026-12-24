@@ -1,6 +1,9 @@
 """Mutation probe for hidden lines cut by a plane lying any way (#476).
 
 Each mutant forgets the plane for one question, or asks it on the wrong side, and must turn a test red.
+
+Not probed: on which side a corner on the near plane counts for the edge two caps share. A face in the near plane
+that the clip plane cuts has that very line as its outline, which is taken out, so both ways draw the same.
 """
 import probe_lib
 
@@ -9,6 +12,7 @@ O = "crates/algorithms/discrete/hidden-lines/src/occlusion.rs"
 C = "crates/algorithms/discrete/hidden-lines/src/caps.rs"
 V = "crates/algorithms/discrete/hidden-lines/src/view.rs"
 P = "crates/algorithms/discrete/hidden-lines/src/provider.rs"
+K = "crates/algorithms/discrete/hidden-lines/src/cuts.rs"
 TESTS = ["-p", "axiolid-hidden-lines", "--test", "clip_plane"]
 
 MUTANTS = [
@@ -24,6 +28,9 @@ MUTANTS = [
     ("the frame taken for orthonormal", V, "whole.mul(&dot(&normal, &from_eye))", "dot(&normal, &from_eye).add(&dot(&normal, &from_eye))", TESTS),
     ("segments kept by their start", R, "scaled(len2.mul(&start)).add(&along.mul(&end.sub(&start)))", "scaled(len2.mul(&start)).add(&along.mul(&start.sub(&start)))", TESTS),
     ("outlines left out", P, "cuts.outlines(&clip.caps, kind, source, &mut spent, options, &mut found)?;", "cuts.outlines(&[], kind, source, &mut spent, options, &mut found)?;", TESTS),
+    ("edges of two caps left out", P, "                found.extend(edges);\n", "                drop(edges);\n", TESTS),
+    ("a corner on the clip plane goes with its edge", K, "let kept = ordering(here.sign())? == Ordering::Greater;", "let kept = ordering(here.sign())?.then(ordering(cp.sign())?) == Ordering::Greater;", TESTS),
+    ("an outline on the shared edge is drawn twice", K, "if a.in_line(first, last)? && b.in_line(first, last)? {", "if false && b.in_line(first, last)? {", TESTS),
 ]
 
 probe_lib.main(MUTANTS, timeout=300, reject_uncompiled=True, baseline=True)
