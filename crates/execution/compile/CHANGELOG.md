@@ -13,6 +13,8 @@ caret rule for `0.x` versions.
 
 ### Added
 
+- `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs that go on smoothly in
+  each other: bent bars, stirrups, and polylines with a fillet radius (#122). Corners stay refused.
 - `ReferenceExactCompiler` compiles primitives: block, cylinder, cone, sphere, torus, pyramid and wedge,
   alone, under rigid placements and as operands of booleans (#559).
 

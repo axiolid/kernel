@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `swept_disk_chain::swept_disk_along_chain_exact`: the exact body of a disk swept along segments and arcs
+  that go on smoothly in each other, open or round a loop, with a bore on request (#122).
+
 ## [0.4.5] - 2026-12-24
 
 ### Fixed

@@ -83,6 +83,7 @@ pub mod revolve_partial;
 mod ring_triangulation;
 pub mod section_lower;
 pub mod sweep;
+pub mod swept_disk_chain;
 pub mod swept_disk_exact;
 pub mod trimmed_intersection;
 mod trimmed_intersection_assembly;

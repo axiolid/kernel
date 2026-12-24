@@ -836,6 +836,42 @@ pub(crate) fn finish_closed(
     Ok(exact)
 }
 
+/// [`finish_closed`] with a cavity.
+pub(crate) fn finish_with_void(
+    mut builder: ExactBRepBuilder,
+    faces: Vec<FaceId>,
+    inner: Vec<FaceId>,
+) -> GeomResult<ExactBRep> {
+    let mut shell = |faces: Vec<FaceId>| {
+        builder.topology_mut().add_shell(Shell {
+            faces: faces
+                .into_iter()
+                .map(|face| (face, Orientation::Forward))
+                .collect(),
+            closed: true,
+        })
+    };
+    let (shell, void) = (shell(faces), shell(inner));
+    builder.topology_mut().add_solid(Solid {
+        outer: shell,
+        voids: vec![void],
+    });
+    let exact = builder
+        .finish()
+        .map_err(|error| GeomError::BackendContractViolation {
+            backend: BACKEND_ID,
+            detail: format!("exact extrusion assembly failed: {error}"),
+        })?;
+    let health = audit_brep(exact.topology());
+    if !health.is_closed_manifold() {
+        return Err(GeomError::BackendContractViolation {
+            backend: BACKEND_ID,
+            detail: format!("exact extrusion is not a closed manifold: {health:?}"),
+        });
+    }
+    Ok(exact)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn reserve(
     builder: &mut ExactBRepBuilder,

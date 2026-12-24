@@ -18,7 +18,7 @@
 //! the profile normal, #275), revolutions,
 //! booleans of sharp rectangle prisms along +z, booleans of placed
 //! extrusions, revolutions and booleans ([`boolean`], #228, #378), clips of those by half-spaces and
-//! intersections of half-spaces ([`clip`], #234, #326), disks swept along one segment or one arc, runs of sections at
+//! intersections of half-spaces ([`clip`], #234, #326), disks swept along segments and arcs that go on smoothly in each other (#122), runs of sections at
 //! stations with a closed form (#247: a constant section along a line or a
 //! horizontal circle, a linear taper along a line; `crate::station`), and
 //! instances of any of these under a rigid transform are compiled
@@ -51,7 +51,9 @@ use std::collections::{HashMap, HashSet};
 use axiolid_brep::{ExactBRep, TransformError};
 use axiolid_brep_boolean::{BooleanReport, ToleranceDecisionKind};
 use axiolid_construct::extrude::extrude_profile_exact;
+use axiolid_construct::pipe::{pipe_plan, PathPiece};
 use axiolid_construct::revolve_exact::revolve_profile_within_rounding;
+use axiolid_construct::swept_disk_chain::swept_disk_along_chain_exact;
 use axiolid_construct::swept_disk_exact::{
     swept_disk_along_arc_exact, swept_disk_along_line_exact,
 };
@@ -547,32 +549,79 @@ impl<'a> ExactCompilation<'a> {
                         other => GeomError::InvalidInput(format!("instance at a station: {other}")),
                     })
             }
-            // A single segment or arc has no corners, so a fillet radius
-            // has nothing to round there; one with corners is refused.
             GeometryNode::SolidOperation(SolidOperation::SweptDisk {
                 directrix,
                 radius,
                 inner_radius,
                 parameter_range,
-                fillet_radius: _,
+                fillet_radius,
             }) => {
                 let tolerance = self.options.tolerance();
-                match crate::directrix::exact(
+                let alone = crate::directrix::exact(
                     self.graph,
                     *directrix,
                     *parameter_range,
                     self.options,
                     unsupported,
-                )? {
-                    crate::directrix::ExactDirectrix::Segment(start, end) => {
+                );
+                // A single segment or arc has no corners, so a fillet radius
+                // has nothing to round there.
+                let solid = match alone {
+                    Ok(crate::directrix::ExactDirectrix::Segment(start, end)) => {
                         swept_disk_along_line_exact(start, end, *radius, *inner_radius, tolerance)
                     }
-                    crate::directrix::ExactDirectrix::Arc(circle, span) => {
+                    Ok(crate::directrix::ExactDirectrix::Arc(circle, span)) => {
                         swept_disk_along_arc_exact(&circle, span, *radius, *inner_radius, tolerance)
                     }
-                }
-                .map(Body::new)
-                .map_err(remap_construction_error)
+                    Err(refused @ GeomError::UnsupportedInput { .. }) => {
+                        // A chain of them that goes on smoothly (#122).
+                        let path = crate::directrix::exact_pieces(
+                            self.graph,
+                            *directrix,
+                            *parameter_range,
+                            self.options,
+                        )?;
+                        let Some(path) = path.filter(|path| path.pieces.len() > 1) else {
+                            return Err(refused);
+                        };
+                        let pieces = match *fillet_radius {
+                            Some(_) => {
+                                pipe_plan(
+                                    &path.pieces,
+                                    path.closed,
+                                    *radius,
+                                    *inner_radius,
+                                    *fillet_radius,
+                                    FILLET_CHORD * *radius,
+                                )
+                                .map_err(remap_construction_error)?
+                                .pieces
+                            }
+                            None => path.pieces,
+                        };
+                        swept_disk_along_chain_exact(
+                            &pieces,
+                            path.closed,
+                            *radius,
+                            *inner_radius,
+                            tolerance,
+                        )
+                        .map(|chain| {
+                            // Joints a hair off are the chain's own, moved.
+                            let kind = ToleranceDecisionKind::MergedPoints;
+                            let reach = chain_reach(&pieces, *radius);
+                            if chain.moved > JOINT_ROUNDING * reach {
+                                self.set_report(
+                                    root,
+                                    BooleanReport::of_reading(kind, chain.moved, 0.0),
+                                );
+                            }
+                            chain.solid
+                        })
+                    }
+                    Err(error) => return Err(error),
+                };
+                solid.map(Body::new).map_err(remap_construction_error)
             }
             GeometryNode::SolidOperation(SolidOperation::Boolean {
                 left,
@@ -634,6 +683,21 @@ impl<'a> ExactCompilation<'a> {
             _ => Err(unsupported(node.family().name())),
         }
     }
+}
+
+/// The chord a pipe's plan is asked for, of its radius: it lays fillets where
+/// they are whatever the chord.
+const FILLET_CHORD: axiolid_core::Scalar = 0.01;
+
+/// What rounding leaves of a joint between two pieces, of how far out they
+/// reach: more is a gap or a turn of the directrix as given.
+const JOINT_ROUNDING: axiolid_core::Scalar = 1e-14;
+
+/// How far from the origin a chain reaches, or how large it is.
+fn chain_reach(pieces: &[PathPiece], radius: axiolid_core::Scalar) -> axiolid_core::Scalar {
+    let ends = pieces.iter().flat_map(|p| [p.start_point(), p.end_point()]);
+    let out = ends.map(|p| p.abs().max_element());
+    out.fold(radius.max(1.0), axiolid_core::Scalar::max)
 }
 
 fn remap_construction_error(error: GeomError) -> GeomError {
