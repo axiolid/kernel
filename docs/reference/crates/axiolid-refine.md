@@ -28,7 +28,8 @@ input; its report measures how close the result came. Remeshing sizes edges
 uniformly, not by curvature. On a `HalfedgeMesh` the crate also fills holes
 (a minimum-dihedral triangulation, refined to the surrounding density and
 faired with a biharmonic solve), fairs chosen vertices, and subdivides with
-the Loop and Catmull-Clark schemes, including their limit positions. It does
+the Loop and Catmull-Clark schemes, including their limit positions. `deform` moves some
+vertices of a triangle mesh and lets the rest follow as rigidly as possible. It does
 not reduce triangle counts (see `axiolid-decimate`).
 
 ## Depends on

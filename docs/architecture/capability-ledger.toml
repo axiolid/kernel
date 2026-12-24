@@ -73,13 +73,6 @@ effort = "High"
 number = 131
 
 [[issue]]
-key = "mesh-deformation"
-title = "Mesh deformation with fixed handles"
-priority = "Low"
-effort = "Medium"
-number = 132
-
-[[issue]]
 key = "straight-skeleton"
 title = "Straight skeleton and mitred polygon offset"
 priority = "Medium"
@@ -684,12 +677,11 @@ issue = "mesh-segmentation-shape"
 id = "D13"
 area = "mesh"
 name = "deformation"
-level = "absent"
-summary = "No mesh deformation (ARAP, cage, skinning) code found."
-evidence = []
+level = "implemented"
+summary = "axiolid-refine deform: handles moved or held to the last bit, the rest of a triangle mesh as rigid as possible (Sorkine and Alexa 2007, over whole triangles after Chao et al. 2010, whose energy is never negative), by turns of closed-form rotations and a sparse solve; pieces without a handle stay. The report gives the energy left and whether it settled. Not covered: handles that prescribe a rotation at a vertex, the smoothed variant of CGAL, cages and skinning."
+evidence = ["crates/algorithms/discrete/refine/src/deform.rs::deform", "crates/algorithms/discrete/refine/tests/deform.rs", "scripts/probe_deform_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_deformation"]
-issue = "mesh-deformation"
 
 [[capability]]
 id = "D14"

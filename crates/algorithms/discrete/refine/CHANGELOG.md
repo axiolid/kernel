@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `deform`: moves some vertices of a triangle mesh to places and lets the others follow as rigidly as
+  possible, with a report of the energy left and whether it settled (#132).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added
