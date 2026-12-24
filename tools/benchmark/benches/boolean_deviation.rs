@@ -16,6 +16,8 @@
 //! - **warped**: a wall `4.1 x 0.3 x 2.7` with one top corner lifted by 0.02 mm less an
 //!   opening that ends in its sides (#526) or stands out of them by 0.03 mm (#525), as
 //!   meshes. Mesh and exact faces are all but coplanar, which once took a search to its cap.
+//! - **ruled** and **round**: a block of 2 m less a cylinder of 0.4 m through it, and less a
+//!   sphere of 0.5 m through its face (#563): long facets, and facets that bend both ways.
 //!
 //! Each case is validated before it is timed: the report must be one
 //! certified boolean bound within the request, beside its mesh-to-exact one
@@ -34,6 +36,7 @@ use axiolid_mesh_compile_contract::MeshCompiler;
 use axiolid_model::{
     GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
 };
+use axiolid_primitive::Primitive;
 use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use std::hint::black_box;
@@ -116,6 +119,17 @@ fn planar() -> (GeometryGraph, NodeId) {
     g.finish(net)
 }
 
+/// A block less a primitive.
+fn block_less(tool: Primitive, at: Vec3) -> (GeometryGraph, NodeId) {
+    let mut g = Graph(GeometryGraphBuilder::new());
+    let (x, y, z) = (2.0, 2.0, 2.0);
+    let block = g.push(GeometryNode::Primitive(Primitive::Block { x, y, z }));
+    let tool = g.push(GeometryNode::Primitive(tool));
+    let tool = g.place(tool, Transform3::from_translation(at));
+    let cut = g.difference(block, tool);
+    g.finish(cut)
+}
+
 /// The wall with a round window, under a building placement.
 fn curved() -> (GeometryGraph, NodeId) {
     let building =
@@ -193,10 +207,19 @@ fn deviation_report(c: &mut Criterion) {
         .with_chord_error(REQUEST)
         .expect("a chord error");
     let compiler = ReferenceMeshCompiler::new(BoolmeshBoolean::new());
+    let (radius, height) = (0.4, 4.0);
+    let through = Primitive::Cylinder { radius, height };
+    let ball = Primitive::Sphere { radius: 0.5 };
     for (name, (graph, root), ceiling) in [
         ("planar", planar(), 1e-10),
         ("curved", curved(), REQUEST),
         ("oblique", oblique(), REQUEST),
+        (
+            "ruled",
+            block_less(through, Vec3::new(0.1, 0.2, -2.0)),
+            REQUEST,
+        ),
+        ("round", block_less(ball, Vec3::X * 1.05), REQUEST),
         ("warped_flush", warped(0.0), 1.6e-5),
         ("warped_out", warped(3e-5), 1e-10),
     ] {

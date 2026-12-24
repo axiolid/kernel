@@ -978,6 +978,14 @@ impl Search {
             normal: plane.normal,
             offset: plane.offset + by,
         };
+        // Beyond one side of the prism, as most are: nothing to cut (#563).
+        if prism.iter().any(|plane| {
+            let plane = moved(*plane, -2.0 * self.margin);
+            piece.corners.iter().all(|p| plane.over(*p) > 0.0)
+        }) {
+            out.push(piece);
+            return;
+        }
         let mut shared = piece.clone();
         if !prism
             .iter()

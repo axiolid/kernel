@@ -311,9 +311,17 @@ fn certify_with(
         let along_x = split(&cell, true);
         let along_y = split(&cell, false);
         let floor = smallest;
-        let halves = if !search.best_split || extent_x <= floor || extent_y <= floor {
+        // Where the surface is straight one way, facets are long strips that
+        // way, and only cuts across the strips lower a bound (#563). A tube's
+        // search has a rule of its own for that.
+        let ruled = !search.best_split
+            && patch
+                .second(cell.x, cell.y)
+                .is_some_and(|[a, _, c]| (a == 0.0) != (c == 0.0));
+        let both_ways = search.best_split || ruled;
+        let halves = if !both_ways || extent_x <= floor || extent_y <= floor {
             // One side is already at the resolution floor: cut the other.
-            let across_x = if search.best_split {
+            let across_x = if both_ways {
                 extent_y <= floor
             } else {
                 extent_x >= extent_y
@@ -327,7 +335,27 @@ fn certify_with(
             work += 2;
             let a = scored(patch, along_x, &index)?;
             let b = scored(patch, along_y, &index)?;
-            let total = |pair: &Halves| pair.iter().flatten().map(|s| s.0).sum::<Scalar>();
+            let better = |other: &Halves, usual: &Halves| {
+                if !ruled {
+                    let total = |pair: &Halves| pair.iter().flatten().map(|s| s.0).sum::<Scalar>();
+                    return total(other) < CLEARLY_BETTER * total(usual);
+                }
+                // By what the worse half has left above a sampled distance,
+                // below which no cut takes a bound: of the whole bound a good
+                // cut gains little near the end (#563). Not by both halves'
+                // sum: along a trim, a cut that settles one half and leaves
+                // the other as it was has the lower one time after time.
+                let known = certain_samples(other, usual).fold(lower, Scalar::max);
+                let left = |pair: &Halves| {
+                    let left = pair.iter().flatten().map(|s| (s.0 - known).max(0.0));
+                    left.fold(0.0, Scalar::max)
+                };
+                // Nor by the usual cut alone, which may raise one half before the
+                // next cut lowers it: a cut that leaves the cell's own bound as it
+                // was leads nowhere.
+                let own = (top.upper - known).max(0.0);
+                left(other) < CLEARLY_BETTER * left(usual).min(own)
+            };
             // The usual cut (across the longer side) unless the other is
             // clearly better: a marginal gain is no reason to keep
             // shrinking one side of a cell that also needs the other cut.
@@ -335,7 +363,7 @@ fn certify_with(
             // Never thinner than `MAX_ASPECT` to one: a sliver along an
             // edge that also crosses a vertex needs its long side cut.
             let (long, short) = (extent_x.max(extent_y), extent_x.min(extent_y));
-            if long < MAX_ASPECT * 0.5 * short && total(&other) < CLEARLY_BETTER * total(&usual) {
+            if long < MAX_ASPECT * 0.5 * short && better(&other, &usual) {
                 other
             } else {
                 usual
@@ -425,12 +453,29 @@ fn scored(patch: &dyn Patch, halves: [Cell; 2], index: &TriangleIndex) -> Option
     Some(out)
 }
 
+/// The centre samples of the halves certainly inside their domains.
+fn certain_samples<'a>(a: &'a Halves, b: &'a Halves) -> impl Iterator<Item = Scalar> + 'a {
+    let scored = a.iter().chain(b).flatten();
+    scored
+        .filter(|half| half.3 == Coverage::Inside)
+        .map(|half| half.1)
+}
+
 fn mid(range: (Scalar, Scalar)) -> Scalar {
     0.5 * (range.0 + range.1)
 }
 
 /// Pieces per side the parallelogram is cut into.
 const PIECES: usize = 2;
+
+/// The corners of a piece in the lattice of `PIECES + 1` points a side. With
+/// two pieces a side the lattice's middle is a corner of each.
+fn piece_corners(piece: usize) -> [usize; 4] {
+    let side = PIECES + 1;
+    let (i, j) = (piece / PIECES, piece % PIECES);
+    let at = |i: usize, j: usize| i * side + j;
+    [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]
+}
 
 /// `(upper bound over the cell, exact distance at its centre)`.
 fn evaluate(
@@ -468,46 +513,46 @@ fn evaluate(
             return upper.is_finite().then_some((upper, centre));
         }
     }
-    // Distances from the lattice of piece corners to each candidate.
+    // The lattice of the pieces' corners.
     let side = PIECES + 1;
-    let mut lattice = Vec::with_capacity(side * side);
     let mut points = Vec::with_capacity(side * side);
     for i in 0..side {
         for j in 0..side {
             let sx = -1.0 + 2.0 * i as Scalar / PIECES as Scalar;
             let sy = -1.0 + 2.0 * j as Scalar / PIECES as Scalar;
-            let p = q + du * (sx * hx) + dv * (sy * hy);
-            points.push(p);
-            lattice.push(
-                candidates
-                    .iter()
-                    .map(|&t| index.distance(p, t))
-                    .collect::<Vec<_>>(),
-            );
+            points.push(q + du * (sx * hx) + dv * (sy * hy));
+        }
+    }
+    // Each piece's best triangle, by its corners' largest distance. Every
+    // piece has the middle for a corner, so a triangle no nearer to it than
+    // the pieces' bounds are is none's best, and its other distances are not
+    // asked for. From the one nearest the middle, few others are left (#563).
+    let middles: Vec<Scalar> = candidates.iter().map(|&t| index.distance(q, t)).collect();
+    let first = (0..candidates.len()).min_by(|&a, &b| middles[a].total_cmp(&middles[b]));
+    let mut bests = [Scalar::INFINITY; PIECES * PIECES];
+    for k in first.into_iter().chain(0..candidates.len()) {
+        if middles[k] >= bests.iter().copied().fold(0.0, Scalar::max) {
+            continue;
+        }
+        let distances: Vec<Scalar> = points
+            .iter()
+            .map(|&p| index.distance(p, candidates[k]))
+            .collect();
+        for (piece, best) in bests.iter_mut().enumerate() {
+            let farthest = piece_corners(piece)
+                .into_iter()
+                .map(|c| distances[c])
+                .fold(0.0, Scalar::max);
+            *best = best.min(farthest);
         }
     }
     let mut worst: Scalar = 0.0;
-    for i in 0..PIECES {
-        for j in 0..PIECES {
-            let corners = [
-                i * side + j,
-                (i + 1) * side + j,
-                i * side + j + 1,
-                (i + 1) * side + j + 1,
-            ];
-            let best = (0..candidates.len())
-                .map(|k| {
-                    corners
-                        .iter()
-                        .map(|&c| lattice[c][k])
-                        .fold(0.0, Scalar::max)
-                })
-                .fold(Scalar::INFINITY, Scalar::min);
-            // A flat region may cover the piece where no one triangle does.
-            let around = [corners[0], corners[1], corners[3], corners[2]].map(|c| points[c]);
-            let best = index.flat.bound(&around, &candidates, best);
-            worst = worst.max(best);
-        }
+    for (piece, &best) in bests.iter().enumerate() {
+        let corners = piece_corners(piece);
+        // A flat region may cover the piece where no one triangle does.
+        let around = [corners[0], corners[1], corners[3], corners[2]].map(|c| points[c]);
+        let best = index.flat.bound(&around, &candidates, best);
+        worst = worst.max(best);
     }
     let upper = worst + e2;
     upper.is_finite().then_some((upper, centre))

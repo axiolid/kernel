@@ -25,7 +25,7 @@ WALLS = ["-p", "axiolid-mesh-compile", "--test", "coincident_wall_openings"]
 
 MUTANTS = [
     ('flat region off-plane term dropped', FLAT,
-     '            let bound = off + region.thickness;',
+     '            let bound = corners.iter().map(off).fold(0.0, Scalar::max) + region.thickness;',
      '            let bound = region.thickness;', [UNIT, MEASURED]),
     ('flat region boundary edges ignored', FLAT,
      '            if !touches(&quad, &region.boundary, region.margin) {',

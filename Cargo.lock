@@ -186,6 +186,7 @@ dependencies = [
  "axiolid-model",
  "axiolid-overlay",
  "axiolid-predicates",
+ "axiolid-primitive",
  "axiolid-profile",
  "axiolid-spatial",
  "axiolid-topology",

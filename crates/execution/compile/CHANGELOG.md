@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- Deviation reports of booleans are faster: a block less a cylinder at a millimetre takes 0.5 s for 3.3 s, as its
+  search cuts long facets across alone (#563). Bounds of faces straight one way may differ within the
+  search's slack; they are certified as before.
+
 ## [0.3.67] - 2026-12-24
 
 ### Added
