@@ -123,8 +123,8 @@ MUTANTS = [
      '                if collapsed\n                    && last.visibility == visibility\n',
      '                if false\n                    && last.visibility == visibility\n', TESTS),
     ('edge-on wall ignores near', OCC,
-     '    let Some(near) = scene.near else {',
-     '    let Some(near) = scene.near.filter(|_| false) else {', TESTS),
+     '    if let Some(near) = scene.near {\n        let both',
+     '    if let Some(near) = scene.near.filter(|_| false) {\n        let both', TESTS),
     # Near-plane caps.
     ('caps ignored', OCC,
      '        for span in hidden_by_caps(solver, scene, edge, near, kept, pairs, max_pairs)? {',
@@ -139,8 +139,8 @@ MUTANTS = [
      '        let side = if neg { side.reverse() } else { side };',
      '        let side = if neg && false { side.reverse() } else { side };', TESTS),
     ('caps applied to sheets', PRE,
-     '            (Some(near), MeshRole::Solid) => {',
-     '            (Some(near), _) => {', TESTS),
+     '            (Some(kind), MeshRole::Solid) =>',
+     '            (Some(kind), _) =>', TESTS),
     # The broad phase.
     ('BVH probe misses touching boxes', BRD,
      '                query.image.hi[0],\n',

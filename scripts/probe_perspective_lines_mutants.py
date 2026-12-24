@@ -109,17 +109,17 @@ MUTANTS = [
      "ViewProjection::Perspective => Self::new(p, &view.frame),"),
     # Occlusion and the cap.
     ("the near plane's lift has the orthographic sign", O,
-     "neg: clockwise != scene.perspective,",
-     "neg: clockwise,"),
+     "neg: clockwise != scene.perspective,\n                lift",
+     "neg: clockwise,\n                lift"),
     ("a scene's constraints are orthographic", O,
      "Constraint::in_view(kind, strict, self.perspective)",
      "Constraint::new(kind, strict)"),
     ("the cap query keeps the orthographic depth range", CP,
-     "        w_lo: if scene.perspective {\n            f64::NEG_INFINITY\n        } else {\n            near\n        },",
-     "        w_lo: near,"),
+     "let depths = if scene.perspective {\n        (f64::NEG_INFINITY, near)",
+     "let depths = if false {\n        (f64::NEG_INFINITY, near)"),
     ("the cap crossing has the opposite sign", CP,
-     "                    neg: !clockwise,\n                    lift: Lift::Near(near),",
-     "                    neg: clockwise,\n                    lift: Lift::Near(near),"),
+     "        neg: !clockwise,\n        lift: Lift::Near(near),",
+     "        neg: clockwise,\n        lift: Lift::Near(near),"),
     # Endpoints: the exact rational, rounded once.
     ("an endpoint at the start ignores the weight", OUT,
      "Param::Zero => round_ratio(coord(start, axis), weight(start)),",
@@ -182,8 +182,8 @@ MUTANTS = [
      "perspective: constraint.perspective,",
      "perspective: false,"),
     ("the near cut test is orthographic", PR,
-     "Constraint::in_view(Kind::BelowNear(near), false, perspective)",
-     "Constraint::new(Kind::BelowNear(near), false)"),
+     "Constraint::in_view(kind, false, perspective)",
+     "Constraint::new(kind, false)"),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=1800, baseline=True, reject_uncompiled=True)
