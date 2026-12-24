@@ -44,6 +44,8 @@ A refusal that concerns one input mesh keeps that mesh's `id`: `axiolid_v0_4_con
 
 ## Visible faces
 
+`axiolid_v0_4_hidden_lines_clipped` takes an `AxiolidClipPlane` besides, a point and a normal in model space: what lies on the plane and on the side the normal points away from is kept, and solids it cuts get caps that hide (ADR 0122). A null plane cuts nothing. `abi_patch` is 2 since it was added.
+
 `axiolid_v0_4_visible_faces` finds, for the same borrowed meshes and orthographic view as `hidden_lines`, the regions of the image where each face group is frontmost (ADR 0094). It takes no edge selection and has its own `AxiolidVisibleFaceLimits`: the six bounds are meshes, source vertices, source triangles, candidate pairs, output regions and output ring vertices. Arguments are validated, and refusals recorded with their mesh id, exactly as for `hidden_lines`; the recorded operation is `MeshVisibleFaces`. A group mode of `SINGLE` puts every triangle in group 0, `PER_TRIANGLE` takes the caller's ids and `PLANAR` derives planar patches exactly (ADR 0106).
 
 The result is a set of flat tables read with `visible_faces_counts` (`regions`, `rings`, `points`, `triangles`) and `visible_faces_copy`, which fills four caller arrays:

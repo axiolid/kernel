@@ -33,7 +33,8 @@ vertices before anything is decided, and would give edges and faces that no inpu
 
 - A plane parallel to the image gives the drawing of the near depth, to the bit.
 - Views without a plane do the work they did.
-- Several planes at once, visible faces and the C ABI are left for #476.
+- The C ABI has a function of its own for it, as the call signatures of 0.4 are fixed.
+- Several planes at once and visible faces are left for #476.
 
 ## Alternatives considered
 
