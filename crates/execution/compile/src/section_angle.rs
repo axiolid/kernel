@@ -115,15 +115,16 @@ pub(crate) struct Factors {
     pub(crate) left: Scalar,
     pub(crate) right: Scalar,
     /// The operands lie flush along a curved face where the boolean leaves
-    /// nothing between them ([`flush`]).
-    pub(crate) flush: bool,
+    /// nothing between them: how far apart the two may be there, all of it
+    /// rounding ([`flush`]).
+    pub(crate) flush: Option<Scalar>,
 }
 
 impl Factors {
     pub(crate) const ONE: Self = Self {
         left: 1.0,
         right: 1.0,
-        flush: false,
+        flush: None,
     };
 }
 
@@ -173,38 +174,113 @@ pub(crate) fn operand_factors(
 /// at their own angles, so between their chords thin wedges remain: a skin of
 /// a chord's sag over half of the opening, joined to the body and so no shell
 /// of its own. The exact compiler reads the two faces as one.
-fn flush(left: &[Face], right: &[Face], operator: BooleanOperator) -> bool {
+///
+/// Returned is how far apart two such faces may be, the greatest over the pairs:
+/// what the exact compiler may read there and still have read rounding only. A
+/// centre computed from three points of an arc leaves more of it than the rounding
+/// of the operands' vertices (#520).
+fn flush(left: &[Face], right: &[Face], operator: BooleanOperator) -> Option<Scalar> {
     let same_side = match operator {
         BooleanOperator::Difference => true,
         BooleanOperator::Union | BooleanOperator::Intersection => false,
-        _ => return false,
+        _ => return None,
     };
-    left.iter().any(|a| {
-        right.iter().any(|b| {
-            (a.outward == b.outward) == same_side
-                && a.meets(b, 0.0)
-                && match (&a.shape, &b.shape) {
-                    (
-                        Shape::Curved { surface, lo, hi },
-                        Shape::Curved {
-                            surface: other,
-                            lo: other_lo,
-                            hi: other_hi,
-                        },
-                    ) => {
-                        one_surface(surface, other)
-                            && (share(surface, (*lo, *hi), other, (*other_lo, *other_hi))
-                                || share(other, (*other_lo, *other_hi), surface, (*lo, *hi)))
-                    }
-                    _ => false,
-                }
+    let pairs = left.iter().flat_map(|a| right.iter().map(move |b| (a, b)));
+    pairs
+        .filter(|(a, b)| (a.outward == b.outward) == same_side && a.meets(b, 0.0))
+        .filter_map(|(a, b)| match (&a.shape, &b.shape) {
+            (
+                Shape::Curved { surface, lo, hi },
+                Shape::Curved {
+                    surface: other,
+                    lo: other_lo,
+                    hi: other_hi,
+                },
+            ) => flush_faces((surface, (*lo, *hi)), (other, (*other_lo, *other_hi))),
+            _ => None,
         })
-    })
+        .reduce(Scalar::max)
 }
 
-/// Whether two surfaces of one family are the same set of points, to the
-/// rounding of their coordinates.
-fn one_surface(a: &Surface, b: &Surface) -> bool {
+/// A surface and the box a face takes of it.
+type Patch<'a> = (&'a Surface, (Point2, Point2));
+
+/// How far apart the surfaces of two faces may be that lie on one surface over a part
+/// they share; `None` for faces that do not, or share none.
+///
+/// Two surfaces with one centre, axis and radius to rounding are one everywhere. A
+/// centre computed from three points of a flat arc is not where another arc's of the
+/// same circle is (#520): it is off by the points' rounding times the radius over
+/// the arc's height. The arcs are where they were all the same, so such faces are
+/// told by their distance over the part they share, and the exact compiler, which
+/// compares the surfaces, may read what lies between those.
+fn flush_faces(a: Patch<'_>, b: Patch<'_>) -> Option<Scalar> {
+    let ((surface, one), (other, two)) = (a, b);
+    if let Some(apart) = one_surface(surface, other) {
+        return (share(surface, one, other, two) || share(other, two, surface, one))
+            .then(|| apart + lean(surface, one).max(lean(other, two)));
+    }
+    let apart = supports_apart(a, b)?;
+    let mut seen = false;
+    for (on, of) in [(a, b), (b, a)] {
+        for q in shared_points(on, of) {
+            seen = true;
+            let rounding = 64.0 * Scalar::EPSILON * q.abs().max_element();
+            if signed_distance(on.0, q)?.abs() > rounding {
+                return None;
+            }
+        }
+    }
+    seen.then_some(apart * (1.0 + SLACK))
+}
+
+/// How far two surfaces of one family are apart at most over two faces of theirs, by
+/// what they are given by; `None` for two families, for a cone, and where that is
+/// more than any rounding.
+fn supports_apart((a, one): Patch<'_>, (b, two): Patch<'_>) -> Option<Scalar> {
+    let axes = |a: &Frame3, b: &Frame3, reach: Scalar| a.z.cross(b.z).length() * reach;
+    let ends = |(lo, hi): (Point2, Point2)| lo.y.abs().max(hi.y.abs());
+    let (apart, size) = match (a, b) {
+        (Surface::Cylinder(a), Surface::Cylinder(b)) => {
+            let between = b.frame.origin - a.frame.origin;
+            let along = between.length() + ends(one).max(ends(two));
+            (
+                (a.radius - b.radius).abs()
+                    + between.cross(a.frame.z).length()
+                    + axes(&a.frame, &b.frame, along),
+                a.radius,
+            )
+        }
+        (Surface::Sphere(a), Surface::Sphere(b)) => (
+            (a.radius - b.radius).abs() + a.frame.origin.distance(b.frame.origin),
+            a.radius,
+        ),
+        (Surface::Torus(a), Surface::Torus(b)) => (
+            (a.major_radius - b.major_radius).abs()
+                + (a.minor_radius - b.minor_radius).abs()
+                + a.frame.origin.distance(b.frame.origin)
+                + axes(&a.frame, &b.frame, a.major_radius + a.minor_radius),
+            a.major_radius,
+        ),
+        _ => return None,
+    };
+    (apart <= 1e-6 * size).then_some(apart)
+}
+
+/// How far axes that differ by the rounding of a direction are apart at the ends
+/// of a face.
+fn lean(surface: &Surface, (lo, hi): (Point2, Point2)) -> Scalar {
+    match surface {
+        Surface::Cylinder(_) | Surface::Cone(_) => {
+            64.0 * Scalar::EPSILON * lo.y.abs().max(hi.y.abs())
+        }
+        _ => 0.0,
+    }
+}
+
+/// How far apart two surfaces of one family may be that are the same set of
+/// points to the rounding of their coordinates; `None` for two that are not.
+fn one_surface(a: &Surface, b: &Surface) -> Option<Scalar> {
     let frames = |a: &Frame3, b: &Frame3, size: Scalar| {
         let scale = a
             .origin
@@ -220,31 +296,34 @@ fn one_surface(a: &Surface, b: &Surface) -> bool {
     match (a, b) {
         (Surface::Cylinder(a), Surface::Cylinder(b)) => {
             let (reach, off) = frames(&a.frame, &b.frame, a.radius);
-            parallel(&a.frame, &b.frame)
+            (parallel(&a.frame, &b.frame)
                 && near(a.radius, b.radius, reach)
-                && off.cross(a.frame.z).length() <= reach
+                && off.cross(a.frame.z).length() <= reach)
+                .then_some(2.0 * reach)
         }
         (Surface::Cone(a), Surface::Cone(b)) => {
             let (reach, off) = frames(&a.frame, &b.frame, a.radius.abs());
             let along = off.dot(a.frame.z);
             let turned = a.frame.z.dot(b.frame.z).signum();
-            parallel(&a.frame, &b.frame)
+            (parallel(&a.frame, &b.frame)
                 && near(a.semi_angle, turned * b.semi_angle, 64.0 * Scalar::EPSILON)
                 && near(a.radius + along * a.semi_angle.tan(), b.radius, 4.0 * reach)
-                && off.cross(a.frame.z).length() <= reach
+                && off.cross(a.frame.z).length() <= reach)
+                .then_some(5.0 * reach)
         }
         (Surface::Sphere(a), Surface::Sphere(b)) => {
             let (reach, off) = frames(&a.frame, &b.frame, a.radius);
-            near(a.radius, b.radius, reach) && off.length() <= reach
+            (near(a.radius, b.radius, reach) && off.length() <= reach).then_some(2.0 * reach)
         }
         (Surface::Torus(a), Surface::Torus(b)) => {
             let (reach, off) = frames(&a.frame, &b.frame, a.major_radius + a.minor_radius);
-            parallel(&a.frame, &b.frame)
+            (parallel(&a.frame, &b.frame)
                 && near(a.major_radius, b.major_radius, reach)
                 && near(a.minor_radius, b.minor_radius, reach)
-                && off.length() <= reach
+                && off.length() <= reach)
+                .then_some(3.0 * reach)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -257,29 +336,36 @@ const SHARED: usize = 8;
 /// than an eighth of both is not seen.
 fn share(
     surface: &Surface,
-    (lo, hi): (Point2, Point2),
+    bounds: (Point2, Point2),
     other: &Surface,
-    (other_lo, other_hi): (Point2, Point2),
+    other_bounds: (Point2, Point2),
 ) -> bool {
+    shared_points((surface, bounds), (other, other_bounds))
+        .next()
+        .is_some()
+}
+
+/// The points of the second patch's grid that [`share`] finds in both.
+fn shared_points<'a>(
+    (surface, (lo, hi)): Patch<'a>,
+    (other, (other_lo, other_hi)): Patch<'a>,
+) -> impl Iterator<Item = Point3> + 'a {
     let size = hi - lo;
-    (0..SHARED * SHARED).any(|k| {
+    (0..SHARED * SHARED).filter_map(move |k| {
         let at = Vec2::new((k % SHARED) as Scalar + 0.5, (k / SHARED) as Scalar + 0.5)
             / SHARED as Scalar;
         let p = other_lo + (other_hi - other_lo) * at;
-        axiolid_reference::surface::evaluate(other, p.x, p.y)
-            .ok()
-            .and_then(|q| parameters(surface, q))
-            .is_some_and(|(p, turns)| {
-                let inside = |p: Scalar, lo: Scalar, size: Scalar, turns: bool| {
-                    let along = if turns {
-                        (p - lo).rem_euclid(TAU)
-                    } else {
-                        p - lo
-                    };
-                    along > 1e-9 * size && along < size * (1.0 - 1e-9)
-                };
-                inside(p.x, lo.x, size.x, true) && inside(p.y, lo.y, size.y, turns)
-            })
+        let q = axiolid_reference::surface::evaluate(other, p.x, p.y).ok()?;
+        let (p, turns) = parameters(surface, q)?;
+        let inside = |p: Scalar, lo: Scalar, size: Scalar, turns: bool| {
+            let along = if turns {
+                (p - lo).rem_euclid(TAU)
+            } else {
+                p - lo
+            };
+            along > 1e-9 * size && along < size * (1.0 - 1e-9)
+        };
+        (inside(p.x, lo.x, size.x, true) && inside(p.y, lo.y, size.y, turns)).then_some(q)
     })
 }
 
@@ -351,7 +437,12 @@ fn curved_factor(left: &[Face], right: &[Face], reach: Scalar) -> Scalar {
         for b in right {
             let Some(other) = Part::of(b) else { continue };
             if !a.meets(b, reach)
-                || one_surface(part.surface, other.surface)
+                || one_surface(part.surface, other.surface).is_some()
+                || flush_faces(
+                    (part.surface, (part.lo, part.hi)),
+                    (other.surface, (other.lo, other.hi)),
+                )
+                .is_some()
                 || shallow_curved(&part, &other, reach)
             {
                 continue;
@@ -1457,7 +1548,10 @@ mod tests {
             ),
         ];
         for (a, b) in &same {
-            assert!(one_surface(a, b) && one_surface(b, a), "{a:?} {b:?}");
+            assert!(
+                one_surface(a, b).is_some() && one_surface(b, a).is_some(),
+                "{a:?} {b:?}"
+            );
         }
         let apart = [
             (cylinder(upright(), 0.4), cylinder(upright(), 0.4 + 1e-6)),
@@ -1495,7 +1589,10 @@ mod tests {
             (sphere(upright(), 0.4), cylinder(upright(), 0.4)),
         ];
         for (a, b) in &apart {
-            assert!(!one_surface(a, b) && !one_surface(b, a), "{a:?} {b:?}");
+            assert!(
+                one_surface(a, b).is_none() && one_surface(b, a).is_none(),
+                "{a:?} {b:?}"
+            );
         }
     }
 
@@ -1522,13 +1619,19 @@ mod tests {
         );
         let (long, turned) = ([long], [wall(0.6, 0.8, true)]);
         let (niche, beside) = ([niche], [beside]);
-        assert!(flush(&long, &niche, Difference) && flush(&niche, &long, Difference));
-        assert!(!flush(&long, &turned, Difference));
-        assert!(flush(&long, &turned, Union) && flush(&long, &turned, Intersection));
-        assert!(!flush(&long, &niche, Union) && !flush(&long, &niche, Intersection));
-        assert!(!flush(&long, &niche, SymmetricDifference));
+        assert!(
+            flush(&long, &niche, Difference).is_some()
+                && flush(&niche, &long, Difference).is_some()
+        );
+        assert!(flush(&long, &turned, Difference).is_none());
+        assert!(
+            flush(&long, &turned, Union).is_some() && flush(&long, &turned, Intersection).is_some()
+        );
+        assert!(flush(&long, &niche, Union).is_none());
+        assert!(flush(&long, &niche, Intersection).is_none());
+        assert!(flush(&long, &niche, SymmetricDifference).is_none());
         // Ending where the other begins, they share a line and nothing more.
-        assert!(!flush(&long, &beside, Difference));
+        assert!(flush(&long, &beside, Difference).is_none());
     }
 
     /// The torus of the issue's bent tube: `R = 1`, `r = 0.1`, about an
@@ -2909,6 +3012,49 @@ mod tests {
             factor <= half.sin() && factor >= (half - 0.5 * RESOLUTION).sin() - 1.0 / GRID,
             "{factor} {}",
             half.sin()
+        );
+    }
+
+    /// Two arcs of one circle about centres each computed from its own points (#520):
+    /// the centres and radii differ by far more than rounding, the arcs do not. A
+    /// skin of a micrometre is one, and arcs beside each other share nothing.
+    #[test]
+    fn flush_faces_are_told_by_the_part_they_share() {
+        use axiolid_surface::Cylinder;
+        let about = |x: Scalar, radius: Scalar| {
+            Surface::Cylinder(Cylinder {
+                frame: Frame3 {
+                    origin: Vec3::X * x,
+                    x: Vec3::X,
+                    y: Vec3::Y,
+                    z: Vec3::Z,
+                },
+                radius,
+            })
+        };
+        // The second centre 2e-12 back along the arc's middle, its radius as much
+        // longer: at an angle `t` the two are `2e-12 (1 - cos t)` apart.
+        let (one, other) = (about(0.0, 30.0), about(-2e-12, 30.0 + 2e-12));
+        let arc = |from: Scalar, to: Scalar| (Point2::new(from, 0.0), Point2::new(to, 1.0));
+        assert_eq!(one_surface(&one, &other), None);
+        let apart = flush_faces((&one, arc(-0.05, 0.05)), (&other, arc(-0.03, 0.03)));
+        assert!(
+            apart.is_some_and(|d| (3.9e-12..5e-12).contains(&d)),
+            "{apart:?}"
+        );
+        // Beside each other; and where the two do part, a quarter turn on.
+        assert_eq!(
+            flush_faces((&one, arc(-0.05, 0.0)), (&other, arc(0.01, 0.05))),
+            None
+        );
+        assert_eq!(
+            flush_faces((&one, arc(0.0, 3.0)), (&other, arc(0.5, 2.5))),
+            None
+        );
+        let skin = about(0.0, 30.0 + 1e-6);
+        assert_eq!(
+            flush_faces((&one, arc(-0.05, 0.05)), (&skin, arc(-0.03, 0.03))),
+            None
         );
     }
 

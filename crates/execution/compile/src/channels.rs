@@ -62,9 +62,9 @@ pub(crate) struct Built {
     pub pending_skin: Option<crate::compiler::PendingSkin>,
     /// A difference or intersection in whose chain of clips two operands lie
     /// flush along a curved face (`Factors::flush`), left for the exact referee
-    /// to decide at the root of the chain, as a skin is (#348). `false` for
-    /// every other node.
-    pub pending_flush: bool,
+    /// to decide at the root of the chain, as a skin is (#348). `None` for
+    /// every other node. The value is how far apart they may be there.
+    pub pending_flush: Option<axiolid_core::Scalar>,
     /// What a boolean's mesh was cut from (#513), where a report asks; an
     /// instance carries it along. `None` for every other node.
     pub operands: Option<std::sync::Arc<crate::deviation::Operands>>,
@@ -100,7 +100,7 @@ impl Built {
             deviation: crate::deviation::Deviation::default(),
             local: None,
             pending_skin: None,
-            pending_flush: false,
+            pending_flush: None,
             operands: None,
         }
     }

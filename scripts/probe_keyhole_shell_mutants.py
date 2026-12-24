@@ -126,8 +126,8 @@ MUTANTS = [
      "                    | (DeviationPath::AuthoredMesh, KEYHOLE_STEINER_POINT)\n",
      ""),
     ("B-rep with Steiner points not a polyhedron", "crates/execution/compile/src/deviation.rs",
-     "                    WARPED_BREP_FACE | KEYHOLE_STEINER_POINT,",
-     "                    WARPED_BREP_FACE,"),
+     "                    \"plane\" | WARPED_BREP_FACE | KEYHOLE_STEINER_POINT,",
+     "                    \"plane\" | WARPED_BREP_FACE,"),
     # Related cleanup: mesh-compile's pinch search welds by value.
     ("pinch search welds by raw bits", PI,
      "            (p.x + 0.0).to_bits(),",

@@ -107,7 +107,7 @@ fn moved(built: &Built, transform: Transform3, deviation: Deviation) -> Built {
         deviation,
         local: None,
         pending_skin: None,
-        pending_flush: false,
+        pending_flush: None,
         operands: None,
     }
 }

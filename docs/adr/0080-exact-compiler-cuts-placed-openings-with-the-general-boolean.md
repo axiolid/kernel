@@ -1303,3 +1303,30 @@ radii 0.5 and 0.2 reported up to 1.5 budgets at a right angle and 2.9 at 35 degr
 - **Tests and probe.** `section_angle.rs` holds the search to sampled sections of
   every pair of families; `tests/boolean_deviation.rs` the crossings;
   `scripts/probe_section_angle_mutants.py`.
+
+## Amendment 2026-12-23: three reports from building models (#519, #520, #523)
+
+- **A plane face's distance is a slab width (#519).** A faceted operand is measured
+  as the polyhedron of its triangles (#266) when every face is a plane or a slab.
+  Since #453 a plane face states how far the mesh's vertices are from it, and a box
+  with decimal corners said `5.6e-17`, the rounded distance of a corner from its own
+  edge, and was taken for curved. An end made where the topology says is on its edge.
+  And what a plane face does state is a width like a warped face's: the mesh lies
+  within it both ways, so it is flattened by it and not refused.
+- **Flush faces are told by the part they share (#520).** Two arcs of one circle,
+  each given by three points, have centres apart by their points' rounding times
+  the radius over the arc's height: `1.8e-12` at a radius of 32 m. The arcs are one
+  all the same. Faces of one family are flush now where their distance over the part
+  they share is rounding, and the referee may read them as one as far apart as
+  their surfaces are, where it held them to the rounding of the operands' vertices
+  and left skins across the opening. An authored skin is apart where they share.
+- **A slit bounds nothing (#523).** Where a boolean takes a feature away, a face's
+  loop can still run out along the vanished edge and back. The ear clipper refuses
+  such a ring, and the search from the mesh to the exact result left the face out: a
+  right mesh was 0.2 m from the rest. Corners at which a ring runs back over itself
+  are taken out before it is triangulated.
+- **A face left out is named (#523).** A bound found without a face that could not be
+  triangulated is still an upper bound, and stands where it is within the budget.
+  Beyond it, it says nothing about the mesh: the direction is unbounded by that name.
+- **Tests and probe.** `tests/reported_booleans.rs`, from the reports;
+  `scripts/probe_reported_booleans_mutants.py`.

@@ -56,7 +56,7 @@ pub(crate) fn after_boolean(
         ),
         local: None,
         pending_skin: None,
-        pending_flush: false,
+        pending_flush: None,
         operands: None,
     }
 }

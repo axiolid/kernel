@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.58] - 2026-12-23
+
+### Fixed
+
+- A faceted operand whose corners are no binary fractions, or lie a rounding off the
+  planes its faces name, has an exact boolean to be measured against again (#519).
+- An opening flush with a round wall along arcs given by three points leaves no skins
+  across it (#520).
+- The distance from a mesh to its exact result no longer misses faces whose loop
+  keeps a slit, and says so where a face cannot be triangulated (#523).
+
 ## [0.3.57] - 2026-12-23
 
 ### Added

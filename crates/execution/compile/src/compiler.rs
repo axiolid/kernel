@@ -1176,11 +1176,13 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 .flatten()
         };
         let operands = (operand(left, factors.left), operand(right, factors.right));
-        let flush = factors.flush
-            || [operands.0, operands.1]
-                .into_iter()
-                .flatten()
-                .any(|built| built.pending_flush);
+        // How far apart flush faces of the operands, or of theirs, may be.
+        let flush = [operands.0, operands.1]
+            .into_iter()
+            .flatten()
+            .filter_map(|built| built.pending_flush)
+            .chain(factors.flush)
+            .reduce(Scalar::max);
         let refereed = || {
             let (subject, tool) = match operands {
                 (Some(subject), tool) => (subject, tool),
@@ -1193,11 +1195,14 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 options.tolerance(),
                 budget.placed,
             );
+            // Faces taken for flush are read as one as far apart as that (#520), and
+            // never past the tolerance.
+            let reach = reach.max(flush.unwrap_or(0.0).min(options.tolerance().linear()));
             let operands = (subject, tool);
             crate::referee::boolean(graph, id, operator, options, operands, None, Some(reach)).ok()
         };
-        let continues = flush && clip_chain_continues(graph, regions, id, root);
-        if flush && !continues {
+        let continues = flush.is_some() && clip_chain_continues(graph, regions, id, root);
+        if flush.is_some() && !continues {
             if let Some(built) = refereed() {
                 return Ok((built, Decided::Referee));
             }
@@ -1212,7 +1217,8 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         );
         match cut {
             Ok((mut built, decided)) => {
-                built.pending_flush = continues && matches!(decided, Decided::Mesh);
+                built.pending_flush =
+                    flush.filter(|_| continues && matches!(decided, Decided::Mesh));
                 Ok((built, decided))
             }
             Err(error) if continues => refereed()
