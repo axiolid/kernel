@@ -65,7 +65,9 @@ mutate 'crates/algorithms/planar/overlay/src/offset.rs' 'crates/algorithms/plana
 check "evidence file that does not exist" 1 'does not exist'
 mutate 'src/ModelingAlgorithms/TKGeomAlgo/IntPatch' 'src/ModelingAlgorithms/TKGeomAlgo/IntPatchX'
 check "OCCT path that is not in the package list" 1 'is not a package in the pinned tree'
-mutate 'issue = "straight-skeleton"' 'issue = "no-such-issue"' first
+# Whichever issue a row names first: a fixed one goes stale when it closes.
+key=$(sed -n 's/^issue = "\(.*\)"$/\1/p' docs/architecture/capability-ledger.toml | head -1)
+mutate "issue = \"$key\"" 'issue = "no-such-issue"' first
 check "row pointing at an undeclared issue" 1 'is not declared in [[issue]]'
 mutate 'effort = "High"' 'effort = "High"
 blocked_by = ["nope"]' first
@@ -86,7 +88,7 @@ summary = "No such structures found."'
 check "scope_rationale on a row that is not scoped" 1 'only scoped rows carry one'
 mutate 'evidence = []
 occt = []
-cgal = ["Periodic_2' 'issue = "straight-skeleton"
+cgal = ["Periodic_2' "issue = \"$key\""'
 evidence = []
 occt = []
 cgal = ["Periodic_2'
