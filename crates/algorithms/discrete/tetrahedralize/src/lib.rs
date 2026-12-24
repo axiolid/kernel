@@ -28,7 +28,12 @@
 //! - Non-finite coordinates, and non-zero coordinates whose magnitude lies
 //!   outside `[2^-100, 2^100]`, where the degree-5 and degree-6 exact
 //!   predicates would leave binary64's normal range.
-//! - Weighted (regular) triangulation.
+//!
+//! # Points with weights
+//!
+//! [`Regular3`] is the regular triangulation of points with weights, the dual
+//! of their power diagram: the Delaunay triangulation where all weigh the
+//! same.
 //!
 //! # Surfaces
 //!
@@ -57,9 +62,12 @@
 mod conform;
 mod delaunay;
 mod hilbert;
+mod power;
+mod regular;
 mod sos;
 
 pub use conform::{conforming_delaunay, ConformError, Conforming};
 pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };
+pub use regular::{Regular3, Regular3Error};

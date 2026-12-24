@@ -13,6 +13,8 @@ caret rule for `0.x` versions.
 
 - `conforming_delaunay`: a Delaunay tetrahedralization with a given surface among its faces, with
   points added where it needs them, and how often the surface winds round each tetrahedron (#126).
+- `Regular3`: the regular triangulation of points with weights, exact, with the hidden points
+  named (#126).
 
 ## [0.1.2] - 2026-11-07
 

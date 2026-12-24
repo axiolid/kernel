@@ -902,6 +902,7 @@ name = "axiolid-tetrahedralize"
 version = "0.1.2"
 dependencies = [
  "axiolid-core",
+ "axiolid-exact",
  "axiolid-guarantees",
  "axiolid-predicates",
 ]

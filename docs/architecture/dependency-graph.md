@@ -471,6 +471,7 @@ graph TD
     axiolid_tessellation_contract --> axiolid_mesh
     axiolid_tessellation_contract --> axiolid_model
     axiolid_tetrahedralize --> axiolid_core
+    axiolid_tetrahedralize --> axiolid_exact
     axiolid_tetrahedralize --> axiolid_guarantees
     axiolid_tetrahedralize --> axiolid_predicates
     axiolid_topology --> axiolid_core

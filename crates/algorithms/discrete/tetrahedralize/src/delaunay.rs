@@ -145,6 +145,8 @@ impl Cell {
 #[derive(Debug, Clone)]
 pub struct Delaunay3 {
     points: Vec<Point3>,
+    /// Per point its weight, or none for a Delaunay triangulation.
+    weights: Vec<f64>,
     /// Per point, the vertex it is (itself) or duplicates.
     vertex: Vec<u32>,
     cells: Vec<Cell>,
@@ -193,7 +195,7 @@ impl Default for Delaunay3 {
 
 /// Reject non-finite and out-of-range coordinates; fold `-0.0` into `0.0`
 /// so that equal points compare equal bit for bit.
-fn check_point(p: Point3, index: usize) -> Result<Point3, Delaunay3Error> {
+pub(crate) fn check_point(p: Point3, index: usize) -> Result<Point3, Delaunay3Error> {
     for value in [p.x, p.y, p.z] {
         if !value.is_finite() {
             return Err(Delaunay3Error::NonFinite { index });
@@ -205,7 +207,7 @@ fn check_point(p: Point3, index: usize) -> Result<Point3, Delaunay3Error> {
     Ok(Point3::new(p.x + 0.0, p.y + 0.0, p.z + 0.0))
 }
 
-fn key(p: Point3) -> [u64; 3] {
+pub(crate) fn key(p: Point3) -> [u64; 3] {
     [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]
 }
 
@@ -215,6 +217,7 @@ impl Delaunay3 {
     pub fn new() -> Self {
         Self {
             points: Vec::new(),
+            weights: Vec::new(),
             vertex: Vec::new(),
             cells: Vec::new(),
             alive: Vec::new(),
@@ -261,6 +264,26 @@ impl Delaunay3 {
             });
         }
         Ok(triangulation)
+    }
+
+    /// The regular triangulation of points at different places, `order` among them, by their weights.
+    pub(crate) fn weighted(
+        points: Vec<Point3>,
+        weights: Vec<f64>,
+        order: &[u32],
+    ) -> Result<Self, Delaunay3Error> {
+        let mut all = Self::new();
+        all.vertex = (0..points.len() as u32).collect();
+        (all.points, all.weights) = (points, weights);
+        for index in hilbert::order(&all.points, order) {
+            all.insert_index(index);
+        }
+        if all.frame.len() < 4 {
+            return Err(Delaunay3Error::NotFullDimensional {
+                dimension: all.dimension(),
+            });
+        }
+        Ok(all)
     }
 
     /// Insert one point.
@@ -556,7 +579,7 @@ impl Delaunay3 {
     fn in_conflict(&self, c: u32, p: u32) -> bool {
         let cell = &self.cells[c as usize];
         match cell.infinite_index() {
-            None => in_sphere(&self.points, cell.vertices, p),
+            None => in_sphere(&self.points, &self.weights, cell.vertices, p),
             Some(k) => {
                 // The face in the orientation that makes "beyond" positive:
                 // the infinite slot moved last, as in `hull_triangles`.
@@ -565,7 +588,12 @@ impl Delaunay3 {
                 if k != 3 {
                     order.swap(0, 1);
                 }
-                beyond_face(&self.points, [order[0], order[1], order[2]], p)
+                beyond_face(
+                    &self.points,
+                    &self.weights,
+                    [order[0], order[1], order[2]],
+                    p,
+                )
             }
         }
     }
@@ -583,6 +611,11 @@ impl Delaunay3 {
                 self.vertex[p as usize] = v;
                 return Insertion::Duplicate(v as usize);
             }
+        }
+
+        // Under the lifted surface, a point with a small weight changes nothing.
+        if !self.weights.is_empty() && !self.in_conflict(start, p) {
+            return Insertion::Vertex(p as usize);
         }
 
         // Conflict region by depth-first search. Marks: 2*epoch + 1 in

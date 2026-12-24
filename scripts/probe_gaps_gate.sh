@@ -67,7 +67,8 @@ mutate 'src/ModelingAlgorithms/TKGeomAlgo/IntPatch' 'src/ModelingAlgorithms/TKGe
 check "OCCT path that is not in the package list" 1 'is not a package in the pinned tree'
 mutate 'issue = "straight-skeleton"' 'issue = "no-such-issue"' first
 check "row pointing at an undeclared issue" 1 'is not declared in [[issue]]'
-mutate 'blocked_by = ["delaunay-3d"]' 'blocked_by = ["nope"]' first
+mutate 'effort = "High"' 'effort = "High"
+blocked_by = ["nope"]' first
 check "blocked_by naming no issue" 1 'is not another issue key'
 mutate 'priority = "Low"' 'priority = "Soon"' first
 check "priority that is not a board option" 1 'is not a board option'
@@ -85,7 +86,7 @@ summary = "No such structures found."'
 check "scope_rationale on a row that is not scoped" 1 'only scoped rows carry one'
 mutate 'evidence = []
 occt = []
-cgal = ["Periodic_2' 'issue = "delaunay-3d"
+cgal = ["Periodic_2' 'issue = "straight-skeleton"
 evidence = []
 occt = []
 cgal = ["Periodic_2'

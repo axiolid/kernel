@@ -25,6 +25,8 @@ use axiolid_predicates::{in_diametral_sphere, insphere, orient2d, orient3d};
 
 use axiolid_core::Point2;
 
+use crate::power::{in_power_circle, in_power_sphere, Weighted};
+
 /// The proven sign of a certified predicate.
 ///
 /// Input is range-checked on entry (see `crate::delaunay::check_point`), and
@@ -74,17 +76,30 @@ pub(crate) fn lexicographic(p: Point3, q: Point3) -> Ordering {
         .then(p.z.total_cmp(&q.z))
 }
 
+fn weighted(points: &[Point3], weights: &[f64], v: u32) -> Weighted {
+    (points[v as usize], weights[v as usize])
+}
+
 /// Is point `e` inside the perturbed circumsphere of the positively oriented
 /// tetrahedron `t`?
 ///
+/// With `weights`, one per point or none at all, in conflict by their powers (see [`crate::power`]).
 /// Never undecided: on an exact tie the perturbation answers. `e` must not
 /// coincide with a vertex of `t`.
-pub(crate) fn in_sphere(points: &[Point3], t: [u32; 4], e: u32) -> bool {
+pub(crate) fn in_sphere(points: &[Point3], weights: &[f64], t: [u32; 4], e: u32) -> bool {
     let [a, b, c, d] = t.map(|v| points[v as usize]);
     let query = points[e as usize];
     // `insphere` is positive inside for `orient3d`-positive input, which is
     // our orientation with the last two vertices swapped.
-    match decided(insphere(a, b, d, c, query)) {
+    let sign = if weights.is_empty() {
+        decided(insphere(a, b, d, c, query))
+    } else {
+        in_power_sphere(
+            t.map(|v| weighted(points, weights, v)),
+            weighted(points, weights, e),
+        )
+    };
+    match sign {
         Sign::Positive => return true,
         Sign::Negative => return false,
         _ => {}
@@ -118,12 +133,12 @@ pub(crate) fn in_sphere(points: &[Point3], t: [u32; 4], e: u32) -> bool {
 /// hull. This is the in-sphere test of the infinite cell over that face: the
 /// limit of the spheres through the face and a point running off to
 /// infinity beyond it.
-pub(crate) fn beyond_face(points: &[Point3], face: [u32; 3], e: u32) -> bool {
+pub(crate) fn beyond_face(points: &[Point3], weights: &[f64], face: [u32; 3], e: u32) -> bool {
     let [a, b, c] = face.map(|v| points[v as usize]);
     match orientation(a, b, c, points[e as usize]) {
         Sign::Positive => true,
         Sign::Negative => false,
-        _ => in_coplanar_circle(points, face, e),
+        _ => in_coplanar_circle(points, weights, face, e),
     }
 }
 
@@ -131,10 +146,18 @@ pub(crate) fn beyond_face(points: &[Point3], face: [u32; 3], e: u32) -> bool {
 ///
 /// The perturbation agrees with [`in_sphere`] on every finite cell through
 /// the face, which is what keeps the conflict region a topological ball.
-fn in_coplanar_circle(points: &[Point3], face: [u32; 3], e: u32) -> bool {
+fn in_coplanar_circle(points: &[Point3], weights: &[f64], face: [u32; 3], e: u32) -> bool {
     let [a, b, c] = face.map(|v| points[v as usize]);
     let query = points[e as usize];
-    match decided(in_diametral_sphere(a, b, c, query)) {
+    let sign = if weights.is_empty() {
+        decided(in_diametral_sphere(a, b, c, query))
+    } else {
+        in_power_circle(
+            face.map(|v| weighted(points, weights, v)),
+            weighted(points, weights, e),
+        )
+    };
+    match sign {
         Sign::Positive => return true,
         Sign::Negative => return false,
         _ => {}

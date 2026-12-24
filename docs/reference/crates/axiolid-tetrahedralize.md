@@ -29,6 +29,7 @@ are not recovered.
 ## Depends on
 
 - [`axiolid-core`](./axiolid-core)
+- [`axiolid-exact`](./axiolid-exact)
 - [`axiolid-guarantees`](./axiolid-guarantees)
 - [`axiolid-predicates`](./axiolid-predicates)
 
