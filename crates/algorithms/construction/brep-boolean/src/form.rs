@@ -77,6 +77,8 @@ pub enum FormError {
     Open,
     /// The walls along the way overlap, so the first of them has no end of its own.
     NotApart,
+    /// A blend does not fit on the faces beside its edge.
+    TooLarge,
 }
 
 impl fmt::Display for FormError {
@@ -91,6 +93,7 @@ impl fmt::Display for FormError {
             }
             Self::Covered => f.write_str("material covers the feature's mouth"),
             Self::Open => f.write_str("the body does not close the feature"),
+            Self::TooLarge => f.write_str("the blend does not fit on the faces beside its edge"),
             Self::NotApart => {
                 f.write_str("the walls along the feature overlap, so none is the first")
             }
@@ -707,7 +710,7 @@ fn spread(
     Ok((lo, hi))
 }
 
-fn positive(value: Scalar, what: &'static str) -> Result<(), FormError> {
+pub(crate) fn positive(value: Scalar, what: &'static str) -> Result<(), FormError> {
     if value.is_finite() && value > 0.0 {
         Ok(())
     } else {
@@ -732,7 +735,7 @@ fn cone(angle: Scalar) -> Result<Scalar, FormError> {
     }
 }
 
-fn place(at: Point3, axes: [Vec3; 3]) -> Transform3 {
+pub(crate) fn place(at: Point3, axes: [Vec3; 3]) -> Transform3 {
     Transform3::from_mat3_translation(Mat3::from_cols(axes[0], axes[1], axes[2]), at)
 }
 

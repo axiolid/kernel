@@ -76,6 +76,9 @@ pub enum ToleranceDecisionKind {
     /// A revolution's axis read as lying in its profile's plane, or a vertex of
     /// the profile as lying on it (#465).
     RevolutionAxis,
+    /// Two cylinders read as of one radius and with axes that cross, so that they
+    /// meet in two ellipses.
+    CrossingCylinders,
 }
 
 /// The worst reading of one kind a boolean made within tolerance.

@@ -72,11 +72,11 @@ use axiolid_evaluate::{curve::locate3, derivative3, evaluate3};
 use axiolid_measure::FaceDomain;
 use axiolid_nurbs::{
     exact_curve_curve_intersection3, exact_curve_surface_intersection, exact_surface_intersection,
-    spline_pair_intersection, ExactCurveIntersection, ExactIntersectionRefusal,
+    spline_pair_intersection, ExactCurveHit, ExactCurveIntersection, ExactIntersectionRefusal,
 };
 use axiolid_surface::{Plane, Surface};
 use axiolid_topology::FaceId;
-use core::f64::consts::TAU;
+use core::f64::consts::{PI, TAU};
 
 use crate::bounds::{edge_box, face_box, Aabb};
 use crate::contact::{Contact, Contacts};
@@ -153,6 +153,7 @@ pub(crate) fn sections_and_contacts(
 ) -> Result<(Vec<SectionEdge>, Contacts), BooleanError> {
     let side_a = Side::new(a, tolerance)?;
     let side_b = Side::new(b, tolerance)?;
+    let reads = reads(tolerance);
     let mut out = Vec::new();
     // Each plane/cylinder pair of supports is read once, over the largest
     // window any pair of their faces needs, so every face pair of the two
@@ -192,6 +193,18 @@ pub(crate) fn sections_and_contacts(
                 )?;
                 continue;
             }
+            // A ball or tube that touches to within rounding crosses in no curve:
+            // read off its equation there would be two, the root of rounding apart.
+            if reads && crate::support::grazes(sa, sb) {
+                continue;
+            }
+            // Tubes of one radius that go on in each other, as rounded edges do: the
+            // faces are on either side of a plane, where they end, so they share no
+            // more than their ends there.
+            let (box_a, box_b) = (side_a.domains[fa].bounds(), side_b.domains[fb].bounds());
+            if reads && crate::support::go_on(sa, box_a, sb, box_b) {
+                continue;
+            }
             // Lines and conics in closed form; every other section traced in
             // one face's parameter box (ADR 0077), which holds every part
             // of it that can matter.
@@ -206,8 +219,16 @@ pub(crate) fn sections_and_contacts(
             if rulings.as_ref().is_some_and(Vec::is_empty) {
                 continue;
             }
+            // Equal cylinders whose axes cross, but for rounding (#121): traced, the
+            // section is as good as singular where its two ellipses cross, and those
+            // have to be cut there whether or not their crossing is found again.
+            let ellipses = if reads && rulings.is_none() {
+                crate::support::crossing_cylinders(sa, sb)
+            } else {
+                None
+            };
             // Two B-splines are traced below, in the faces' own boxes.
-            let closed_form = if splines || rulings.is_some() {
+            let closed_form = if splines || rulings.is_some() || ellipses.is_some() {
                 None
             } else {
                 let known = closed_forms
@@ -238,7 +259,11 @@ pub(crate) fn sections_and_contacts(
                     Err(_) => None,
                 }
             };
+            let mut crossing = ellipses.is_some();
             let branches: Vec<(Curve3, Option<Interval>)> = match (rulings, closed_form) {
+                (None, None) if ellipses.is_some() => {
+                    ellipses.into_iter().flatten().map(|e| (e, None)).collect()
+                }
                 (Some(lines), _) => lines.into_iter().map(|line| (line, None)).collect(),
                 (None, Some(curve)) => curve.branches.into_iter().zip(curve.spans).collect(),
                 (None, None) => {
@@ -293,7 +318,21 @@ pub(crate) fn sections_and_contacts(
                                 ExactIntersectionRefusal::Disjoint
                                 | ExactIntersectionRefusal::NotRegularCurve,
                             ) => continue,
-                            Err(_) => return Err(BooleanError::UnsupportedSection),
+                            // Touching where they end, in a plane between them.
+                            Err(_) if reads && crate::support::beside(sa, box_a, sb, box_b) => {
+                                continue
+                            }
+                            // Equal and crossing within the tolerance, where that is
+                            // too near to be traced.
+                            Err(_) => {
+                                match crate::support::read_crossing_cylinders(sa, sb, tolerance) {
+                                    Some(ellipses) => {
+                                        crossing = true;
+                                        ellipses.into_iter().map(|e| (e, None)).collect()
+                                    }
+                                    None => return Err(BooleanError::UnsupportedSection),
+                                }
+                            }
                         }
                     }
                 }
@@ -323,18 +362,24 @@ pub(crate) fn sections_and_contacts(
                 let (more, along_b) =
                     side_b.cuts(fb, branch, sa, common.as_ref(), &contacts, tolerance)?;
                 cuts.extend(more);
-                // Branches of one section meet only where the surfaces touch
-                // (the two ellipses of a Steinmetz pair): such a point splits
-                // both, so the faces' graphs get a vertex there.
-                for (other, _) in branches
-                    .iter()
-                    .skip(index + 1)
-                    .chain(branches.iter().take(index))
-                {
-                    if let Ok(ExactCurveIntersection::Points(hits)) =
-                        exact_curve_curve_intersection3(branch, other)
+                if crossing {
+                    // The two ellipses cross at the ends of the axis they share.
+                    let quarter = core::f64::consts::FRAC_PI_2;
+                    cuts.extend([quarter, 3.0 * quarter]);
+                } else {
+                    // Branches of one section meet only where the surfaces touch
+                    // (the two ellipses of a Steinmetz pair): such a point splits
+                    // both, so the faces' graphs get a vertex there.
+                    for (other, _) in branches
+                        .iter()
+                        .skip(index + 1)
+                        .chain(branches.iter().take(index))
                     {
-                        cuts.extend(hits.iter().map(|h| h.parameter.approx()));
+                        if let Ok(ExactCurveIntersection::Points(hits)) =
+                            exact_curve_curve_intersection3(branch, other)
+                        {
+                            cuts.extend(hits.iter().map(|h| h.parameter.approx()));
+                        }
                     }
                 }
                 if let Some(b) = bounds {
@@ -370,11 +415,11 @@ pub(crate) fn sections_and_contacts(
                     if !traced && touching(sa, sb, mid, tolerance)? {
                         continue;
                     }
-                    let at_a = side_a.locate(fa, mid, &along_a, tolerance)?;
+                    let at_a = side_a.locate(fa, &piece_curve, mid, &along_a, tolerance)?;
                     if at_a == Place::Outside {
                         continue;
                     }
-                    let at_b = side_b.locate(fb, mid, &along_b, tolerance)?;
+                    let at_b = side_b.locate(fb, &piece_curve, mid, &along_b, tolerance)?;
                     if at_b == Place::Outside {
                         continue;
                     }
@@ -723,7 +768,7 @@ fn imprint(
         let shared = onto.surface(other)?;
         for piece in pieces_within(&curve, span, cuts, tolerance) {
             let mid = sample(&curve, piece, [shared, &bounding], contacts)?;
-            let at = onto.locate(other, mid, &along, tolerance)?;
+            let at = onto.locate(other, &curve, mid, &along, tolerance)?;
             if at == Place::Outside {
                 continue;
             }
@@ -1331,11 +1376,12 @@ impl<'a> Side<'a> {
             .ok_or(BooleanError::DanglingReference)
     }
 
-    /// Where `point`, on the face's support, lies: on one of the edges the
-    /// curve through it runs along (`along`), or inside or outside the face.
+    /// Where `point` of a section `curve`, on the face's support, lies: on one
+    /// of the edges the curve runs along (`along`), or inside or outside the face.
     fn locate(
         &self,
         face: usize,
+        section: &Curve3,
         point: Point3,
         along: &[(Curve3, Interval)],
         tolerance: Tolerance,
@@ -1357,6 +1403,25 @@ impl<'a> Side<'a> {
         {
             Some(true) => Ok(Place::Inside),
             Some(false) => Ok(Place::Outside),
+            // On an edge the curve does not run along, and in the middle of a
+            // stretch, which no crossing is. A curve that goes the edge's way there
+            // leaves it smoothly, or comes to it, and the sliver between the two has
+            // no width (#121). At an angle it is a short piece, and undecided.
+            None if reads(tolerance) => {
+                let way = |c: &Curve3| -> Option<Vec3> {
+                    let t = locate3(c, point, report::floored(tolerance)).ok()?;
+                    Some(derivative3(c, t).ok()?.normalize_or_zero())
+                };
+                for (_, edge, span) in self.edges_of(face)? {
+                    let (Some(one), Some(two)) = (way(section), way(&edge)) else {
+                        continue;
+                    };
+                    if one.cross(two).length() <= 1e-3 && on_edge(&edge, span, point, tolerance)? {
+                        return Ok(Place::Outside);
+                    }
+                }
+                Err(BooleanError::Undecided)
+            }
             None => Err(BooleanError::Undecided),
         }
     }
@@ -1511,6 +1576,19 @@ impl<'a> Side<'a> {
                 match result {
                     Ok(ExactCurveIntersection::Points(hits)) => {
                         let before = out.len();
+                        let touch = if reads(tolerance) {
+                            split_touch(curve, edge_curve, &hits)?
+                        } else {
+                            None
+                        };
+                        if let Some(t) = touch {
+                            let point =
+                                evaluate3(curve, t).map_err(|_| BooleanError::Evaluation)?;
+                            if on_edge(edge_curve, span, point, tolerance)? {
+                                out.push(t);
+                            }
+                            continue;
+                        }
                         for hit in hits {
                             if on_edge(edge_curve, span, hit.point, tolerance)? {
                                 out.push(hit.parameter.approx());
@@ -1704,7 +1782,10 @@ fn normal_sweep(
 ///   segment's two ends bound it;
 /// - two circles: a point of one is within `|c1 - c2| + |r1 - r2| +
 ///   r2 * theta` of the other, `theta` the angle between their planes
-///   (bounded by `2 |n1 x n2|`).
+///   (bounded by `2 |n1 x n2|`);
+/// - two ellipses (#121): with axes `x` and `y` as vectors, a point of one is
+///   within `|c1 - c2| + |x1 - x2| + |y1 - y2|` of that at the same angle on
+///   the other, whichever way its axes point and in whichever order.
 ///
 /// Any other pair is never read as running along (#228).
 fn runs_along(
@@ -1740,6 +1821,15 @@ fn runs_along(
                     + (a.radius - b.radius).abs()
                     + a.radius * tilt,
             ))
+        }
+        (Curve3::Ellipse(a), Curve3::Ellipse(b)) => {
+            let axes = |e: &axiolid_curve::Ellipse3| {
+                [e.frame.x * e.semi_axis_x, e.frame.y * e.semi_axis_y]
+            };
+            let ([ax, ay], [bx, by]) = (axes(a), axes(b));
+            let apart = |p: Vec3, q: Vec3| (p - q).length().min((p + q).length());
+            let turned = (apart(ax, bx) + apart(ay, by)).min(apart(ax, by) + apart(ay, bx));
+            Ok(along((a.frame.origin - b.frame.origin).length() + turned))
         }
         _ => Ok(false),
     }
@@ -1809,6 +1899,41 @@ fn along_edge_curve(
     Ok((curve, span))
 }
 
+/// Whether a touch may be told from a crossing by what rounding leaves (#121): not
+/// at a tolerance with a zero part, where only exact answers stand (#251).
+fn reads(tolerance: Tolerance) -> bool {
+    tolerance.linear() > 0.0 && tolerance.angular() > 0.0
+}
+
+/// Where a curve touches an edge that rounding made it cross twice: between two
+/// crossings, where its middle is on the edge's own curve to within rounding (#121).
+///
+/// The crossings are the root of rounding apart, far more than it, and which of
+/// them a vertex on the edge is read as would be chance.
+fn split_touch(
+    curve: &Curve3,
+    edge: &Curve3,
+    hits: &[ExactCurveHit],
+) -> Result<Option<Scalar>, BooleanError> {
+    let [one, two] = hits else {
+        return Ok(None);
+    };
+    let (a, b) = (one.parameter.approx(), two.parameter.approx());
+    // Round a closed curve the short way.
+    let apart = match curve {
+        Curve3::Circle(_) | Curve3::Ellipse(_) => (b - a + PI).rem_euclid(TAU) - PI,
+        _ => b - a,
+    };
+    let middle = a + 0.5 * apart;
+    let at = |c: &Curve3, t: Scalar| evaluate3(c, t).map_err(|_| BooleanError::Evaluation);
+    let point = at(curve, middle)?;
+    let Ok(s) = locate3(edge, point, report::floored(Tolerance::ZERO)) else {
+        return Ok(None);
+    };
+    let on = (at(edge, s)? - point).length() <= crate::support::hair(point);
+    Ok(on.then_some(middle))
+}
+
 /// Whether `point` lies on the edge within tolerance and inside its span.
 fn on_edge(
     curve: &Curve3,
@@ -1864,6 +1989,48 @@ mod tests {
     use axiolid_curve::{Circle3, Line3};
 
     const EPS: Scalar = 1e-6;
+
+    #[test]
+    fn an_ellipse_runs_along_itself_however_it_is_written() {
+        // #121: the mitre of two round blends is an edge of one operand and a
+        // section with the other, their ellipses written from either side.
+        let ellipse = |origin: Point3, x: Vec3, y: Vec3, a: Scalar, b: Scalar| {
+            Curve3::Ellipse(axiolid_curve::Ellipse3 {
+                frame: Frame3 {
+                    origin,
+                    x,
+                    y,
+                    z: x.cross(y),
+                },
+                semi_axis_x: a,
+                semi_axis_y: b,
+            })
+        };
+        let span = Interval::new(0.2, 1.4);
+        let tolerance = Tolerance::new(EPS, 1e-9).expect("valid");
+        let one = ellipse(Point3::ONE, Vec3::X, Vec3::Y, 2.0, 1.0);
+        let along = |other: &Curve3| runs_along(&one, other, span, tolerance).expect("read");
+        let off = Point3::ONE + Vec3::Z * 0.5 * EPS;
+        assert!(along(&one));
+        assert!(along(&ellipse(off, -Vec3::X, Vec3::Y, 2.0, 1.0)));
+        assert!(along(&ellipse(off, Vec3::Y, -Vec3::X, 1.0, 2.0)));
+        assert!(!along(&ellipse(
+            off + Vec3::Z * EPS,
+            Vec3::X,
+            Vec3::Y,
+            2.0,
+            1.0
+        )));
+        assert!(!along(&ellipse(Point3::ONE, Vec3::Y, Vec3::X, 2.0, 1.0)));
+        assert!(!along(&ellipse(Point3::ONE, Vec3::X, Vec3::Z, 2.0, 1.0)));
+        assert!(!along(&ellipse(
+            Point3::ONE,
+            Vec3::X,
+            Vec3::Y,
+            2.0 + 2.0 * EPS,
+            1.0
+        )));
+    }
 
     #[test]
     fn a_window_end_never_replaces_a_cut() {

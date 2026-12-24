@@ -45,13 +45,6 @@ commit = "28811b671a12b5caa9e3688569dadbc6b3728fe6"
 
 
 [[issue]]
-key = "fillet-chamfer-chains"
-title = "Fillet and chamfer over edge chains and networks, constant and variable radius"
-priority = "Medium"
-effort = "High"
-number = 121
-
-[[issue]]
 key = "sweep-loft-breadth"
 title = "Exact sweep along arbitrary curves and loft through arbitrary sections"
 priority = "Medium"
@@ -468,23 +461,21 @@ cgal = []
 id = "C10"
 area = "brep"
 name = "fillet (constant/variable radius, edge networks)"
-level = "narrow"
-summary = "Constant-radius fillet limited to a single straight vertical edge of an exact prism (module doc: \"Chamfer and fillet on a straight vertical edge of an exact prism\"); variable/tapered-radius fillet exists but only for the same single-corner-of-a-polygon-profile family; explicitly refuses curved ..."
-evidence = ["crates/algorithms/construction/construct/src/feature.rs::fillet_extruded_profile", "crates/algorithms/construction/construct/src/fillet_variable.rs::TaperedFillet", "crates/algorithms/construction/construct/tests/fillet.rs", "crates/algorithms/construction/construct/tests/fillet_variable.rs"]
+level = "implemented"
+summary = "blend_edges (axiolid-brep-boolean, feature form, ADR 0119) rounds edges of exact solids by one radius: straight edges between planes and cylinders along them, circular edges between planes, cylinders, cones, spheres and tori about one axis, convex or concave, with every edge they go on in smoothly. Corners of three flat faces get a ball, two blends meet in a mitre, an edge may end on a flat face or a wall across it. What does not fit is refused by name. A radius that tapers along an edge of a prism is in axiolid-construct (ADR 0051). Not covered: edges on other curves or surfaces, radii that vary otherwise, corners of more than three edges or of curved faces with sharp edges, corners where convex and concave edges are both blended, and tubes that reach the axis they turn about."
+evidence = ["crates/algorithms/construction/brep-boolean/src/blend.rs::blend_edges", "crates/algorithms/construction/brep-boolean/tests/blend.rs", "scripts/probe_blend_mutants.py", "crates/algorithms/construction/construct/src/feature.rs::fillet_extruded_profile", "crates/algorithms/construction/construct/src/fillet_variable.rs::TaperedFillet", "crates/algorithms/construction/construct/tests/fillet.rs", "crates/algorithms/construction/construct/tests/fillet_variable.rs"]
 occt = ["src/ModelingAlgorithms/TKFillet/ChFi3d", "src/ModelingAlgorithms/TKFillet/BRepFilletAPI"]
 cgal = []
-issue = "fillet-chamfer-chains"
 
 [[capability]]
 id = "C11"
 area = "brep"
 name = "chamfer"
-level = "narrow"
-summary = "Same single-straight-edge restriction as C10; general polygon-corner chamfer exists for prism profiles only, no curved-edge or edge-network chamfer"
-evidence = ["crates/algorithms/construction/construct/src/feature.rs::chamfer_extruded_profile", "crates/algorithms/construction/construct/tests/chamfer.rs", "crates/algorithms/construction/construct/tests/chamfer_polygon.rs"]
+level = "implemented"
+summary = "blend_edges with Blend::Chamfer bevels the edges it rounds (C10), by one distance along both faces, with their chains, and mitred at corners. Not covered: two distances or a distance and an angle, and what C10 does not cover."
+evidence = ["crates/algorithms/construction/brep-boolean/src/blend.rs::blend_edges", "crates/algorithms/construction/brep-boolean/tests/blend.rs", "scripts/probe_blend_mutants.py", "crates/algorithms/construction/construct/src/feature.rs::chamfer_extruded_profile", "crates/algorithms/construction/construct/tests/chamfer.rs", "crates/algorithms/construction/construct/tests/chamfer_polygon.rs"]
 occt = ["src/ModelingAlgorithms/TKFillet/ChFi3d"]
 cgal = []
-issue = "fillet-chamfer-chains"
 
 [[capability]]
 id = "C12"
@@ -513,7 +504,7 @@ id = "C14"
 area = "brep"
 name = "features (holes, ribs, local ops, split)"
 level = "implemented"
-summary = "Form features on exact solids (axiolid-brep-boolean, feature form, ADR 0119): round holes through, blind, pointed or to the next wall, with counterbore or countersink; pockets, slots and bosses of any profile the exact prism takes, blind, through, to the next wall or up to the body; ribs under a polyline between faces; splitting by a plane into separate solids. Each names the faces it made and refuses what misses, starts inside the body or is not closed by it. boolean_with_sources tells the operand face every result face is a piece of. axiolid-construct fillets and chamfers corners of prisms (C10, C11). Not covered: drafted pockets and bosses (C13), revolved bosses and grooves other than holes, ribs under curves, gluing, and splitting by a surface other than a plane."
+summary = "Form features on exact solids (axiolid-brep-boolean, feature form, ADR 0119): round holes through, blind, pointed or to the next wall, with counterbore or countersink; pockets, slots and bosses of any profile the exact prism takes, blind, through, to the next wall or up to the body; ribs under a polyline between faces; splitting by a plane into separate solids. Each names the faces it made and refuses what misses, starts inside the body or is not closed by it. boolean_with_sources tells the operand face every result face is a piece of. Edges are rounded and bevelled by blend_edges (C10, C11). Not covered: drafted pockets and bosses (C13), revolved bosses and grooves other than holes, ribs under curves, gluing, and splitting by a surface other than a plane."
 evidence = ["crates/algorithms/construction/brep-boolean/src/form.rs::Hole", "crates/algorithms/construction/brep-boolean/tests/form.rs", "scripts/probe_form_mutants.py", "crates/algorithms/construction/construct/src/feature.rs"]
 occt = ["src/ModelingAlgorithms/TKFeat/BRepFeat", "src/ModelingAlgorithms/TKFeat/LocOpe"]
 cgal = []

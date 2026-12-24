@@ -28,7 +28,9 @@
 //!   pierces the curve's own plane; that point lies on the cylinder
 //!   exactly;
 //! - a line in the plane meets the cylinder, for the moved plane, only on
-//!   the ruling: where the line passes closest to it, at most `d` away.
+//!   the ruling: where the line passes closest to it, at most `d` away. A
+//!   circle in the plane meets it where it crosses the ruling, or touches it
+//!   (the arc a rounded edge goes on in, #121).
 //!
 //! One point replaces each pair of roots, on the same ruling for every face
 //! pair, so the perturbation is one and the same throughout: the result is
@@ -46,7 +48,7 @@
 //! An exactly tangent pair (the exact predicate holds) needs none of this:
 //! its crossings are exact double roots, decided without the tolerance.
 //! A crossing this module cannot place on the ruling (a curve of the plane
-//! that is no line, a traced curve on the cylinder) is refused by name
+//! that is no line or circle, a traced curve on the cylinder) is refused by name
 //! ([`BooleanError::UnsupportedContact`]): its exact roots would disagree
 //! with the reading, and the result would not sew.
 
@@ -208,8 +210,10 @@ fn in_plane(
     curve: &Curve3,
     tolerance: Tolerance,
 ) -> Result<Option<Vec<Scalar>>, BooleanError> {
-    let Curve3::Line(line) = curve else {
-        return Err(BooleanError::UnsupportedContact);
+    let line = match curve {
+        Curve3::Line(line) => line,
+        Curve3::Circle(circle) => return Ok(Some(circle_on_ruling(ruling, circle))),
+        _ => return Err(BooleanError::UnsupportedContact),
     };
     if parallel(line, ruling) {
         // A line in the plane along the ruling meets the moved plane's
@@ -238,6 +242,30 @@ fn in_plane(
             Vec::new()
         },
     ))
+}
+
+/// The angles at which a circle in the plane meets the ruling: one where it
+/// touches it to within rounding.
+fn circle_on_ruling(ruling: &Line3, circle: &axiolid_curve::Circle3) -> Vec<Scalar> {
+    let way = ruling.direction.normalize_or_zero();
+    let to = ruling.origin - circle.frame.origin;
+    let (x, y) = (circle.frame.x, circle.frame.y);
+    // The ruling nearest the centre, in the circle's plane.
+    let foot = to - way * to.dot(way);
+    let foot = axiolid_core::Vec2::new(foot.dot(x), foot.dot(y));
+    let far = foot.length();
+    let inside = circle.radius - far;
+    if inside.abs() <= report::rounding() {
+        return vec![foot.to_angle()];
+    }
+    if inside < 0.0 {
+        return Vec::new();
+    }
+    let half = (inside * (circle.radius + far)).sqrt();
+    let way = axiolid_core::Vec2::new(way.dot(x), way.dot(y));
+    [foot - way * half, foot + way * half]
+        .map(|p| p.to_angle())
+        .to_vec()
 }
 
 /// Whether two lines run parallel, to the slack of the two-line formula.
@@ -356,12 +384,27 @@ mod tests {
             Contacts::default().crossing([&cylinder, &cap], &plane, &circle, tol),
             Ok(None)
         );
-        // A circle of the plane cut by the cylinder: its meeting with the
-        // ruling is not placed here, so it is refused by name rather than
-        // left to exact roots that disagree with the reading.
-        let in_plane = Curve3::Circle(Circle3 {
+        // A circle of the plane is cut where it crosses the ruling, once where it
+        // touches it, and not at all beside it (#121).
+        for (off, count) in [(0.0, 2), (0.3, 2), (0.5, 1), (0.6, 0)] {
+            let beside = Curve3::Circle(Circle3 {
+                frame: frame(Point3::new(off, 1.0 - d, 0.0), Vec3::Z, Vec3::X),
+                radius: 0.5,
+            });
+            let hits = contacts.crossing([&plane, &cap], &cylinder, &beside, tol);
+            let hits = hits.expect("placed").expect("in the plane");
+            for &t in &hits {
+                let at = evaluate3(&beside, t).expect("a point");
+                assert!(at.x.abs() < 1e-12, "{at}");
+            }
+            assert_eq!(hits.len(), count, "{off}");
+        }
+        // Any other curve of the plane is not placed, so it is refused by name
+        // rather than left to exact roots that disagree with the reading.
+        let in_plane = Curve3::Ellipse(axiolid_curve::Ellipse3 {
             frame: frame(Point3::new(0.0, 1.0 - d, 0.0), Vec3::Z, Vec3::X),
-            radius: 0.5,
+            semi_axis_x: 0.5,
+            semi_axis_y: 0.25,
         });
         assert_eq!(
             contacts.crossing([&plane, &cap], &cylinder, &in_plane, tol),

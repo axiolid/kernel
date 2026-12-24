@@ -9,6 +9,20 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- Feature `form`: `blend::blend_edges` rounds or bevels edges of exact solids, straight and circular,
+  convex and concave, with the edges they go on in and the corners between them (#121).
+- `ToleranceDecisionKind::CrossingCylinders`: cylinders read as of one radius with crossing axes.
+
+### Fixed
+
+- Cylinders of one radius with axes that cross at an angle not exact in `f64` could give an empty
+  intersection. They meet in two ellipses, cut where those cross (#121).
+- A boolean is no longer said to leave nothing where faces cut through each other; it is refused.
+- Surfaces that touch, but for rounding, are read as touching: a plane or cylinder on a torus or ball,
+  a section that touches an edge, and tubes that go on in each other (#121).
+
 ## [0.1.20] - 2026-12-24
 
 ### Added

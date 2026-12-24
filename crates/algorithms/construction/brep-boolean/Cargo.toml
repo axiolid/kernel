@@ -47,3 +47,7 @@ allowed-internal-dependencies = ["axiolid-brep", "axiolid-brep-audit", "axiolid-
 [[test]]
 name = "form"
 required-features = ["form"]
+
+[[test]]
+name = "blend"
+required-features = ["form"]
