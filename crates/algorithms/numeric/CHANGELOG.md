@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
 ### Added
 
 - `SymmetricEigen` and `Svd`: eigenvalues of symmetric matrices, singular values, rank and least

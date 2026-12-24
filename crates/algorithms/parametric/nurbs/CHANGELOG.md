@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-24
+
 ### Changed
 
 - The certified queries of curves and surfaces take an internal knot whose multiplicity is the degree

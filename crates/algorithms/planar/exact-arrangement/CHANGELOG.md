@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
+### Added
+
+- `snap_to_pixels`: snap rounding of straight segments that may cross to pixels of a size given,
+  decided on exact points (#135).
+
 ## [0.1.4] - 2026-12-23
 
 ### Added

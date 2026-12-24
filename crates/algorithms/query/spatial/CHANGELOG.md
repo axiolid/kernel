@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-24
+
 ### Added
 
 - `principal_axes`, `fit_plane` and `fit_line`: the principal axes of a point set, and the plane and

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-24
+
 ### Fixed
 
 - `convex_hull` gives the hull of points that are level or in line but for their rounding, as

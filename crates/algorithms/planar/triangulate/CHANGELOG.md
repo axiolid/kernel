@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-24
+
+### Added
+
+- `simplify_chains` and `Chain`: polylines simplified beside closed rings, their ends kept, down to
+  a count of points where one is given (#135).
+
 ## [0.3.9] - 2026-12-23
 
 ### Added

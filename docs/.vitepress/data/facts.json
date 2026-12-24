@@ -94,10 +94,10 @@
       "description": "Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping",
       "layer": "algorithms",
       "path": "crates/algorithms/construction/construct",
-      "released": "0.4.3",
-      "released_date": "2026-12-23",
+      "released": "0.4.4",
+      "released_date": "2026-12-24",
       "role": "algorithm.construction",
-      "version": "0.4.3"
+      "version": "0.4.4"
     },
     "axiolid-contracts": {
       "description": "Common backend-neutral execution and diagnostic contracts",
@@ -184,10 +184,10 @@
       "description": "Exact arrangement of straight segments on rational points, with face tracing",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/exact-arrangement",
-      "released": "0.1.4",
-      "released_date": "2026-12-23",
+      "released": "0.1.5",
+      "released_date": "2026-12-24",
       "role": "algorithm.planar",
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     "axiolid-exact-compile-contract": {
       "description": "Portable graph-to-exact-B-rep compilation contract",
@@ -391,10 +391,10 @@
       "description": "Minkowski sum and difference of planar-faced solids",
       "layer": "algorithms",
       "path": "crates/algorithms/discrete/minkowski",
-      "released": "0.3.3",
-      "released_date": "2026-11-07",
+      "released": "0.3.4",
+      "released_date": "2026-12-24",
       "role": "algorithm.discrete",
-      "version": "0.3.3"
+      "version": "0.3.4"
     },
     "axiolid-model": {
       "description": "Format-neutral geometry item tree. The currency between a format reader and a kernel.",
@@ -409,28 +409,28 @@
       "description": "Numeric substrate: bracketed and polynomial root finding, adaptive quadrature, dense least squares, and minimisation, each with error estimates",
       "layer": "algorithms",
       "path": "crates/algorithms/numeric",
-      "released": "0.1.4",
-      "released_date": "2026-11-07",
+      "released": "0.1.5",
+      "released_date": "2026-12-24",
       "role": "algorithm.numeric",
-      "version": "0.1.4"
+      "version": "0.1.5"
     },
     "axiolid-nurbs": {
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.15",
-      "released_date": "2026-12-23",
+      "released": "0.3.16",
+      "released_date": "2026-12-24",
       "role": "algorithm.parametric",
-      "version": "0.3.15"
+      "version": "0.3.16"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.7",
-      "released_date": "2026-12-23",
+      "released": "0.4.8",
+      "released_date": "2026-12-24",
       "role": "algorithm.planar",
-      "version": "0.4.7"
+      "version": "0.4.8"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",
@@ -535,10 +535,10 @@
       "description": "Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/spatial",
-      "released": "0.3.8",
-      "released_date": "2026-12-23",
+      "released": "0.3.9",
+      "released_date": "2026-12-24",
       "role": "algorithm.query",
-      "version": "0.3.8"
+      "version": "0.3.9"
     },
     "axiolid-surface": {
       "description": "Exact, format-neutral surface values: planes, quadrics, tori, and B-spline patches.",
@@ -580,10 +580,10 @@
       "description": "Constrained Delaunay triangulation with bounded quality refinement",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/triangulate",
-      "released": "0.3.9",
-      "released_date": "2026-12-23",
+      "released": "0.3.10",
+      "released_date": "2026-12-24",
       "role": "algorithm.planar",
-      "version": "0.3.9"
+      "version": "0.3.10"
     }
   },
   "crates": {

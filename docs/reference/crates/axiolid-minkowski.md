@@ -8,7 +8,7 @@ Minkowski sum and difference of planar-faced solids.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.3 (2026-11-07) |
+| Latest release | 0.3.4 (2026-12-24) |
 | crates.io | [`axiolid-minkowski`](https://crates.io/crates/axiolid-minkowski) |
 | Layer | algorithms (`algorithm.discrete`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_minkowski/index.html) · [docs.rs](https://docs.rs/axiolid-minkowski) |
@@ -39,11 +39,13 @@ result that is too large. Curved operands are refused.
 
 ## Changes
 
-Latest release, 0.3.3 (2026-11-07):
+Latest release, 0.3.4 (2026-12-24):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `sum_of_solids` and `difference_of_solids`: the Minkowski sum and difference of planar-faced
+  solids of any shape, neither convex, without a boolean provider. The difference no longer
+  needs a convex subject (#158).
+- `MinkowskiError::ArrangementFailed`.
 
 Full history: [`crates/algorithms/discrete/minkowski/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/minkowski/CHANGELOG.md)

@@ -8,7 +8,7 @@ Numeric substrate: bracketed and polynomial root finding, adaptive quadrature, d
 
 | | |
 | --- | --- |
-| Latest release | 0.1.4 (2026-11-07) |
+| Latest release | 0.1.5 (2026-12-24) |
 | crates.io | [`axiolid-numeric`](https://crates.io/crates/axiolid-numeric) |
 | Layer | algorithms (`algorithm.numeric`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_numeric/index.html) · [docs.rs](https://docs.rs/axiolid-numeric) |
@@ -43,11 +43,16 @@ Gauss-Legendre rule in `axiolid-evaluate`, the interpolation solve in
 
 ## Changes
 
-Latest release, 0.1.4 (2026-11-07):
+Latest release, 0.1.5 (2026-12-24):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `SymmetricEigen` and `Svd`: eigenvalues of symmetric matrices, singular values, rank and least
+  squares of least length, by Jacobi rotations, with the residual measured (#136).
+- `quadratic_program` and `linear_program`: a strictly convex quadratic or a linear function under
+  linear equalities and inequalities, with multipliers, the constraints' violation and the
+  optimality conditions' measured, and `NumericError::Infeasible` and `Unbounded` (#136).
+- `minimize`: a minimum of a smooth function of several variables from its gradient (BFGS) (#136).
+- `integrate_to_ends`: the double exponential rule, for an integrand singular at an end (#136).
 
 Full history: [`crates/algorithms/numeric/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/numeric/CHANGELOG.md)

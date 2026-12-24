@@ -9,6 +9,18 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-24
+
+### Added
+
+- `Region::convex_parts`: a region cut into convex pieces of its own vertices, at most four times
+  the fewest, with the tiling certified (#135).
+
+### Changed
+
+- The Minkowski sum of a region whose holes touch its outer ring or each other finds its convex
+  pieces, where it took the slower route by pairs of edges (#135).
+
 ## [0.4.7] - 2026-12-23
 
 ### Changed
