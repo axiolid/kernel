@@ -5770,6 +5770,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-compile
 
+### 0.3.65 - 2026-12-24
+
+### Changed
+
+- Needs `axiolid-brep-boolean` 0.1.22 and `axiolid-brep` 0.3.9. Older ones gave wrong solids, without an
+  error, for operands with a cavity from a profile with a hole turned all the way round (#137), and
+  could find two equal cylinders that cross to share nothing (#121).
+
 ### 0.3.64 - 2026-12-24
 
 ### Fixed
