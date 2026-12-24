@@ -220,6 +220,27 @@ fn a_surface_on_another_says_which_way_it_faces() {
     );
 }
 
+/// Two sheets in one plane, side by side and not sharing a corner.
+#[test]
+fn a_sheet_beside_another_is_cut_at_its_corners() {
+    let sheet = |x: [f64; 2], y: [f64; 2]| {
+        let at = |i: usize, j: usize| Point3::new(x[i], y[j], 1.0);
+        TriMesh::new(
+            vec![at(0, 0), at(1, 0), at(1, 1), at(0, 1)],
+            vec![0, 1, 2, 0, 2, 3],
+        )
+    };
+    let all = arranged(&[
+        &sheet([0.0, 2.0], [0.0, 1.0]),
+        &sheet([2.0, 4.0], [0.25, 0.75]),
+    ]);
+    let wide = all.part(0, |_, _| true);
+    for y in [0.25, 0.75] {
+        assert!(wide.mesh.positions.contains(&Point3::new(2.0, y, 1.0)));
+    }
+    assert_eq!(area(&wide.mesh), 2.0);
+}
+
 /// Many solids at once, and rules no pair of operations gives in one step.
 #[test]
 fn a_rule_takes_any_number_of_solids() {

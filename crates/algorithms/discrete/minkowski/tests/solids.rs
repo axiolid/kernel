@@ -1,6 +1,6 @@
 //! Sums and differences of solids that are not convex, against ones counted on a grid.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{Point3, Tolerance, Transform3, Vec3};
@@ -51,7 +51,7 @@ fn surface(cubes: &BTreeSet<Cube>) -> TriMesh {
 
 /// The unit cubes that boxes two wide about the sums or differences of cubes cover: `[i, i + 1]`
 /// and `[j, j + 1]` add up to `[i + j, i + j + 2]`.
-fn doubled(cubes: impl Iterator<Item = Cube>) -> BTreeSet<Cube> {
+fn doubled(cubes: impl Iterator<Item = Cube>) -> HashSet<Cube> {
     cubes
         .flat_map(|at| {
             (0..8).map(move |k| [at[0] + (k & 1), at[1] + (k >> 1 & 1), at[2] + (k >> 2)])
@@ -192,6 +192,47 @@ fn cavities_and_holes_count() {
     let mut post = block(3);
     post.retain(|c| c[0] == 1 || c[1] != 1);
     check(&post, &shell);
+}
+
+/// Walls thicker than the other solid, or than its cavity: what lies in them meets no surface.
+#[test]
+fn a_solid_deep_inside_the_other_counts() {
+    let ell = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 0], [0, 0, 1]];
+    let thick: BTreeSet<Cube> = ell
+        .iter()
+        .flat_map(|at| {
+            (0..8).map(move |k| {
+                [
+                    2 * at[0] + (k & 1),
+                    2 * at[1] + (k >> 1 & 1),
+                    2 * at[2] + (k >> 2),
+                ]
+            })
+        })
+        .collect();
+    let small = {
+        let mesh = surface(&BTreeSet::from([[0; 3]]));
+        TriMesh::new(
+            mesh.positions.iter().map(|&p| p * 0.5).collect(),
+            mesh.indices,
+        )
+    };
+    let thick_mesh = surface(&thick);
+    for (a, b) in [(&small, &thick_mesh), (&thick_mesh, &small)] {
+        let found = sum_of_solids(a, b, &mut budget(), &options()).unwrap();
+        // In halves of a cube: the solid is four thick and the other is one.
+        let halves: HashSet<Cube> = thick
+            .iter()
+            .flat_map(|at| {
+                (0..27).map(move |k| [2 * at[0] + k % 3, 2 * at[1] + k / 3 % 3, 2 * at[2] + k / 9])
+            })
+            .collect();
+        assert!((volume(&found) - halves.len() as f64 / 8.0).abs() < 1e-9);
+    }
+    // A cavity the tool can swallow whole, nearer to some walls than to others.
+    let mut block: BTreeSet<Cube> = (0..729).map(|k| [k % 9, k / 9 % 9, k / 81]).collect();
+    block.remove(&[5, 4, 3]);
+    assert!(check(&block, &thick).1 > 0);
 }
 
 /// Turned, a solid has faces square to nothing, and its sums' corners are rounded.

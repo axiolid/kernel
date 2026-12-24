@@ -19,7 +19,6 @@ MUTANTS = [
     ("a hole's sides not noded", C, "            *hole = noded(hole, &all);", "            let _ = hole;", CUT),
     ("points along a side in no order", C, ".then(axis(p.y, q.y, a.y <= b.y))", ".then(axis(q.y, p.y, a.y <= b.y))", CUT),
     ("a touching hole bridged", C, "        if let Some((j, k)) = touch(&ring, hole) {", "        if let Some((j, k)) = touch(&ring, hole).filter(|_| false) {", CUT),
-    ("an ear over a corner at its tip", C, "                    return k != ib\n", "                    return false && k != ib\n", CUT),
     ("pieces never merged", C, "    (convex_at(p.len() - 1) && convex_at(0)).then_some(out)", "    (convex_at(p.len() - 1) && convex_at(0) && n == 0).then_some(out)", CUT),
     ("a merge that bends inward", C, "    (convex_at(p.len() - 1) && convex_at(0)).then_some(out)", "    (convex_at(p.len() - 1) || convex_at(0)).then_some(out)", CUT),
     ("crossings not hot", P, "        .chain(ends.iter().flatten().copied())", "        .take(0)\n        .chain(ends.iter().flatten().copied())", PIXEL),

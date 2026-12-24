@@ -197,6 +197,8 @@ fn turned_boxes_keep_their_volume_through_rounding() {
             let points: Vec<Point3> = (0..64)
                 .map(|k| corner(k / 8, size, from) + corner(k % 8, [1; 3], Vec3::ZERO))
                 .collect();
+            // One more, in the middle of an edge there is already.
+            let points = [points.clone(), vec![points[0].midpoint(points[1])]].concat();
             let hull = convex_hull(&points).expect("a hull");
             let volume: f64 = hull
                 .indices

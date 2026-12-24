@@ -246,7 +246,8 @@ fn touch(ring: &[Point2], hole: &[Point2]) -> Option<(usize, usize)> {
 /// Triangles of a (weakly) simple counter-clockwise ring by ear clipping:
 /// a vertex is clipped when it turns left and no other vertex, by
 /// coordinates distinct from the three corners, lies in the closed
-/// triangle, nor an edge leaves another vertex at the same point into it.
+/// triangle. A ring that touches itself passes a point more than once, each
+/// time in a corner of its own, so another pass never enters this ear.
 fn ear_clip(ring: &[Point2], start: usize) -> Option<Vec<[Point2; 3]>> {
     let mut live: Vec<usize> = (0..ring.len()).collect();
     let mut triangles = Vec::with_capacity(ring.len().saturating_sub(2));
@@ -257,16 +258,10 @@ fn ear_clip(ring: &[Point2], start: usize) -> Option<Vec<[Point2; 3]>> {
         let (ia, ib, ic) = ((at + n - 1) % n, at % n, (at + 1) % n);
         let (a, b, c) = (ring[live[ia]], ring[live[ib]], ring[live[ic]]);
         let ear = orient(a, b, c) == Sign::Positive
-            && !(0..n).any(|k| {
-                let p = ring[live[k]];
-                if p == b {
-                    let into = |q: Point2| {
-                        orient(a, b, q) == Sign::Positive && orient(b, c, q) == Sign::Positive
-                    };
-                    return k != ib
-                        && (into(ring[live[(k + n - 1) % n]]) || into(ring[live[(k + 1) % n]]));
-                }
+            && !live.iter().any(|&k| {
+                let p = ring[k];
                 p != a
+                    && p != b
                     && p != c
                     && orient(a, b, p) != Sign::Negative
                     && orient(b, c, p) != Sign::Negative

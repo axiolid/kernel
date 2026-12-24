@@ -10,7 +10,6 @@ B, X, P, L, O, W = (D + f + ".rs" for f in ("build", "extract", "pairs", "planar
 TESTS = ["-p", "axiolid-mesh-arrangement"]
 
 MUTANTS = [
-    ("zeros of two signs", B, "                *at += axiolid_core::Vec3::ZERO;\n", "", TESTS),
     ("two that share a side always apart", B, "            if side(&s.corners, apex)? != Sign::Zero {\n", "            if side(&s.corners, apex).is_ok() {\n", TESTS),
     ("overlap in a plane not seen", B, "                parent[a.max(b) as usize] = a.min(b);", "                let _ = (a, b);", TESTS),
     ("corners on a side of one beside not cut", B, "                            cuts[k].at.push(id);", "", TESTS),

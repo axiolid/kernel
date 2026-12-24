@@ -61,7 +61,7 @@ MUTANTS = [
     ('erosion anchored on the region for any shape', M, '    let origin = parts.iter().any(Part::holds_origin);', '    let origin = true;', TESTS),
     ('ring orientation ignored', C, '    if (turn == Sign::Positive) != ccw {', '    if false {', UNIT),
     ('hole bridges cross edges', C, '            if walls.iter().any(|&(p, q)| blocks(h, v, p, q)) {', '            if false {', UNIT),
-    ('ears may hold vertices', C, '            && !(0..n).any(|k| {', '            && !(0..n).take(0).any(|k| {', UNIT),
+    ('ears may hold vertices', C, '            && !live.iter().any(|&k| {', '            && !live.iter().take(0).any(|&k| {', UNIT),
     ('tiling certificate accepts anything', C, '    chain.values().all(|&c| c == 0)', '    !chain.is_empty()', UNIT),
     ('merge keeps a non-convex union', C, '    (convex_at(p.len() - 1) && convex_at(0)).then_some(out)', '    Some(out)', UNIT),
     ('edge-pair route misses the shape moved into the region', M, '                sets.push((out.len(), Set::Region(shape.clone())));', '', UNIT),
