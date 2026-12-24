@@ -9,6 +9,30 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-23
+
+### Added
+
+- `remove_knot2/3`, `reduce_degree2/3` and `reduce_surface_degree_u/v` take rational splines. They
+  work in homogeneous coordinates, and refuse where a weight would not stay positive (#202).
+
+### Changed
+
+- The deviation `remove_knot2/3` and `reduce_degree2/3` report is a bound at every parameter, read
+  off the control nets as for surfaces. It was the largest of 129 samples, which a curve can
+  exceed between them. For a knot or a degree that carries shape it is a few times larger, so a
+  tolerance just above the sampled deviation may now be refused (#202).
+
+### Fixed
+
+- `elevate_degree2/3`, `reduce_degree2/3` and their surface counterparts returned another curve
+  for one whose ends are not clamped, and `bezier_segments2/3` end pieces that were not Bezier.
+  They clamp it first (#202).
+- `remove_knot2/3` and `remove_surface_knot_u/v` panicked at a knot outside the domain of a spline
+  that is not clamped, and refuse it (#202).
+- A spline broken at a knot of multiplicity `degree + 1` is refused where it was elevated,
+  reduced or split into one with a wrong number of control points (#202).
+
 ## [0.3.12] - 2026-12-23
 
 ### Changed

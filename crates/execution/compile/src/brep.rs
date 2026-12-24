@@ -134,7 +134,7 @@
 //! a trim edge is sampled until its certified chord bound fits, both up to
 //! caps beyond which the bound is reported as it stands.
 
-use self::pole::{fan_rows, notch, off_meridians, pole_ring, split_fan, Fan, UseSamples};
+use self::pole::{fan_rows, notch, off_meridians, pole_ring, split_fan, Fan, RingRole, UseSamples};
 pub(crate) use self::support::{Support, SupportOracle};
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Vec3};
@@ -152,6 +152,7 @@ use crate::planar::{
 use crate::weld::EdgeSplits;
 
 mod edges;
+mod exchange;
 mod inversion;
 mod locate;
 mod pole;
@@ -324,7 +325,7 @@ pub fn tessellate(
     // as the first handle that does not resolve.
     check_tessellable(brep)?;
     tessellate_resolved(
-        &view::from_graph(brep, graph)?,
+        &view::from_graph(brep, graph, &view::exchanged_in_graph(brep, graph))?,
         tolerance,
         chord_error,
         0.0,
@@ -366,7 +367,7 @@ pub(crate) fn tessellate_exact(
     check_tessellation_input_budget(exact.topology())?;
     check_tessellable(exact.topology())?;
     tessellate_resolved(
-        &view::from_exact(exact)?,
+        &view::from_exact(exact, &view::exchanged_in_exact(exact))?,
         tolerance,
         chord_error,
         endpoint_slack,
@@ -377,15 +378,26 @@ pub(crate) fn tessellate_exact(
 /// Where a curved face's side comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Facing {
-    /// The orientation flags of the face and its outer bound alone. A graph
-    /// B-rep may walk a reversed face's loop about the surface's normal or
-    /// about the face's; its flags say which side either way.
+    /// The orientation flag of the face alone. A graph B-rep's loop, turned by
+    /// its bound's flag, runs about the face's normal; a producer may walk a
+    /// reversed face's about the surface's, and the flag says which side either
+    /// way (#531). Only a forward face whose loop its bound turns against it
+    /// takes the loop's.
     Flags,
     /// The way its outer loop runs in the parameters, turned by the face's
     /// flag, as the topology audit and mass properties (ADR 0073) read an
     /// exact B-rep. Its walls are built that way: one swept by a falling
     /// profile segment is used forward and its loop runs clockwise (#503).
     Loop,
+}
+
+/// The normal a reversed face's loops run anticlockwise about (#500).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoopSense {
+    /// The face's own, against its surface's, as STEP has it.
+    Face,
+    /// Its surface's: the flag turns the face and not its loops.
+    Surface,
 }
 
 /// [`tessellate`] over a B-rep whose supports are already resolved (#412).
@@ -476,6 +488,7 @@ fn tessellate_resolved(
         chord_error,
         endpoint_slack,
         facing,
+        reversed_loops: pole::reversed_loops(brep, tolerance),
         closure,
         splits: shared_edge_splits(brep, &shells),
     };
@@ -588,6 +601,9 @@ struct FaceContext<'a> {
     endpoint_slack: Scalar,
     /// Where a curved face's side comes from.
     facing: Facing,
+    /// Which normal the loops of the B-rep's reversed faces run about, where
+    /// its planar ones say ([`pole::reversed_loops`]).
+    reversed_loops: Option<LoopSense>,
     /// What the tessellated shells are: [`MeshClosure::Surface`] for a
     /// surface model, where a planar face that encloses no area covers
     /// nothing and is skipped (#171). In a solid it stays refused.
@@ -690,6 +706,7 @@ fn append_face(
     if support.is_none() {
         report_warp(&rings, deviation)?;
     }
+    let flip = flip != loop_runs_about_face(ctx, face, &rings[0]);
     // Weld through every corner a face inserts into a shared edge (#265):
     // this face takes each such corner on its own copy of the edge.
     ctx.splits
@@ -1008,6 +1025,29 @@ fn surface_is_planar(surface: Support<'_>) -> bool {
 
 /// Whether a face with the support `surface` is meshed as a curved face:
 /// its surface curves, or it is a plane with an edge that follows a curve.
+/// Whether the loop of a reversed planar face runs about the face's own normal,
+/// against its plane's (#531).
+///
+/// Its triangles follow the loop, and the face's flag turns them from the
+/// plane's normal to the face's. A loop that runs about the face's has turned
+/// them already: a producer may walk it about either ([`Facing::Flags`]). An
+/// exact B-rep's loop is turned by the flag either way (ADR 0073).
+fn loop_runs_about_face(
+    ctx: &FaceContext<'_>,
+    face: &axiolid_topology::Face<Support<'_>>,
+    outer: &[(Corner, Vec3)],
+) -> bool {
+    let (Facing::Flags, Orientation::Reversed) = (ctx.facing, face.orientation) else {
+        return false;
+    };
+    let Some(axiolid_surface::Surface::Plane(plane)) = face.surface.and_then(Support::atomic)
+    else {
+        return false;
+    };
+    let normal = plane.frame.x.cross(plane.frame.y);
+    newell_normal(outer.iter().map(|&(_, point)| point)).dot(normal) < 0.0
+}
+
 fn takes_curved_path(
     brep: &ResolvedBRep<'_>,
     face: &axiolid_topology::Face<Support<'_>>,
@@ -1948,25 +1988,30 @@ fn curved_boundary(
                 "curved bound has fewer than three samples".to_owned(),
             ));
         }
-        let ring = pole_ring(state, ctx, surface, bound, uses, face_bound.outer)?;
+        let turned = face_bound.orientation == Orientation::Reversed;
+        let anticlockwise = pole::runs_anticlockwise(ctx, face.orientation)
+            .map(|about_surface| about_surface != turned);
+        let role = RingRole {
+            outer: face_bound.outer,
+            anticlockwise,
+        };
+        let ring = pole_ring(state, ctx, surface, bound, uses, role)?;
         out.uv.extend(ring.uv);
         out.shared.extend(ring.shared);
         open_at_pole.push(ring.open_at_pole);
-        if face_bound.orientation == Orientation::Reversed {
+        if turned {
             out.uv[ring_start..].reverse();
             out.shared[ring_start..].reverse();
         }
-        rings.push((
-            ring_start,
-            out.uv.len(),
-            face_bound.outer,
-            face_bound.orientation == Orientation::Reversed,
-        ));
+        rings.push((ring_start, out.uv.len(), face_bound.outer, turned));
     }
     let outer_index = validate_curved_rings(&rings)?;
     rings.swap(0, outer_index);
     open_at_pole.swap(0, outer_index);
-    out.winding_reversed = rings[0].3;
+    // An exact face's side is its loop's, which its bound's flag turns; a graph
+    // face's is its own flag's, and its bound's turns the loop alone (#531).
+    let outer_turned = rings[0].3;
+    out.winding_reversed = outer_turned && ctx.facing == Facing::Loop;
     let raw_uv = core::mem::take(&mut out.uv);
     let raw_shared = core::mem::take(&mut out.shared);
     // The holes that reach a pole go into the outer ring first (#501): the others
@@ -1993,12 +2038,16 @@ fn curved_boundary(
         out.uv.extend_from_slice(&raw_uv[start..end]);
         out.shared.extend_from_slice(&raw_shared[start..end]);
         unwrap_parameter_ring(surface, &mut out.uv[ring_start..], outer_anchor)?;
-        if index == 0 && ctx.facing == Facing::Loop {
-            // The ring as the bound walks it, so its flag is spent. A rim that
-            // runs once round the surface has no side in the parameters, and
-            // the flags stay.
-            if let Some(clockwise) = runs_clockwise(surface, &out.uv) {
-                out.winding_reversed = clockwise;
+        if index == 0 {
+            // The ring as the bound walks it. A rim that runs once round the
+            // surface has no side in the parameters, and the flags stay.
+            let clockwise = runs_clockwise(surface, &out.uv);
+            if ctx.facing == Facing::Loop {
+                out.winding_reversed = clockwise.unwrap_or(out.winding_reversed);
+            } else if outer_turned && face.orientation == Orientation::Forward {
+                // A bound that turns the loop of a forward face against it has
+                // turned the face, as a planar one's loop would (#531).
+                out.winding_reversed = clockwise == Some(true);
             }
         }
     }
@@ -3075,13 +3124,16 @@ struct FaceBound<'s> {
     /// the same term; along an edge without a pcurve the term reaches the
     /// 3D chord, and the edge lies its chord bound further.
     trim_back: Scalar,
+    /// How slow and how fast a B-spline surface leaves the point it ends in at
+    /// the start and at the end of `v` ([`Self::leaving_poles`]).
+    leaving: [Option<(Scalar, Scalar)>; 2],
     unbounded: Option<&'static str>,
 }
 
 impl<'s> FaceBound<'s> {
     fn new(surface: Support<'s>) -> Self {
         let oracle = SupportOracle::new(surface);
-        Self {
+        let mut bound = Self {
             surface,
             unbounded: oracle
                 .is_none()
@@ -3090,7 +3142,10 @@ impl<'s> FaceBound<'s> {
             interior: 0.0,
             trim: 0.0,
             trim_back: 0.0,
-        }
+            leaving: [None, None],
+        };
+        bound.leaving = bound.leaving_poles();
+        bound
     }
 
     /// Fold in a trim term, and what the edge lies beyond it when the mesh
@@ -3368,10 +3423,10 @@ const CERTIFIED_DEPTH: u8 = 24;
 /// discarded (see [`refine_curved_face`]).
 const MAX_CERTIFIED_REFINEMENT_DEPTH: u8 = 40;
 /// Vertices a face may reach before certified splits stop. Beyond it the
-/// bound is reported as it stands rather than paid for: a spline's
-/// derivative-net bounds can ask for many times the triangles the
-/// measurement checks need.
-const CERTIFIED_FACE_VERTICES: usize = 1 << 15;
+/// bound is reported as it stands rather than paid for: bounds can ask for many
+/// times the triangles the measurement checks need. A ruling that pivots about a
+/// rim a few hundredths as long as the one across takes 50,000 (#497).
+const CERTIFIED_FACE_VERTICES: usize = 1 << 16;
 
 /// Why a trim's chord has no certified bound, by its pcurve's family (#436).
 /// The families with a closed form have one wherever they evaluate; a missing

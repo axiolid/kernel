@@ -314,8 +314,12 @@ struct Session {
     /// Whether the session was started over at the finer tolerance (#332).
     finer: bool,
     /// Whether an imprinted line edge short of the other face's boundary
-    /// by less than the tolerance is extended to it (#409): the last retry.
+    /// by less than the tolerance is extended to it (#409).
     extends_ends: bool,
+    /// Whether a vertex off its curve by more than the rounding floor is
+    /// recorded as read to lie on it (#528), and a section end that meets
+    /// nothing joined to the nearest vertex (#529): the last retry.
+    reads_what_is_refused: bool,
 }
 
 thread_local! {
@@ -400,6 +404,24 @@ impl Guard {
                 s.merged_an_end = false;
                 s.finer = false;
                 s.extends_ends = false;
+                s.reads_what_is_refused = false;
+            }
+        });
+        true
+    }
+
+    /// Start this guard's own session over as it was opened, but that a
+    /// vertex off its curve within the caller's `tolerance` is recorded as
+    /// read to lie on it (#528), and a section end that meets nothing as the
+    /// nearest vertex (#529). `false` for a joined session, and at a
+    /// tolerance within the rounding floor.
+    pub(crate) fn retry_reading_what_is_refused(&self, tolerance: Tolerance) -> bool {
+        if tolerance.linear() <= rounding() || !self.restart(tolerance) {
+            return false;
+        }
+        SESSION.with(|s| {
+            if let Some(s) = s.borrow_mut().as_mut() {
+                s.reads_what_is_refused = true;
             }
         });
         true
@@ -482,6 +504,13 @@ pub(crate) fn extends_ends() -> bool {
     SESSION.with(|s| s.borrow().as_ref().is_some_and(|s| s.extends_ends))
 }
 
+/// Whether this is the last cut, which reads within the tolerance what every
+/// other one refused: a vertex off its curve as on it (#528), a section end
+/// that meets nothing as the nearest vertex (#529).
+pub(crate) fn reads_what_is_refused() -> bool {
+    SESSION.with(|s| s.borrow().as_ref().is_some_and(|s| s.reads_what_is_refused))
+}
+
 /// Note a merge into an imprinted edge's end above the rounding floor.
 pub(crate) fn merged_an_end() {
     SESSION.with(|s| {
@@ -509,6 +538,7 @@ pub(crate) fn open(operands: &[&ExactBRep], tolerance: Tolerance) -> Guard {
                 merged_an_end: false,
                 finer: false,
                 extends_ends: false,
+                reads_what_is_refused: false,
             });
         });
     }

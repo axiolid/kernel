@@ -14,16 +14,17 @@
 //! distance between the surfaces everywhere, by the convex-hull property of
 //! the B-spline basis.
 
-use axiolid_contracts::{BackendId, GeomError, GeomResult, Operation};
+use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point3, Scalar};
 use axiolid_curve::{BSplineCurve, BSplineCurve3};
 use axiolid_evaluate::surface::bspline_jet;
 use axiolid_surface::BSplineSurface;
 
+use crate::homogeneous::{
+    bezier_knots, check_interior_knot, check_tolerance, lift, reduce_columns, remove_once,
+    HomogeneousCurve,
+};
 use crate::surface_transform::u_curve;
-
-/// A homogeneous control point: `[w x, w y, w z, w]`.
-type Homogeneous = [Scalar; 4];
 
 /// A surface changed within a stated bound.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,23 +71,10 @@ pub fn remove_surface_knot_u(
     tolerance: Scalar,
 ) -> GeomResult<SurfaceKnotRemoval> {
     bspline_jet(surface, 0.0, 0.0)?;
-    if !tolerance.is_finite() || tolerance < 0.0 {
-        return Err(GeomError::InvalidInput(
-            "tolerance must be finite and non-negative".to_owned(),
-        ));
-    }
-    let index = surface
-        .u_knots
-        .iter()
-        .position(|&k| k == parameter)
-        .ok_or_else(|| GeomError::InvalidInput(format!("{parameter} is not a u knot")))?;
-    if index == 0 || index + 1 == surface.u_knots.len() {
-        return Err(GeomError::InvalidInput(
-            "end knots bound the domain and cannot be removed".to_owned(),
-        ));
-    }
+    check_tolerance(tolerance)?;
     let rational = surface.weights.is_some();
-    let mut columns = homogeneous_columns(surface);
+    let mut columns: Vec<HomogeneousCurve> = columns(surface).iter().map(lift).collect();
+    check_interior_knot(&columns[0], parameter)?;
     let mut removed = 0;
     let mut bound = 0.0;
     while removed < times && columns[0].knots.contains(&parameter) {
@@ -140,8 +128,9 @@ pub fn remove_surface_knot_v(
 /// An invalid surface.
 pub fn elevate_surface_degree_u(surface: &BSplineSurface) -> GeomResult<BSplineSurface> {
     bspline_jet(surface, 0.0, 0.0)?;
-    let columns = (0..surface.control_points[0].len())
-        .map(|v| crate::degree::elevate_degree3(&u_curve(surface, v)))
+    let columns = columns(surface)
+        .iter()
+        .map(crate::degree::elevate_degree3)
         .collect::<GeomResult<Vec<_>>>()?;
     assemble_columns(surface, &columns)
 }
@@ -159,11 +148,12 @@ pub fn elevate_surface_degree_v(surface: &BSplineSurface) -> GeomResult<BSplineS
 ///
 /// Only a surface already representable at the lower degree reduces
 /// cleanly; one that needs its degree is refused. The result is in Bezier
-/// form along `u`. Rational surfaces are refused, as for curves.
+/// form along `u`. A rational surface is reduced in homogeneous coordinates,
+/// and refused where a weight would not stay positive.
 ///
 /// # Errors
 ///
-/// An invalid or rational surface, a `u` degree below 2, a tolerance that is
+/// An invalid surface, a `u` degree below 2, a tolerance that is
 /// negative or not finite, or a deviation bound above `tolerance`
 /// (`GeomError::Degenerate`).
 pub fn reduce_surface_degree_u(
@@ -171,55 +161,43 @@ pub fn reduce_surface_degree_u(
     tolerance: Scalar,
 ) -> GeomResult<BoundedSurface> {
     bspline_jet(surface, 0.0, 0.0)?;
-    if !tolerance.is_finite() || tolerance < 0.0 {
-        return Err(GeomError::InvalidInput(
-            "tolerance must be finite and non-negative".to_owned(),
-        ));
-    }
-    if surface.weights.is_some() {
-        return Err(GeomError::Unsupported {
-            backend: BackendId::new("nurbs"),
-            operation: Operation::SurfaceEvaluation,
-        });
-    }
+    check_tolerance(tolerance)?;
     if surface.u_degree < 2 {
         return Err(GeomError::InvalidInput(
             "a u degree of 1 cannot be reduced".to_owned(),
         ));
     }
-    let mut reduced = Vec::with_capacity(surface.control_points[0].len());
-    let mut bound: Scalar = 0.0;
-    for v in 0..surface.control_points[0].len() {
-        let column = u_curve(surface, v);
-        // The per-column curve check samples; the bound used here is the
-        // control-net one below, so the curve step accepts any deviation.
-        let candidate = crate::degree::reduce_degree3(&column, Scalar::MAX)?.curve;
-        // Elevating back is exact and gives Bezier form at the original
-        // degree; refining the original to Bezier form is exact too. The
-        // nets then share a knot vector, and their largest difference
-        // bounds the curves' distance everywhere.
-        let back = crate::degree::elevate_degree3(&candidate)?;
-        let original = bezier_form(&column)?;
-        if back.knots != original.knots
-            || back.multiplicities != original.multiplicities
-            || back.control_points.len() != original.control_points.len()
-        {
-            return Err(GeomError::Degenerate(
-                "reduced surface does not refine onto the original knots".to_owned(),
-            ));
-        }
-        for (a, b) in back.control_points.iter().zip(&original.control_points) {
-            bound = bound.max(a.distance(*b));
-        }
-        reduced.push(candidate);
-    }
-    if bound.is_nan() || bound > tolerance {
+    let columns: Vec<_> = columns(surface)
+        .iter()
+        .map(crate::transform::bezier_segments3)
+        .collect::<GeomResult<_>>()?;
+    let lifted: Vec<Vec<_>> = columns
+        .iter()
+        .map(|segments| segments.iter().map(lift).collect())
+        .collect();
+    let (nets, bound) = reduce_columns(&lifted, surface.weights.is_some())?;
+    if bound > tolerance {
         return Err(GeomError::Degenerate(format!(
             "u degree is not reducible within tolerance: deviation {bound:.3e} exceeds {tolerance:.3e}"
         )));
     }
+    let degree = surface.u_degree - 1;
+    let (knots, multiplicities) = bezier_knots(&columns[0], degree)?;
+    let reduced: Vec<HomogeneousCurve> = nets
+        .into_iter()
+        .map(|control_points| BSplineCurve {
+            degree,
+            control_points,
+            knots: knots.clone(),
+            multiplicities: multiplicities.clone(),
+            weights: None,
+            knot_spec: surface.knot_spec,
+            closed: surface.u_closed,
+            self_intersect: surface.self_intersect,
+        })
+        .collect();
     Ok(BoundedSurface {
-        surface: assemble_columns(surface, &reduced)?,
+        surface: from_homogeneous_columns(surface, &reduced)?,
         deviation_upper_bound: bound,
     })
 }
@@ -308,153 +286,17 @@ pub fn iso_curve_at_v(surface: &BSplineSurface, parameter: Scalar) -> GeomResult
     iso_curve_at_u(&transpose(surface), parameter)
 }
 
-/// Remove one copy of `parameter` from every column, and bound the
-/// deviation; `None` when some column cannot take the removal.
-fn remove_once(
-    columns: &[BSplineCurve<Homogeneous>],
-    parameter: Scalar,
-    rational: bool,
-) -> Option<(Vec<BSplineCurve<Homogeneous>>, Scalar)> {
-    let mut candidate = Vec::with_capacity(columns.len());
-    let mut refined = Vec::with_capacity(columns.len());
-    for column in columns {
-        let removed = crate::degree::remove(column, parameter, |h| *h, |h| h).ok()?;
-        // A removal that drives a weight to zero or below leaves no valid
-        // rational surface: the knot is not removable.
-        if rational
-            && removed
-                .control_points
-                .iter()
-                .any(|h| !(h[3].is_finite() && h[3] > 0.0))
-        {
-            return None;
-        }
-        // Inserting the knot back is exact and restores the original knot
-        // vector, so the two nets can be compared point for point.
-        let back = crate::transform::insert(&removed, parameter, |h| *h, |h| h).ok()?;
-        if back.control_points.len() != column.control_points.len() {
-            return None;
-        }
-        candidate.push(removed);
-        refined.push(back);
-    }
-    let bound = net_deviation(columns, &refined, rational)?;
-    Some((candidate, bound))
-}
-
-/// A bound on the distance between two surfaces on one knot vector, from
-/// their homogeneous nets.
-///
-/// With `H`, `h` the homogeneous points and `W`, `w` the weight sums of the
-/// first and second surface, and any centre `c`:
-/// `S1 - S2 = sum N (H - c W1 - (h - c w2) - (S2 - c)(W1 - w2)) / W1`, so
-/// `|S1 - S2| <= max (|dH_c| + R |dw|) / min W1`, with `R` the radius about
-/// `c` of the second net, which contains `S2`. Polynomial nets reduce to the
-/// largest control-point difference.
-fn net_deviation(
-    first: &[BSplineCurve<Homogeneous>],
-    second: &[BSplineCurve<Homogeneous>],
-    rational: bool,
-) -> Option<Scalar> {
-    let pairs = || {
-        first
-            .iter()
-            .zip(second)
-            .flat_map(|(a, b)| a.control_points.iter().zip(&b.control_points))
-    };
-    if !rational {
-        return Some(
-            pairs()
-                .map(|(a, b)| {
-                    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
-                })
-                .fold(0.0, Scalar::max),
-        );
-    }
-    let euclid = |h: &Homogeneous| [h[0] / h[3], h[1] / h[3], h[2] / h[3]];
-    let mut min = [Scalar::INFINITY; 3];
-    let mut max = [Scalar::NEG_INFINITY; 3];
-    for (_, b) in pairs() {
-        let p = euclid(b);
-        for k in 0..3 {
-            min[k] = min[k].min(p[k]);
-            max[k] = max[k].max(p[k]);
-        }
-    }
-    let c = [0, 1, 2].map(|k| 0.5 * (min[k] + max[k]));
-    let radius = pairs()
-        .map(|(_, b)| {
-            let p = euclid(b);
-            ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt()
-        })
-        .fold(0.0, Scalar::max);
-    let mut worst: Scalar = 0.0;
-    let mut least_weight = Scalar::INFINITY;
-    for (a, b) in pairs() {
-        least_weight = least_weight.min(a[3]);
-        let d = [0, 1, 2].map(|k| (a[k] - c[k] * a[3]) - (b[k] - c[k] * b[3]));
-        let term = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() + radius * (a[3] - b[3]).abs();
-        worst = worst.max(term);
-    }
-    if least_weight.is_nan() || least_weight <= 0.0 {
-        return None;
-    }
-    let bound = worst / least_weight;
-    bound.is_finite().then_some(bound)
-}
-
-/// Refine a curve to Bezier form: every interior knot at multiplicity equal
-/// to the degree.
-fn bezier_form(curve: &BSplineCurve3) -> GeomResult<BSplineCurve3> {
-    let degree = u32::from(curve.degree);
-    let mut refined = curve.clone();
-    let interior = &curve.knots[1..curve.knots.len() - 1];
-    for &knot in interior {
-        loop {
-            let index = refined
-                .knots
-                .iter()
-                .position(|&k| k == knot)
-                .expect("insertion keeps the knot");
-            if refined.multiplicities[index] >= degree {
-                break;
-            }
-            refined = crate::transform::insert_knot3(&refined, knot)?;
-        }
-    }
-    Ok(refined)
-}
-
-/// Every column of the net, along `u`, in homogeneous coordinates.
-fn homogeneous_columns(surface: &BSplineSurface) -> Vec<BSplineCurve<Homogeneous>> {
+/// Every column of the net, along `u`.
+fn columns(surface: &BSplineSurface) -> Vec<BSplineCurve3> {
     (0..surface.control_points[0].len())
-        .map(|v| BSplineCurve {
-            degree: surface.u_degree,
-            control_points: surface
-                .control_points
-                .iter()
-                .enumerate()
-                .map(|(u, row)| {
-                    let p = row[v];
-                    let w = surface.weights.as_ref().map_or(1.0, |rows| rows[u][v]);
-                    [w * p.x, w * p.y, w * p.z, w]
-                })
-                .collect(),
-            knots: surface.u_knots.clone(),
-            multiplicities: surface.u_multiplicities.clone(),
-            weights: None,
-            knot_spec: surface.knot_spec,
-            closed: surface.u_closed,
-            self_intersect: surface.self_intersect,
-        })
+        .map(|v| u_curve(surface, v))
         .collect()
 }
 
 /// The surface from homogeneous columns sharing one knot vector.
 fn from_homogeneous_columns(
     template: &BSplineSurface,
-    columns: &[BSplineCurve<Homogeneous>],
+    columns: &[HomogeneousCurve],
 ) -> GeomResult<BSplineSurface> {
     let rational = template.weights.is_some();
     let u_count = columns[0].control_points.len();

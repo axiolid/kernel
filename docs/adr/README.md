@@ -99,3 +99,4 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0112](./0112-faces-that-reach-a-pole-of-their-surface.md) | Faces that reach a pole of their surface |
 | [0113](./0113-height-fields-are-overlaid-exactly.md) | Height fields are overlaid exactly |
 | [0114](./0114-point-sets-are-outlined-by-exact-alpha-shapes.md) | Point sets are outlined by exact alpha shapes and thinned on a fixed grid |
+| [0115](./0115-the-side-of-a-graph-face.md) | The side of a graph face, from its flags and its loop |

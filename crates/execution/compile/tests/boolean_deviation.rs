@@ -1889,9 +1889,10 @@ fn a_warped_wall_is_bounded_by_its_distance_not_by_where_the_search_stops() {
 #[test]
 fn a_ring_groove_about_a_slightly_tilted_axis_is_certified() {
     let options = options(1e-3);
-    // Through the wall's top and bottom, and inside it.
+    // Through the wall's top and bottom, and inside it. From 2e-8 to 1e-6 the planes and tubes
+    // about the tilted axis meet the wall within the tolerance of its own corners (#529).
     for (x, z) in [(-2.0, 1.5), (-0.5, 0.5)] {
-        for tilt in [1e-9_f64, 1e-6, 1e-4, 1e-2] {
+        for tilt in [1e-9_f64, 2e-8, 1e-7, 2e-7, 5e-7, 1e-6, 1e-4, 1e-2] {
             let (_, _, _, report, _) = compile(
                 |g| {
                     let wall = g.extrusion(rect(6.0, 0.6), 3.0);

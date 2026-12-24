@@ -61,13 +61,13 @@
 //! integrated the other way round, `oint G dv` with `G` an integral in `u`.
 
 use axiolid_brep::ExactBRep;
-use axiolid_core::{Point2, Point3, Scalar, Vec3};
+use axiolid_core::{Point2, Point3, Scalar, Vec2, Vec3};
 use axiolid_evaluate::surface::{evaluate, partials};
 use axiolid_surface::Surface;
 use axiolid_topology::Face;
 
 use crate::exact::{ExactMeasureError, Sums, COMPONENTS};
-use crate::exact_domain::{assemble, chart, pole_on_domain_side};
+use crate::exact_domain::{assemble, chart, pole_on_domain_side, Piece};
 
 /// Relative error accepted on each Gauss-Kronrod piece.
 const RELATIVE: Scalar = 1e-13;
@@ -117,26 +117,16 @@ pub(crate) fn face_sums(
     let mut total = [0.0; COMPONENTS];
     for piece in &boundary.pieces {
         for (a, b) in piece.smooth_spans() {
-            let sums = adaptive(a, b, &floor, &mut |t| {
-                let (point, tangent) = piece.at(t)?;
-                // `- H du` in the default direction, `+ G dv` along the tube.
-                let (weight, inner) = if along_v {
-                    (
-                        tangent.y,
-                        inner_along_u(surface, origin, reference, point, &floor)?,
-                    )
-                } else {
-                    (
-                        -tangent.x,
-                        inner_along_v(surface, origin, reference, point, &floor)?,
-                    )
-                };
-                let mut value = inner;
-                for slot in &mut value {
-                    *slot *= weight;
-                }
-                Ok(value)
-            })?;
+            let strip = Strip {
+                surface,
+                origin,
+                along_v,
+                floor: &floor,
+            };
+            let sums = match strip.under(piece, a, b, reference) {
+                Err(crate::exact::NOT_CONVERGED) => strip.under_split(piece, a, b, reference)?,
+                sums => sums?,
+            };
             for (slot, value) in total.iter_mut().zip(sums) {
                 *slot += value;
             }
@@ -145,30 +135,88 @@ pub(crate) fn face_sums(
     Ok(total)
 }
 
-/// `H(u, v)`: the density integrated in `v` from the reference line.
-fn inner_along_v(
-    surface: &Surface,
+/// The part of a face between a reference line and a stretch of its boundary.
+struct Strip<'a> {
+    surface: &'a Surface,
     origin: Point3,
-    reference: Scalar,
-    at: Point2,
-    floor: &Sums,
-) -> Result<Sums, ExactMeasureError> {
-    adaptive(reference, at.y, floor, &mut |v| {
-        density(surface, origin, at.x, v)
-    })
+    /// Whether the reference line has constant `u`, for loops that wind round the tube.
+    along_v: bool,
+    floor: &'a Sums,
 }
 
-/// `G(u, v)`: the density integrated in `u` from the reference line.
-fn inner_along_u(
-    surface: &Surface,
-    origin: Point3,
-    reference: Scalar,
-    at: Point2,
-    floor: &Sums,
-) -> Result<Sums, ExactMeasureError> {
-    adaptive(reference, at.x, floor, &mut |u| {
-        density(surface, origin, u, at.y)
-    })
+impl Strip<'_> {
+    /// `- H du` over the stretch `[a, b]` of a piece, or `+ G dv` along the tube.
+    fn under(
+        &self,
+        piece: &Piece<'_>,
+        a: Scalar,
+        b: Scalar,
+        reference: Scalar,
+    ) -> Result<Sums, ExactMeasureError> {
+        adaptive(a, b, self.floor, &mut |t| {
+            let (point, tangent) = piece.at(t)?;
+            let (along, across, weight) = self.read(point, tangent);
+            self.inner(along, reference, across, weight)
+        })
+    }
+
+    /// [`Self::under`], measured from a line through the stretch's own start, and the strip
+    /// between that line and the reference.
+    ///
+    /// Where a section turns within microns of a cone's apex its points are rounded by more
+    /// than a step along it, and so is how fast it passes the reference line. Times the whole
+    /// width of the strip under it that is noise no bisection gets below the bound. The strip
+    /// between two lines has straight sides and needs the stretch's ends only.
+    fn under_split(
+        &self,
+        piece: &Piece<'_>,
+        a: Scalar,
+        b: Scalar,
+        reference: Scalar,
+    ) -> Result<Sums, ExactMeasureError> {
+        let (point, tangent) = piece.at(a)?;
+        let (from, own, _) = self.read(point, tangent);
+        let (point, tangent) = piece.at(b)?;
+        let (to, ..) = self.read(point, tangent);
+        let weight = if self.along_v { 1.0 } else { -1.0 };
+        let mut sums = self.under(piece, a, b, own)?;
+        let between = adaptive(from, to, self.floor, &mut |along| {
+            self.inner(along, reference, own, weight)
+        })?;
+        for (slot, value) in sums.iter_mut().zip(between) {
+            *slot += value;
+        }
+        Ok(sums)
+    }
+
+    /// A boundary point's parameter along the reference line and across it, and the weight its
+    /// tangent gives the strip under it.
+    fn read(&self, point: Point2, tangent: Vec2) -> (Scalar, Scalar, Scalar) {
+        if self.along_v {
+            (point.y, point.x, tangent.y)
+        } else {
+            (point.x, point.y, -tangent.x)
+        }
+    }
+
+    /// The density integrated across the reference line, from `reference` to `across`: `H(u, v)`
+    /// in `v`, or `G(u, v)` in `u`.
+    fn inner(
+        &self,
+        along: Scalar,
+        reference: Scalar,
+        across: Scalar,
+        weight: Scalar,
+    ) -> Result<Sums, ExactMeasureError> {
+        let sums = adaptive(reference, across, self.floor, &mut |x| {
+            if self.along_v {
+                density(self.surface, self.origin, x, along)
+            } else {
+                density(self.surface, self.origin, along, x)
+            }
+        })?;
+        Ok(sums.map(|x| x * weight))
+    }
 }
 
 /// Every component's density at `(u, v)`: `|N|`, then the cone fields

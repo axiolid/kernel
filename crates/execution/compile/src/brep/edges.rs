@@ -21,10 +21,11 @@
 //!    spans of one parameterisation, so the largest is the strictest: its
 //!    samples refine every other face's. An edge with no pcurve on any use
 //!    is cut at its 3D curve's derivative breaks (#342), a polyline's
-//!    corners for one, and its requirement is one count per piece between
-//!    them, the largest per piece, their sum within the segment cap; an edge
-//!    some use runs through a pcurve is one uniform count over the whole
-//!    edge, its breaks ignored.
+//!    corners for one, and the pieces between them where their own spans need
+//!    it (#497): its requirement is where along each piece samples lie. They
+//!    come of halving, so all that the faces ask for together refine each
+//!    one's, within the segment cap; an edge some use runs through a pcurve is
+//!    one uniform count over the whole edge, its breaks ignored.
 //! 2. Each edge is sampled once at that count. With no pcurve on any use it
 //!    is sampled along its 3D trace, in its own direction, and keeps its
 //!    span bounds on that curve. When a use has a pcurve, the samples are
@@ -53,7 +54,7 @@ use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::Vec3;
 use axiolid_topology::Orientation;
 
-use super::inversion::{self, EdgeTrace, SurfaceInverter};
+use super::inversion::{self, EdgeTrace, Spacing, SurfaceInverter};
 use super::locate::{locate_samples, Limits};
 use super::support::{Support, SupportOracle};
 use super::view::Pcurve;
@@ -80,10 +81,10 @@ enum Requirement {
     /// Uniform spans of the whole edge, the largest count asked for: an edge
     /// some use runs through a pcurve, whose samples are that pcurve's.
     Uniform(usize),
-    /// Per piece between the 3D curve's derivative breaks (#342), uniform
-    /// spans inside it, the largest count asked for: an edge with no pcurve
-    /// on any use, sampled along its 3D trace.
-    Pieces(Vec<usize>),
+    /// Per piece between the 3D curve's derivative breaks (#342), where
+    /// along it its samples lie ([`inversion::TICKS`]), every one asked for:
+    /// an edge with no pcurve on any use, sampled along its 3D trace.
+    Pieces(Vec<Vec<u32>>),
 }
 
 /// A pcurve use of an edge: its trim, its face's surface and its direction.
@@ -198,12 +199,18 @@ fn plan_edges<'g>(
                     let trace = inversion::edge_trace(ctx, edge)?;
                     let uniform = through_pcurve.contains(&use_.edge.index());
                     let breaks = if uniform { Vec::new() } else { trace.breaks() };
-                    let (_, _, _, counts) =
-                        inversion::sample_edge(&trace, inverter, &bound, ctx, &breaks)?;
-                    if uniform {
-                        (Requirement::Uniform(counts[0]), None)
+                    let spacing = if uniform {
+                        Spacing::Uniform
                     } else {
-                        (Requirement::Pieces(counts), None)
+                        Spacing::Graded
+                    };
+                    let ticks =
+                        inversion::sample_edge(&trace, inverter, &bound, ctx, &breaks, spacing)?
+                            .ticks;
+                    if uniform {
+                        (Requirement::Uniform(ticks[0].len() - 1), None)
+                    } else {
+                        (Requirement::Pieces(ticks), None)
                     }
                 }
             };
@@ -236,17 +243,21 @@ fn plan_edges<'g>(
 }
 
 impl Requirement {
-    /// The stricter of two requirements on one edge: the larger count, per
-    /// piece. Counts are powers of two, so the larger refines the smaller.
+    /// The stricter of two requirements on one edge. Uniform counts are
+    /// powers of two, so the larger refines the smaller; spans of a piece
+    /// come of halving it, so all the samples of both refine either.
     fn merge(&mut self, other: Self) -> GeomResult<()> {
         match (self, other) {
             (Self::Uniform(kept), Self::Uniform(n)) => *kept = (*kept).max(n),
-            (Self::Pieces(kept), Self::Pieces(counts)) if kept.len() == counts.len() => {
-                for (kept, n) in kept.iter_mut().zip(counts) {
-                    *kept = (*kept).max(n);
+            (Self::Pieces(kept), Self::Pieces(asked)) if kept.len() == asked.len() => {
+                for (kept, asked) in kept.iter_mut().zip(asked) {
+                    kept.extend(asked);
+                    kept.sort_unstable();
+                    kept.dedup();
                 }
-                // The largest per piece may exceed the cap that each use met.
-                if kept.iter().sum::<usize>() > MAX_CURVED_EDGE_SEGMENTS {
+                // Together they may exceed the cap that each use met.
+                let spans: usize = kept.iter().map(|ticks| ticks.len() - 1).sum();
+                if spans > MAX_CURVED_EDGE_SEGMENTS {
                     return Err(GeomError::BudgetExceeded {
                         resource: "curved edge samples",
                     });
@@ -270,13 +281,13 @@ fn planned_samples(
     plan: &EdgePlan<'_>,
 ) -> GeomResult<(Vec<Vec3>, Orientation, SpanBounds)> {
     let (Some(source), Requirement::Uniform(n)) = (&plan.pcurve, &plan.segments) else {
-        let (None, Requirement::Pieces(counts)) = (&plan.pcurve, &plan.segments) else {
+        let (None, Requirement::Pieces(ticks)) = (&plan.pcurve, &plan.segments) else {
             return Err(GeomError::Degenerate(
                 "an edge's sampling plan and its pcurve use disagree".to_owned(),
             ));
         };
         let trace: EdgeTrace<'_> = inversion::edge_trace(ctx, edge)?;
-        let fractions = inversion::piece_fractions(&trace.breaks(), counts);
+        let fractions = inversion::piece_fractions(&trace.breaks(), ticks);
         let points = fractions
             .iter()
             .map(|&s| trace.at(s))

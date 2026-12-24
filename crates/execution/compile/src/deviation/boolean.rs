@@ -841,12 +841,17 @@ impl Domain {
         let delta = if affine { chord } else { delta };
         let scale = (hi - lo).length().max(lo.length()).max(hi.length());
         // A loop closes within the rounding of its parameters, or within
-        // the boolean's largest reading (#334): a gap of `p` in parameters
-        // spans at most `g p` on the surface, so one within `reading / g`
-        // spans no more than the reading that explains it.
+        // the boolean's largest reading (#334): a gap spans each parameter's
+        // step times the surface's own rate along it (#529: a gap along a
+        // cylinder's height is no longer for its radius), and one that spans
+        // no more than the reading is explained by it.
         // The slack takes the gap measured, not the one admitted, so a
         // loop that closes exactly keeps its tight slack (#314).
-        let closing = (1e-9 * scale.max(1.0)).max(reading / g);
+        let rounded = 1e-9 * scale.max(1.0);
+        let closes = |step: Vec2| {
+            let spanned = Vec2::new(bounds.du * step.x, bounds.dv * step.y).length();
+            step.length() <= rounded || spanned <= reading * (1.0 + 1e-6)
+        };
         let mut gap: Scalar = 0.0;
         // Consecutive spans repeat (within rounding) the point they share,
         // and the ring closes from its last point to its first: measure
@@ -872,11 +877,11 @@ impl Domain {
                 if end.y == start.y && at_pole(surface, end) && at_pole(surface, start) {
                     continue;
                 }
+                if !closes(end - start) {
+                    return Err("boolean: an exact face's loops do not close in its parameters");
+                }
                 gap = gap.max((end - start).length());
             }
-        }
-        if gap > closing {
-            return Err("boolean: an exact face's loops do not close in its parameters");
         }
         let mut domain = Self::from_rings(&rings, delta, gap, scale, affine);
         // The slack grows the box past a cone's apex, where the cone has

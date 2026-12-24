@@ -100,10 +100,16 @@
 //!   bounded across a pole it passes; where `s` cannot be shown positive
 //!   or the box is not smooth (a tangent break of the profile), the
 //!   face is unbounded by name ("the surface is not certifiably regular
-//!   along an edge into a pole").
+//!   along an edge into a pole"). A B-spline surface that ends in a point has
+//!   no such symmetry: `S_u` and `S_v` are askew and `|S_v|` varies with `u`.
+//!   There `dv` is read from the span's distances to the point
+//!   ([`FaceBound::collapsed_spread`], #499); the rest of the argument does
+//!   not use how the edge moves, only where its preimage lies.
 //! - The certified B-spline search proves uniqueness to a coarse parameter
 //!   resolution; Gauss-Newton then sharpens the parameters inside the
 //!   proven enclosure, and the residual left reaches the report as above.
+//!   Beside a point the surface ends in, the search is made of a band along
+//!   it ([`AtomicInverter::beside_pole`], #499).
 //!
 //! An edge runs from its start vertex to its end vertex in its curve's own
 //! sense, and its vertices bound it (#319, #333): a curve whose whole domain
@@ -117,7 +123,7 @@
 //! curved one is reported unbounded by name.
 
 use super::support::{PoleKind, Support};
-use super::view::Pcurve;
+use super::view::{Pcurve, ResolvedBRep};
 use crate::surface_relation::RelationInverter;
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Tolerance, Vec2, Vec3};
@@ -132,7 +138,7 @@ use axiolid_topology::{EdgeUse, Orientation};
 use super::trim::CurveSpan;
 use super::{
     edge_samples, localized_parameter, surface_periods, CurvedMeshState, FaceBound, FaceContext,
-    MAX_CURVED_EDGE_SEGMENTS,
+    MAX_CURVED_EDGE_SEGMENTS, TRIM_SHARE,
 };
 
 /// A certified B-spline inversion proves its parameters unique to this
@@ -244,6 +250,9 @@ struct SplineSearch {
     model: CertifiedSurfaceProjectionOptions,
 }
 
+/// What a certified search of a B-spline surface answers.
+type InversionOutcome = Result<SurfaceInversionCertificate3, SurfaceInversionRefusal>;
+
 impl<'s> AtomicInverter<'s> {
     fn new(surface: &'s Surface, tolerance: Tolerance) -> GeomResult<Self> {
         let Surface::BSpline(spline) = surface else {
@@ -287,8 +296,7 @@ impl<'s> AtomicInverter<'s> {
     /// The parameters naming `point`, or a refusal by name.
     fn invert(&self, point: Vec3) -> GeomResult<Point2> {
         self.check_singularity(point)?;
-        type Outcome = Result<SurfaceInversionCertificate3, SurfaceInversionRefusal>;
-        let run = |options: CertifiedSurfaceProjectionOptions| -> GeomResult<Outcome> {
+        let run = |options: CertifiedSurfaceProjectionOptions| -> GeomResult<InversionOutcome> {
             match (&self.kind, self.surface) {
                 (InverterKind::BSpline(_), Surface::BSpline(spline)) => {
                     axiolid_nurbs::invert_surface_certified(spline, point, options)
@@ -317,12 +325,106 @@ impl<'s> AtomicInverter<'s> {
             Err(exhausted @ GeomError::BudgetExceeded { .. }) => match run(search.model) {
                 Ok(Ok(certificate)) => Ok(certificate),
                 Ok(Err(off @ SurfaceInversionRefusal::OffSurface { .. })) => Err(off),
-                _ => return Err(exhausted),
+                _ => match self.beside_pole(point)? {
+                    Some(certificate) => Ok(certificate),
+                    None => return Err(exhausted),
+                },
             },
             Err(error) => return Err(error),
         };
+        let outcome = match outcome {
+            Err(SurfaceInversionRefusal::Ambiguous { candidates }) => {
+                match self.beside_pole(point)? {
+                    Some(certificate) => Ok(certificate),
+                    None => Err(SurfaceInversionRefusal::Ambiguous { candidates }),
+                }
+            }
+            outcome => outcome,
+        };
         let certificate = certified_parameters(outcome)?;
         self.polish(point, certificate)
+    }
+
+    /// The parameters of a point beside the point the surface ends in (#499), or `None` where
+    /// they are not certified there either.
+    ///
+    /// Every `u` comes together at the pole, and a search of the whole surface cannot tell its
+    /// boxes apart there for the work it may do. A band of the surface along the collapsed edge,
+    /// a few times as wide as the point is far from the pole, is no harder to search than the
+    /// whole surface is far from it. The rest of the surface has to be certified away from the
+    /// point, so the band's one nearest point is the surface's.
+    fn beside_pole(&self, point: Vec3) -> GeomResult<Option<SurfaceInversionCertificate3>> {
+        let Surface::BSpline(spline) = self.surface else {
+            return Ok(None);
+        };
+        let (Some(&first), Some(&last)) = (spline.v_knots.first(), spline.v_knots.last()) else {
+            return Ok(None);
+        };
+        let nearest = super::support::collapsed_ends(spline)
+            .into_iter()
+            .zip([first, last])
+            .filter_map(|(pole, v)| Some(((pole? - point).length(), v)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((distance, pole_v)) = nearest else {
+            return Ok(None);
+        };
+        // The slowest the surface leaves the pole, as sampled: only the band's width is taken
+        // from it, and the search of the rest shows whether that will do.
+        let (u0, u1) = match (spline.u_knots.first(), spline.u_knots.last()) {
+            (Some(&a), Some(&b)) => (a, b),
+            _ => return Ok(None),
+        };
+        let mut speed = Scalar::INFINITY;
+        for k in 0..=16 {
+            let u = u0 + (u1 - u0) * Scalar::from(k) / 16.0;
+            let (_, sv) = axiolid_reference::surface::partials(self.surface, u, pole_v)?;
+            speed = speed.min(sv.length());
+        }
+        let mut width = 4.0 * distance / speed;
+        let strict = strict_tolerance(self.tolerance)?;
+        for _ in 0..3 {
+            if !(width > 0.0 && width < 0.5 * (last - first)) {
+                return Ok(None);
+            }
+            let cut = if pole_v == first {
+                first + width
+            } else {
+                last - width
+            };
+            let (low, high) = split_at_v(spline, cut)?;
+            let (band, rest) = if pole_v == first {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            let away = invert_spline(&rest, point, bspline_options(&rest, strict)?);
+            match away {
+                Ok(Err(SurfaceInversionRefusal::OffSurface { .. })) => {
+                    // The search halves the longer parameter: stretched as long as `u`, a
+                    // narrow band is halved both ways alike.
+                    let start = pole_v.min(cut);
+                    let scale = (u1 - u0) / width;
+                    let mut stretched = band;
+                    for v in &mut stretched.v_knots {
+                        *v = (*v - start) * scale;
+                    }
+                    let options = bspline_options(&stretched, strict)?;
+                    let mut certificate = match invert_spline(&stretched, point, options) {
+                        Ok(Ok(certificate)) => certificate,
+                        Ok(Err(_)) | Err(GeomError::BudgetExceeded { .. }) => return Ok(None),
+                        Err(error) => return Err(error),
+                    };
+                    let native = |v: Scalar| (start + v / scale).clamp(first, last);
+                    certificate.v = native(certificate.v);
+                    certificate.enclosure.v.start = native(certificate.enclosure.v.start);
+                    certificate.enclosure.v.end = native(certificate.enclosure.v.end);
+                    return Ok(Some(certificate));
+                }
+                Ok(_) | Err(GeomError::BudgetExceeded { .. }) => width *= 2.0,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
     }
 
     /// Refine the certified parameters inside their enclosure by
@@ -440,6 +542,15 @@ impl<'s> AtomicInverter<'s> {
                 }
                 v
             }
+            Surface::BSpline(spline) => {
+                let ends = [spline.v_knots.first(), spline.v_knots.last()];
+                let near = super::support::collapsed_ends(spline)
+                    .into_iter()
+                    .zip(ends)
+                    .filter_map(|(pole, v)| Some(((pole? - point).length(), *v?)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                return near.map_or(Err(refusal), |(_, v)| Ok(Some(v)));
+            }
             _ => return Err(refusal),
         };
         let Ok(at) = axiolid_reference::surface::evaluate(self.surface, 0.0, v) else {
@@ -459,6 +570,18 @@ impl<'s> AtomicInverter<'s> {
         let (frame, what) = match self.surface {
             Surface::Cone(cone) => (&cone.frame, "cone apex"),
             Surface::Sphere(sphere) => (&sphere.frame, "sphere pole"),
+            Surface::BSpline(_) => {
+                let distance = Support::Surface(self.surface).pole_distance(point);
+                if distance.is_some_and(|d| d.is_nan() || d <= self.tolerance.linear()) {
+                    return Err(GeomError::Degenerate(
+                        "an edge without a p-curve runs into the collapsed edge of its B-spline \
+                         face, where every u names the point: its parameters there are not \
+                         determined"
+                            .to_owned(),
+                    ));
+                }
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         let offset = point - frame.origin;
@@ -472,6 +595,62 @@ impl<'s> AtomicInverter<'s> {
         }
         Ok(())
     }
+}
+
+/// Invert a point on a B-spline surface, on the quotient of its closed axes where those are the
+/// expanded periodic form.
+fn invert_spline(
+    spline: &BSplineSurface,
+    point: Vec3,
+    options: CertifiedSurfaceProjectionOptions,
+) -> GeomResult<InversionOutcome> {
+    if spline.u_closed || spline.v_closed {
+        if let Ok(periodic) = PeriodicBSplineSurface::new(spline.clone()) {
+            return axiolid_nurbs::invert_periodic_surface_certified(&periodic, point, options);
+        }
+    }
+    axiolid_nurbs::invert_surface_certified(spline, point, options)
+}
+
+/// The surface below and above `v = cut`, strictly inside its clamped domain: the same surface,
+/// exactly but for the rounding of the control points.
+fn split_at_v(
+    spline: &BSplineSurface,
+    cut: Scalar,
+) -> GeomResult<(BSplineSurface, BSplineSurface)> {
+    let degree = u32::from(spline.v_degree);
+    let mut whole = spline.clone();
+    let index = loop {
+        let at = whole.v_knots.iter().position(|&k| k == cut);
+        match at {
+            Some(i) if whole.v_multiplicities[i] >= degree => break i,
+            _ => whole = axiolid_nurbs::insert_surface_knot_v(&whole, cut)?,
+        }
+    };
+    // The control points before the cut: every knot up to it counted, less the order.
+    let before: u32 = whole.v_multiplicities[..=index].iter().sum();
+    let shared = (before as usize).saturating_sub(degree as usize + 1);
+    let part = |points: std::ops::Range<usize>, knots: std::ops::Range<usize>, end: usize| {
+        let mut out = whole.clone();
+        out.control_points = whole
+            .control_points
+            .iter()
+            .map(|u| u[points.clone()].to_vec())
+            .collect();
+        out.weights = whole
+            .weights
+            .as_ref()
+            .map(|w| w.iter().map(|u| u[points.clone()].to_vec()).collect());
+        out.v_knots = whole.v_knots[knots.clone()].to_vec();
+        out.v_multiplicities = whole.v_multiplicities[knots].to_vec();
+        out.v_multiplicities[end] = degree + 1;
+        out
+    };
+    let count = whole.v_knots.len();
+    Ok((
+        part(0..shared + 1, 0..index + 1, index),
+        part(shared..whole.control_points[0].len(), index..count, 0),
+    ))
 }
 
 /// A thousandth of the linear tolerance, for [`SplineSearch::strict`].
@@ -891,6 +1070,11 @@ impl FaceBound<'_> {
             PoleKind::Rotational => {
                 Some(near + self.meridian_spread(at.x, (at.y, pole_v), true, span.arc)?)
             }
+            // The span ends within `offset` of the pole, and leaves it by its length at most.
+            PoleKind::Collapsed => {
+                let far = span.arc + offset;
+                Some(near + self.collapsed_spread(pole_v, at.y, (0.0, far))?)
+            }
         }
     }
 
@@ -921,7 +1105,143 @@ impl FaceBound<'_> {
             PoleKind::Rotational => {
                 Some(near + self.meridian_spread(0.5 * (a.x + b.x), (a.y, b.y), false, arc)?)
             }
+            PoleKind::Collapsed => {
+                let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+                    return None;
+                };
+                let ends = [spline.v_knots.first(), spline.v_knots.last()];
+                // A point of the span is as far from the pole as its nearer end, give or take
+                // its way there.
+                let apart = |pole: Vec3| (pa - pole).length() + (pb - pole).length();
+                let (apart, pole_v) = super::support::collapsed_ends(spline)
+                    .into_iter()
+                    .zip(ends)
+                    .filter_map(|(pole, v)| Some((apart(pole?), *v?)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))?;
+                let from = if (a.y - pole_v).abs() > (b.y - pole_v).abs() {
+                    a.y
+                } else {
+                    b.y
+                };
+                let reach = (0.5 * (apart - arc), 0.5 * (apart + arc));
+                Some(near + self.collapsed_spread(pole_v, from, reach)?)
+            }
         }
+    }
+
+    /// The ends of a B-spline surface's `u` and the breaks between them.
+    fn unbroken_u(&self) -> Option<Vec<Scalar>> {
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return None;
+        };
+        let mut us = vec![*spline.u_knots.first()?];
+        us.extend(self.surface.breaks()[0].iter().copied());
+        us.push(*spline.u_knots.last()?);
+        Some(us)
+    }
+
+    /// Bounds on `|S_v(., v)|` along each end of `v` that a B-spline surface ends in a point at
+    /// (#499): the slowest and the fastest it leaves the point.
+    pub(super) fn leaving_poles(&self) -> [Option<(Scalar, Scalar)>; 2] {
+        const STEPS: u32 = 64;
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return [None, None];
+        };
+        let poles = super::support::collapsed_ends(spline);
+        let end = |k: usize| {
+            poles[k]?;
+            let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+            // As thin a box as its bounds are not lost in rounding on.
+            let thin = 1e-3 * (last - first);
+            let (at, v) = if k == 0 {
+                (first, (first, first + thin))
+            } else {
+                (last, (last - thin, last))
+            };
+            let (mut slowest, mut fastest) = (Scalar::INFINITY, 0.0_f64);
+            for u in self.unbroken_u()?.windows(2) {
+                let step = (u[1] - u[0]) / Scalar::from(STEPS);
+                for i in 0..STEPS {
+                    let from = u[0] + step * Scalar::from(i);
+                    let to = (from + step).min(u[1]);
+                    let bounds = self.oracle.as_ref()?.bounds((from, to), v)?;
+                    if !bounds.smooth {
+                        return None;
+                    }
+                    let middle = 0.5 * (from + to);
+                    let speed = self.surface.partials(middle, at).ok()?.1.length();
+                    let off = 0.5 * step * bounds.duv;
+                    slowest = slowest.min(speed - off);
+                    fastest = fastest.max(speed + off);
+                }
+            }
+            (slowest > 0.0 && fastest.is_finite()).then_some((slowest, fastest))
+        };
+        [end(0), end(1)]
+    }
+
+    /// `dvv dv^2 / 8` for an edge span whose points are between `near` and `far` from the point
+    /// `P` a B-spline surface ends in at `v = pole_v`, one of its samples at `v = from` (#499).
+    ///
+    /// Its meridians have no common speed and cross its parallels askew, so how far the span
+    /// goes in `v` is not read from its length but from its distances to `P`. At `d = |v -
+    /// pole_v|`, `S(u, v) - P = S_v(u, pole_v) d + r` with `|r| <= dvv d^2 / 2`, so with
+    /// `|S_v(., pole_v)|` between `a` and `b`, `a d - dvv d^2 / 2 <= |S(u, v) - P| <= b d + dvv
+    /// d^2 / 2`. The left side rises to `d = a / dvv`, where it is `a^2 / (2 dvv)`: with `far`
+    /// below that, a point no farther from `P` than `far` is at most at the first `d` where the
+    /// left side is `far`, or past the last. The span starts within the first and gets to the
+    /// last only through points farther than `far`. The right side bounds `d` from below. `None`
+    /// where the surface leaves the pole too slowly for that to hold.
+    fn collapsed_spread(
+        &self,
+        pole_v: Scalar,
+        from: Scalar,
+        (near, far): (Scalar, Scalar),
+    ) -> Option<Scalar> {
+        let oracle = self.oracle.as_ref()?;
+        let Support::Surface(Surface::BSpline(spline)) = self.surface else {
+            return None;
+        };
+        let (first, last) = (*spline.v_knots.first()?, *spline.v_knots.last()?);
+        let whole = last - first;
+        let (slowest, fastest) = self.leaving[usize::from(pole_v == last)]?;
+        let us = self.unbroken_u()?;
+        // The first `d` is at most twice what it would be with straight meridians.
+        let widest = 2.0 * far / slowest;
+        if !widest.is_finite() || widest > whole {
+            return None;
+        }
+        let mut dvv: Scalar = 0.0;
+        let v = if pole_v == first {
+            (first, first + widest)
+        } else {
+            (last - widest, last)
+        };
+        for u in us.windows(2) {
+            const STEPS: u32 = 16;
+            let step = (u[1] - u[0]) / Scalar::from(STEPS);
+            for k in 0..STEPS {
+                let from = u[0] + step * Scalar::from(k);
+                let bounds = oracle.bounds((from, (from + step).min(u[1])), v)?;
+                if !bounds.smooth {
+                    return None;
+                }
+                dvv = dvv.max(bounds.dvv);
+            }
+        }
+        let room = slowest * slowest - 2.0 * dvv * far;
+        if room.is_nan() || room <= 0.0 {
+            return None;
+        }
+        // The roots, written so that they do not cancel where `dvv` is small.
+        let farthest = 2.0 * far / (slowest + room.sqrt());
+        let nearest = 2.0 * near / (fastest + (fastest * fastest + 2.0 * dvv * near).sqrt());
+        if (from - pole_v).abs() > farthest * (1.0 + 1e-9) {
+            return None;
+        }
+        let dv = farthest - nearest;
+        let spread = 0.125 * dvv * dv * dv;
+        spread.is_finite().then_some(spread)
     }
 
     /// `dvv dv^2 / 8` for an edge span of 3D length at most `arc` from `v =
@@ -1072,9 +1392,16 @@ pub(super) fn inverted_edge_use(
             (points, params, spans, at_pole)
         }
         None => {
-            let (mut points, mut params, spans, _) =
-                sample_edge(&trace, inverter, bound, ctx, &trace.breaks())?;
-            let mut spans = spans.ok_or(NO_CHORD_BOUND);
+            let sampled = sample_edge(
+                &trace,
+                inverter,
+                bound,
+                ctx,
+                &trace.breaks(),
+                Spacing::Graded,
+            )?;
+            let (mut points, mut params) = (sampled.points, sampled.params);
+            let mut spans = sampled.spans.ok_or(NO_CHORD_BOUND);
             if use_.orientation == Orientation::Reversed {
                 points.reverse();
                 params.reverse();
@@ -1125,9 +1452,17 @@ pub(super) fn edge_trace<'g>(
     ctx: &FaceContext<'g>,
     edge: &axiolid_topology::Edge<&'g axiolid_curve::Curve3>,
 ) -> GeomResult<EdgeTrace<'g>> {
+    trace_of(ctx.brep, edge, ctx.tolerance)
+}
+
+/// [`edge_trace`] before there is a context.
+pub(super) fn trace_of<'g>(
+    brep: &ResolvedBRep<'g>,
+    edge: &axiolid_topology::Edge<&'g axiolid_curve::Curve3>,
+    tolerance: Tolerance,
+) -> GeomResult<EdgeTrace<'g>> {
     let position = |vertex: axiolid_topology::VertexId| -> GeomResult<Vec3> {
-        Ok(ctx
-            .brep
+        Ok(brep
             .vertices()
             .get(vertex.index())
             .ok_or_else(|| GeomError::InvalidInput("vertex missing".to_string()))?
@@ -1137,8 +1472,7 @@ pub(super) fn edge_trace<'g>(
     let Some(curve) = edge.curve else {
         return Ok(EdgeTrace::Straight(start, end));
     };
-    let span =
-        super::trim::vertex_span(curve, (edge.start, start), (edge.end, end), ctx.tolerance)?;
+    let span = super::trim::vertex_span(curve, (edge.start, start), (edge.end, end), tolerance)?;
     Ok(EdgeTrace::Curve(curve, span))
 }
 
@@ -1150,36 +1484,67 @@ pub(super) fn straight_curve(curve: &axiolid_curve::Curve3) -> bool {
     }
 }
 
+/// How the spans of a piece are refined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Spacing {
+    /// All of a piece alike: a power of two of uniform spans, as an edge
+    /// that is sampled through a use's pcurve has.
+    Uniform,
+    /// Each span by its own terms (#497).
+    Graded,
+}
+
+/// The ticks a piece of an edge is divided into: its samples lie at whole
+/// numbers of them, so that any two samplings of a piece have a common
+/// refinement, their union.
+pub(super) const TICKS: u32 = 1 << 20;
+
+/// An edge's samples in its own direction.
+pub(super) struct SampledEdge {
+    pub(super) points: Vec<Vec3>,
+    /// The points' parameters on the face's surface.
+    pub(super) params: Vec<Point2>,
+    /// The bounds of the spans between them; `None` where the curve's family has none.
+    pub(super) spans: Option<Vec<SpanBound>>,
+    /// Per piece between breaks, the [`TICKS`] of its samples, both ends included.
+    pub(super) ticks: Vec<Vec<u32>>,
+}
+
 /// Sample a new edge in its own direction, cut at its derivative breaks
-/// (#342): uniform spans inside each piece between breaks, a power of two
-/// of them, each piece doubled until every one of its spans' 3D midpoints is
-/// within the budget of its chord and its parameters turn less than a
-/// quarter period, then while the spans' certified terms miss the budget.
-/// A break is a sample, so a straight piece (a polyline segment) is one
-/// span with a chord bound of zero. The pieces' span counts together stay
-/// within the segment cap. Returns the points, their parameters, the span
-/// bounds and the span count of each piece.
+/// (#342): one span inside each piece between breaks, halved until every
+/// span's 3D midpoint is within the budget of its chord and its parameters
+/// turn less than a quarter period, then while its certified term misses
+/// the trims' share of the budget. A break is a sample, so a straight piece (a polyline
+/// segment) is one span with a chord bound of zero. The spans together stay
+/// within the segment cap.
 ///
-/// TODO(#497): the slowest stretch of a piece sets the spacing of all of it;
-/// grade the samples by the surface's local speed (ADR 0110).
-#[allow(clippy::type_complexity)]
+/// Graded, only the spans that miss a test are halved, so a slow stretch of
+/// the surface does not set the spacing of the whole edge (#497). Where half
+/// of a piece's spans or more miss one, all of them are: an edge that bends
+/// alike all along keeps uniform samples, on which its face is a grid.
 pub(super) fn sample_edge(
     trace: &EdgeTrace<'_>,
     inverter: &SurfaceInverter<'_>,
     bound: &FaceBound<'_>,
     ctx: &FaceContext<'_>,
     breaks: &[Scalar],
-) -> GeomResult<(Vec<Vec3>, Vec<Point2>, Option<Vec<SpanBound>>, Vec<usize>)> {
+    spacing: Spacing,
+) -> GeomResult<SampledEdge> {
     let budget = ctx.chord_error;
     if !(budget.is_finite() && budget > 0.0) {
         return Err(GeomError::InvalidInput(
             "curved-edge chord tolerance must be positive and finite".to_owned(),
         ));
     }
+    // The face's triangles share the budget with its trims, but for a flat
+    // face's, which need none of it (#462).
+    let flat = matches!(bound.surface, Support::Surface(Surface::Plane(_)));
+    let share = if flat { budget } else { TRIM_SHARE * budget };
+    let exhausted = || GeomError::BudgetExceeded {
+        resource: "curved edge samples",
+    };
     if breaks.len() >= MAX_CURVED_EDGE_SEGMENTS {
-        return Err(GeomError::BudgetExceeded {
-            resource: "curved edge samples",
-        });
+        return Err(exhausted());
     }
     let ends: Vec<Scalar> = core::iter::once(0.0)
         .chain(breaks.iter().copied())
@@ -1205,147 +1570,140 @@ pub(super) fn sample_edge(
     // Each piece's points and their raw parameters, both ends included.
     let mut pieces: Vec<Piece> = (0..ends.len() - 1)
         .map(|k| Piece {
+            ticks: vec![0, TICKS],
             points: vec![corners[k], corners[k + 1]],
             raw: vec![corner_params[k], corner_params[k + 1]],
         })
         .collect();
     // Per piece, the coarsest sampling meeting the midpoint and quarter-turn
-    // tests, kept as a stride into the finer samples should the certified
-    // terms never fit.
-    let mut basic: Vec<Option<usize>> = vec![None; pieces.len()];
-    loop {
-        let counts: Vec<usize> = pieces.iter().map(Piece::spans).collect();
-        let fractions = piece_fractions(breaks, &counts);
+    // tests, should the certified terms never fit.
+    let mut basic: Vec<Option<Piece>> = vec![None; pieces.len()];
+    let finished = |pieces: Vec<Piece>| {
+        let ticks: Vec<Vec<u32>> = pieces.iter().map(|piece| piece.ticks.clone()).collect();
+        let fractions = piece_fractions(breaks, &ticks);
         let (points, mut params) = joined(&pieces);
         pole_ends(&mut params, at_pole);
         unwrap(inverter, &mut params);
         let spans = spans_of(trace, &fractions, &points);
-        // The new midpoints, at the odd fractions of the doubled sampling, so
-        // the samples and the bounds name the same fractions.
-        let doubled: Vec<usize> = counts.iter().map(|n| 2 * n).collect();
-        let fine = piece_fractions(breaks, &doubled);
-        let mut mids = Vec::with_capacity(points.len() - 1);
-        let mut unfinished: Vec<usize> = Vec::new();
+        SampledEdge {
+            points,
+            params,
+            spans,
+            ticks,
+        }
+    };
+    loop {
+        let ticks: Vec<&[u32]> = pieces.iter().map(|piece| &piece.ticks[..]).collect();
+        let fractions = piece_fractions(breaks, &ticks);
+        let (points, mut params) = joined(&pieces);
+        pole_ends(&mut params, at_pole);
+        unwrap(inverter, &mut params);
+        let spans = spans_of(trace, &fractions, &points);
+        // The certified term of span `i`, `None` where there is none to steer by: the report
+        // names it. One too long to show the surface invertible along it, or regular into a
+        // pole, is split like one that misses the budget.
+        let term = |i: usize| -> Option<Scalar> {
+            let span = spans.as_ref()?.get(i)?;
+            if let Some((at, pole_v, pole)) = pole_side(i, &params, &points, at_pole) {
+                let offset = (bound.surface.evaluate(at.x, pole_v).ok()? - pole).length();
+                let term = bound.pole_span(at, pole_v, span, offset);
+                return Some(term.unwrap_or(Scalar::INFINITY));
+            }
+            let (a, b) = (params[i], params[i + 1]);
+            let near = span.chord + bound.chord_image(a, b)?;
+            let across = bound.lens(a, b, span.arc, near).map(|lens| near + lens);
+            let along = || bound.meridian_lens((a, b), (points[i], points[i + 1]), span.arc, near);
+            Some(across.or_else(along).unwrap_or(Scalar::INFINITY))
+        };
+        let spans_in_all = points.len() - 1;
+        // Per piece, the spans to halve, with their middles.
+        let mut halved: Vec<Vec<Option<Vec3>>> = Vec::with_capacity(pieces.len());
+        let mut starved = vec![false; pieces.len()];
         let mut midpoint_failed = vec![false; pieces.len()];
-        // The pieces whose current sampling meets the midpoint and
-        // quarter-turn tests.
         let mut passed = vec![false; pieces.len()];
         let mut offset = 0;
-        for (k, &n) in counts.iter().enumerate() {
-            let mut measured: Scalar = 0.0;
-            for i in offset..offset + n {
-                let mid = trace.at(fine[2 * i + 1])?;
-                measured = measured.max((mid - 0.5 * (points[i] + points[i + 1])).length());
+        for (k, piece) in pieces.iter().enumerate() {
+            let n = piece.spans();
+            let here = offset..offset + n;
+            // One span between two poles has no neighbour to take `u` from.
+            let lone = spans_in_all == 1 && at_pole == [true, true];
+            let mut mids = Vec::with_capacity(n);
+            let mut wide = vec![false; n];
+            for (i, at) in here.clone().enumerate() {
+                let mid = trace.at(0.5 * (fractions[at] + fractions[at + 1]))?;
+                let bent = (mid - 0.5 * (points[at] + points[at + 1])).length() > budget;
+                midpoint_failed[k] |= bent;
+                wide[i] = bent || lone || !turns_within_quarter(inverter, &params[at..=at + 1]);
                 mids.push(mid);
             }
-            midpoint_failed[k] = measured > budget;
-            let quarter = turns_within_quarter(inverter, &params[offset..=offset + n]);
-            // One span between two poles has no neighbour to take `u` from.
-            let lone = n == 1 && counts.len() == 1 && at_pole == [true, true];
-            let mut fits = false;
-            if !midpoint_failed[k] && quarter && !lone {
-                passed[k] = true;
-                basic[k].get_or_insert(n);
-                let certified = spans.as_ref().and_then(|spans| {
-                    (offset..offset + n)
-                        .map(|i| {
-                            if let Some((at, pole_v, pole)) =
-                                pole_side(i, &params, &points, at_pole)
-                            {
-                                let offset =
-                                    (bound.surface.evaluate(at.x, pole_v).ok()? - pole).length();
-                                // Not shown regular yet: split as the lens is.
-                                return Some(
-                                    bound
-                                        .pole_span(at, pole_v, &spans[i], offset)
-                                        .unwrap_or(Scalar::INFINITY),
-                                );
-                            }
-                            let (a, b) = (params[i], params[i + 1]);
-                            let near = spans[i].chord + bound.chord_image(a, b)?;
-                            // A span too long to show the surface invertible
-                            // along it is split like one that misses the
-                            // budget.
-                            Some(
-                                bound
-                                    .lens(a, b, spans[i].arc, near)
-                                    .map(|lens| near + lens)
-                                    .or_else(|| {
-                                        bound.meridian_lens(
-                                            (a, b),
-                                            (points[i], points[i + 1]),
-                                            spans[i].arc,
-                                            near,
-                                        )
-                                    })
-                                    .unwrap_or(Scalar::INFINITY),
-                            )
-                        })
-                        .try_fold(0.0, |worst: Scalar, term| term.map(|t| worst.max(t)))
-                });
-                // No certified term to steer by: the report names it.
-                fits = certified.is_none_or(|worst| worst <= budget);
+            passed[k] = !wide.contains(&true);
+            if passed[k] {
+                basic[k].get_or_insert_with(|| piece.clone());
+                let terms: Option<Vec<Scalar>> = here.clone().map(term).collect();
+                for (wide, term) in wide.iter_mut().zip(terms.into_iter().flatten()) {
+                    // Not a number misses it too.
+                    *wide = !matches!(term.partial_cmp(&share), Some(o) if o.is_le());
+                }
             }
-            if !fits {
-                unfinished.push(k);
+            // A span into a pole is halved until its middle would lie within
+            // the tolerance of the pole, where it names no `u` (#463): it is
+            // then as short as it can be.
+            let into_pole = [k == 0 && at_pole[0], k + 1 == pieces.len() && at_pole[1]];
+            let mut crowded = false;
+            for (into, i) in into_pole.into_iter().zip([0, n - 1]) {
+                if into && wide[i] && !matches!(inverter.pole(mids[i]), Ok(None)) {
+                    crowded = true;
+                    if spacing == Spacing::Graded && passed[k] {
+                        wide[i] = false;
+                    }
+                }
             }
+            let failing = wide.iter().filter(|&&w| w).count();
+            let all = spacing == Spacing::Uniform || 2 * failing >= n;
+            if failing > 0 && all {
+                // Not the spans into a pole that are as short as they can be.
+                let kept = |i: usize| {
+                    spacing == Spacing::Graded
+                        && ((into_pole[0] && i == 0) || (into_pole[1] && i == n - 1))
+                };
+                for (i, wide) in wide.iter_mut().enumerate() {
+                    *wide |= !kept(i);
+                }
+            }
+            starved[k] = failing > 0 && crowded && !(spacing == Spacing::Graded && passed[k]);
+            let split = |(i, mid): (usize, Vec3)| wide[i].then_some(mid);
+            halved.push(mids.into_iter().enumerate().map(split).collect());
             offset += n;
         }
-        if unfinished.is_empty() {
-            return Ok((points, params, spans, counts));
+        let added: usize = halved.iter().flatten().flatten().count();
+        if added == 0 {
+            return Ok(finished(pieces));
         }
-        let added: usize = unfinished.iter().map(|&k| counts[k]).sum();
-        let mut start = 0;
-        let mut starts = Vec::with_capacity(counts.len());
-        for &n in &counts {
-            starts.push(start);
-            start += n;
-        }
-        // A span into a pole is halved until its middle would lie within
-        // the tolerance of the pole, where it names no `u` (#463): the edge
-        // is then as fine as it can be sampled.
-        let last_piece = counts.len() - 1;
-        let mut crowded = false;
-        for &k in &unfinished {
-            let ends = [
-                (k == 0 && at_pole[0]).then(|| mids[starts[k]]),
-                (k == last_piece && at_pole[1]).then(|| mids[starts[k] + counts[k] - 1]),
-            ];
-            for mid in ends.into_iter().flatten() {
-                crowded |= !matches!(inverter.pole(mid), Ok(None));
-            }
-        }
-        if crowded || points.len() - 1 + added > MAX_CURVED_EDGE_SEGMENTS {
+        let finest = halved.iter().zip(&pieces).any(|(mids, piece)| {
+            let mut spans = piece.ticks.windows(2).zip(mids);
+            spans.any(|(span, mid)| mid.is_some() && span[1] - span[0] < 2)
+        });
+        if starved.contains(&true) || finest || spans_in_all + added > MAX_CURVED_EDGE_SEGMENTS {
             // Out of segments: each unfinished piece falls back to its
             // coarsest passing sampling, or the edge is refused. Crowded
             // against a pole, a piece whose sampling passes keeps it: it is
             // as fine as the pole lets it be, and its terms the smallest.
-            for &k in &unfinished {
-                if crowded && passed[k] {
+            let crowded = starved.contains(&true);
+            for (k, piece) in pieces.iter_mut().enumerate() {
+                if halved[k].iter().all(Option::is_none) || (crowded && passed[k]) {
                     continue;
                 }
-                let Some(coarse) = basic[k] else {
-                    if midpoint_failed[k] {
-                        return Err(GeomError::BudgetExceeded {
-                            resource: "curved edge samples",
-                        });
-                    }
-                    return Err(singular_between_samples());
+                *piece = match basic[k].take() {
+                    Some(coarse) => coarse,
+                    None if midpoint_failed[k] => return Err(exhausted()),
+                    None => return Err(singular_between_samples()),
                 };
-                pieces[k].coarsen(counts[k] / coarse);
             }
-            let counts: Vec<usize> = pieces.iter().map(Piece::spans).collect();
-            let fractions = piece_fractions(breaks, &counts);
-            let (points, mut params) = joined(&pieces);
-            pole_ends(&mut params, at_pole);
-            unwrap(inverter, &mut params);
-            let spans = spans_of(trace, &fractions, &points);
-            return Ok((points, params, spans, counts));
+            return Ok(finished(pieces));
         }
-        // Halve every span of the unfinished pieces, inverting only the new
-        // midpoints.
-        for &k in &unfinished {
-            pieces[k].halve(&mids[starts[k]..starts[k] + counts[k]], inverter)?;
+        // Only the new midpoints are inverted.
+        for (piece, mids) in pieces.iter_mut().zip(&halved) {
+            piece.halve(mids, inverter)?;
         }
     }
 }
@@ -1383,8 +1741,10 @@ fn pole_side(
 }
 
 /// The samples of one piece of an edge between breaks.
+#[derive(Clone)]
 struct Piece {
-    /// Both ends included.
+    /// Where along the piece the samples lie, both ends included ([`TICKS`]).
+    ticks: Vec<u32>,
     points: Vec<Vec3>,
     /// The points' parameters on the face's surface, before unwrapping.
     raw: Vec<Point2>,
@@ -1395,32 +1755,24 @@ impl Piece {
         self.points.len() - 1
     }
 
-    /// Keep every `stride`-th sample.
-    fn coarsen(&mut self, stride: usize) {
-        let keep = |i: &usize| i.is_multiple_of(stride);
-        let kept = |len: usize| (0..len).filter(keep).collect::<Vec<_>>();
-        self.points = kept(self.points.len())
-            .iter()
-            .map(|&i| self.points[i])
-            .collect();
-        self.raw = kept(self.raw.len()).iter().map(|&i| self.raw[i]).collect();
-    }
-
-    /// Insert the `mids` of its spans.
-    fn halve(&mut self, mids: &[Vec3], inverter: &SurfaceInverter<'_>) -> GeomResult<()> {
-        let n = self.spans();
-        let mut points = Vec::with_capacity(2 * n + 1);
-        let mut raw = Vec::with_capacity(2 * n + 1);
+    /// Insert the middles given of its spans.
+    fn halve(&mut self, mids: &[Option<Vec3>], inverter: &SurfaceInverter<'_>) -> GeomResult<()> {
+        let mut halved = Self {
+            ticks: vec![self.ticks[0]],
+            points: vec![self.points[0]],
+            raw: vec![self.raw[0]],
+        };
         for (i, &mid) in mids.iter().enumerate() {
-            points.push(self.points[i]);
-            raw.push(self.raw[i]);
-            points.push(mid);
-            raw.push(inverter.invert(mid)?);
+            if let Some(mid) = mid {
+                halved.ticks.push(self.ticks[i].midpoint(self.ticks[i + 1]));
+                halved.points.push(mid);
+                halved.raw.push(inverter.invert(mid)?);
+            }
+            halved.ticks.push(self.ticks[i + 1]);
+            halved.points.push(self.points[i + 1]);
+            halved.raw.push(self.raw[i + 1]);
         }
-        points.push(self.points[n]);
-        raw.push(self.raw[n]);
-        self.points = points;
-        self.raw = raw;
+        *self = halved;
         Ok(())
     }
 }
@@ -1437,17 +1789,20 @@ fn joined(pieces: &[Piece]) -> (Vec<Vec3>, Vec<Point2>) {
 }
 
 /// The fractions of an edge's samples when it is cut at `breaks` into pieces
-/// of `counts` uniform spans: every break exactly, and the ends 0 and 1.
-pub(super) fn piece_fractions(breaks: &[Scalar], counts: &[usize]) -> Vec<Scalar> {
-    debug_assert_eq!(counts.len(), breaks.len() + 1);
+/// sampled at `ticks` of each: every break exactly, and the ends 0 and 1.
+pub(super) fn piece_fractions<T: AsRef<[u32]>>(breaks: &[Scalar], ticks: &[T]) -> Vec<Scalar> {
+    debug_assert_eq!(ticks.len(), breaks.len() + 1);
     let end = |k: usize| match k {
         0 => 0.0,
         _ => breaks.get(k - 1).copied().unwrap_or(1.0),
     };
-    let mut fractions = Vec::with_capacity(counts.iter().sum::<usize>() + 1);
-    for (k, &n) in counts.iter().enumerate() {
+    let mut fractions = Vec::new();
+    for (k, ticks) in ticks.iter().enumerate() {
         let (from, to) = (end(k), end(k + 1));
-        fractions.extend((0..n).map(|i| from + (to - from) * (i as Scalar / n as Scalar)));
+        let inside = ticks.as_ref().iter().take_while(|&&tick| tick < TICKS);
+        fractions.extend(
+            inside.map(|&tick| from + (to - from) * (Scalar::from(tick) / Scalar::from(TICKS))),
+        );
     }
     fractions.push(1.0);
     fractions
@@ -1544,7 +1899,8 @@ mod tests {
     #[test]
     fn piece_fractions_land_on_the_breaks() {
         let breaks = [0.1, 0.35];
-        let fractions = piece_fractions(&breaks, &[1, 4, 2]);
+        let every = |n: u32| (0..=n).map(|i| i * (TICKS / n)).collect::<Vec<_>>();
+        let fractions = piece_fractions(&breaks, &[every(1), every(4), every(2)]);
         assert_eq!(fractions.len(), 8);
         assert_eq!(fractions[0], 0.0);
         assert_eq!(fractions[1], 0.1);
@@ -1552,7 +1908,13 @@ mod tests {
         assert_eq!(fractions[7], 1.0);
         assert!(fractions.windows(2).all(|w| w[0] < w[1]));
         // No breaks is the plain uniform sampling.
-        assert_eq!(piece_fractions(&[], &[4]), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(
+            piece_fractions(&[], &[every(4)]),
+            vec![0.0, 0.25, 0.5, 0.75, 1.0]
+        );
+        // A graded piece's samples where they are.
+        let graded = [vec![0, TICKS / 8, TICKS / 4, TICKS], every(1), every(1)];
+        assert_eq!(piece_fractions(&breaks, &graded)[1], 0.0125);
     }
 
     /// A profile of two pieces that meet at `u = 0.4` turned by `turn`, the second
@@ -1851,6 +2213,77 @@ mod tests {
             }
         }
         assert!(beyond_chord, "the chord bound is never needed");
+    }
+
+    /// On a patch that ends in a point, with meridians that leave it at speeds
+    /// from 0.9 to 1.7 askew to its parallels: whatever surface points lie
+    /// between two distances from the point, the meridians between the lowest
+    /// and the highest `v` of any of them stray from their chords by no more
+    /// than the spread, and by much of it (#499).
+    #[test]
+    fn a_collapsed_patch_s_meridians_stray_no_more_than_their_spread() {
+        let head = Vec3::new(0.4, 1.6, 0.3);
+        let patch = Surface::BSpline(BSplineSurface {
+            u_degree: 2,
+            v_degree: 2,
+            control_points: vec![
+                vec![Vec3::ZERO, Vec3::new(0.4, 0.8, 0.2), head],
+                vec![Vec3::new(1.0, -0.2, 0.5), Vec3::new(0.9, 0.7, 0.9), head],
+                vec![Vec3::new(2.0, 0.0, 0.0), Vec3::new(1.0, 1.1, 0.1), head],
+            ],
+            u_knots: vec![0.0, 1.0],
+            u_multiplicities: vec![3, 3],
+            v_knots: vec![0.0, 1.0],
+            v_multiplicities: vec![3, 3],
+            weights: None,
+            knot_spec: axiolid_curve::KnotSpec::Unspecified,
+            u_closed: false,
+            v_closed: false,
+            self_intersect: None,
+        });
+        let support = Support::Surface(&patch);
+        let bound = FaceBound::new(support);
+        let at = |u: Scalar, v: Scalar| support.evaluate(u, v).unwrap();
+        let (mut most, mut told) = (0.0_f64, 0);
+        for far in [0.02, 0.05, 0.1, 0.15] {
+            for near in [0.0, 0.5 * far, 0.8 * far] {
+                let mut reached = (1.0_f64, 0.0_f64);
+                for i in 0..=100 {
+                    for j in 0..=4000 {
+                        let (u, v) = (Scalar::from(i) / 100.0, 1.0 - Scalar::from(j) / 10_000.0);
+                        if (near..=far).contains(&(at(u, v) - head).length()) {
+                            reached = (reached.0.min(v), reached.1.max(v));
+                        }
+                    }
+                }
+                let (low, high) = reached;
+                let Some(spread) = bound.collapsed_spread(1.0, high, (near, far)) else {
+                    continue;
+                };
+                told += 1;
+                for i in 0..=100 {
+                    let u = Scalar::from(i) / 100.0;
+                    let middle = at(u, 0.5 * (low + high));
+                    let stray = (middle - 0.5 * (at(u, low) + at(u, high))).length();
+                    assert!(stray <= spread, "{near} {far} {u}: {stray:e} {spread:e}");
+                    most = most.max(stray / spread);
+                }
+                // The term of a span into the pole holds it and what it is given.
+                let span = SpanBound {
+                    chord: 3e-4,
+                    arc: far,
+                };
+                let term = bound.pole_span(Point2::new(0.5, high), 1.0, &span, 1e-4);
+                let whole = bound.collapsed_spread(1.0, high, (0.0, far + 1e-4));
+                let (term, whole) = (term.unwrap(), whole.unwrap());
+                assert!((term - (4e-4 + whole)).abs() < 1e-15, "{term} {whole}");
+            }
+        }
+        assert!(told >= 9, "{told}");
+        assert!(most > 0.2, "the spread is {most} at most of what strays");
+        // Too far for the bound to hold, or a sample past what the distances allow.
+        assert_eq!(bound.collapsed_spread(1.0, 0.9, (0.0, 1.5)), None);
+        assert_eq!(bound.collapsed_spread(1.0, 0.5, (0.0, 0.02)), None);
     }
 
     /// The bound along the meridians against dense closed-form sampling on
