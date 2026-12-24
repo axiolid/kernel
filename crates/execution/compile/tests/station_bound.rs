@@ -779,28 +779,19 @@ fn unbounded_reason(graph: &GeometryGraph, root: NodeId) -> &'static str {
 #[test]
 fn a_chain_frame_and_a_curved_taper_are_unbounded_by_name() {
     let mut b = GeometryGraphBuilder::new();
-    // A banked curve over a chain plan: a clothoid plan with cant is
-    // certified since #396, a chain's frame is not (TODO(#394)).
+    // A chain by itself: under an elevation its frame is certified (#522), in the
+    // plane it is not (TODO(#394)).
     let clothoid = b
-        .push_value(Curve3::Banked(Banked3::new(
-            Elevated3::new(
-                Curve2::Chain(Chain2::new(
-                    Frame2 {
-                        origin: Point2::ZERO,
-                        x: Vec2::X,
-                        y: Vec2::Y,
-                    },
-                    vec![ChainPiece2::Intrinsic {
-                        curvature: CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0),
-                        length: 60.0,
-                    }],
-                )),
-                ElevationLaw::level(0.0),
-            ),
-            CantLaw::new(vec![CantPiece::constant(60.0, 0.1)]),
-            CantLaw::zero(60.0),
-            1.5,
-            BankConvention::TangentRotation,
+        .push_value(Curve2::Chain(Chain2::new(
+            Frame2 {
+                origin: Point2::ZERO,
+                x: Vec2::X,
+                y: Vec2::Y,
+            },
+            vec![ChainPiece2::Intrinsic {
+                curvature: CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0),
+                length: 60.0,
+            }],
         )))
         .unwrap();
     let line = b
@@ -888,7 +879,7 @@ fn a_chain_frame_and_a_curved_taper_are_unbounded_by_name() {
         .unwrap();
     let reason = unbounded_reason(&graph, along_clothoid);
     assert!(reason.contains("certified derivative bounds"), "{reason}");
-    assert!(reason.contains("a banked curve over one"), "{reason}");
+    assert!(reason.contains("a chain itself"), "{reason}");
     let reason = unbounded_reason(&graph, curved_taper);
     assert!(reason.contains("curved profiles"), "{reason}");
     // The exact compiler refuses that taper by name too.

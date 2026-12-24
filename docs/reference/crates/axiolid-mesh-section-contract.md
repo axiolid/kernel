@@ -8,7 +8,7 @@ Portable mesh plane-section request, result, and evidence contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.9 (2026-11-13) |
+| Latest release | 0.3.10 (2026-12-23) |
 | crates.io | [`axiolid-mesh-section-contract`](https://crates.io/crates/axiolid-mesh-section-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-section` |
 | Layer | contracts (`contract.operation`) |
@@ -39,19 +39,12 @@ where its material lies on both sides of the plane, as closed regions (ADR
 
 ## Changes
 
-Latest release, 0.3.9 (2026-11-13):
-
-### Added
-
-- Three conformance fixtures with a pinched cut boundary (piers meeting at a
-  corner, three piers at one vertex, a block with a void touching its wall).
-  A provider may answer them with the split cut or with
-  `REFUSED_PINCHED_CUT_REGION` (#373).
+Latest release, 0.3.10 (2026-12-23):
 
 ### Changed
 
-- The cut invariants document the pinch rule: rings are split where the
-  boundary meets itself at a vertex, so each region is one connected piece
-  written as simple rings that may touch (#373).
+- Where the cut meets itself at a vertex the chains part there, and a provider refuses with
+  `REFUSED_SADDLE_VERTEX` only what it cannot tell apart. The conformance suite takes the
+  saddle decided or refused, as a sheet and as a solid (#479).
 
 Full history: [`crates/contracts/operations/mesh-section/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-section/CHANGELOG.md)

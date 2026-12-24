@@ -57,21 +57,10 @@ fn lifted(
     })
 }
 
-/// Check every span: bounded, sound against the samples of `point`, useful.
-///
-/// On a flat carrier the bound stays within `USEFUL` times the sample. On a
-/// curved one the pcurve's second derivative is the difference of two
-/// vectors the bound adds in magnitude (`c''` and the carrier's own
-/// curvature along `p'`, nearly cancelling for a curve that hugs it), so
-/// there it only has to stay within `USEFUL` times the deviation of a bend
-/// of 1 where the sample is smaller, as the graph bounds' tests do.
-fn check(
-    curve: &Curve2,
-    point: impl Fn(Scalar) -> Point2,
-    spans: &[(Scalar, Scalar)],
-    what: &str,
-    flat: bool,
-) {
+/// Check every span: bounded, sound against the samples of `point`, useful:
+/// within `USEFUL` times the largest sample, on a curved carrier as on a flat one
+/// (#442).
+fn check(curve: &Curve2, point: impl Fn(Scalar) -> Point2, spans: &[(Scalar, Scalar)], what: &str) {
     for &(lo, hi) in spans {
         let sample = sampled(&point, lo, hi);
         let bound =
@@ -80,14 +69,9 @@ fn check(
             sample <= bound,
             "{what} [{lo}, {hi}]: sampled {sample} above the bound {bound}"
         );
-        let reference = if flat {
-            sample
-        } else {
-            sample.max((hi - lo) * (hi - lo) / 8.0)
-        };
         assert!(
-            bound <= USEFUL * reference + 1e-12,
-            "{what} [{lo}, {hi}]: bound {bound} is over {USEFUL}x the reference {reference}"
+            bound <= USEFUL * sample + 1e-12,
+            "{what} [{lo}, {hi}]: bound {bound} is over {USEFUL}x the sampled {sample}"
         );
     }
 }
@@ -120,16 +104,9 @@ fn a_circle_on_a_rotated_plane() {
         point,
         &[(0.0, 0.5), (1.0, 2.0), (0.0, 3.0), (4.0, 6.2), (5.0, 5.001)],
         "circle on a plane",
-        true,
     );
     // The same points as the evaluator reads them.
-    check(
-        &curve,
-        evaluated(&curve),
-        &[(0.3, 1.1)],
-        "evaluated circle",
-        true,
-    );
+    check(&curve, evaluated(&curve), &[(0.3, 1.1)], "evaluated circle");
 }
 
 #[test]
@@ -162,7 +139,6 @@ fn an_oblique_ellipse_on_a_cylinder_across_the_seam() {
         point,
         &[(0.3, 0.9), (2.9, 3.4), (5.5, 6.0), (0.0, 3.0)],
         "ellipse on a cylinder",
-        false,
     );
 }
 
@@ -191,7 +167,6 @@ fn a_tilted_great_circle_on_a_sphere() {
         point,
         &[(0.2, 0.7), (1.3, 1.8), (2.9, 3.4), (4.0, 5.5), (0.0, 3.0)],
         "great circle on a sphere",
-        false,
     );
 }
 
@@ -264,7 +239,6 @@ fn a_plane_section_of_a_torus_on_its_plane() {
             point,
             &[(-0.6, -0.5), (-0.1, 0.1), (0.3, 0.6), (-0.7, 0.7)],
             &format!("torus section {branch:?}"),
-            true,
         );
     }
 }
@@ -334,7 +308,6 @@ fn a_sphere_section_of_a_cone_on_its_sphere() {
             point,
             &[(0.2, 0.5), (1.3, 1.7), (2.9, 3.4), (5.0, 6.0)],
             &format!("cone section {branch:?}"),
-            false,
         );
     }
 }
@@ -373,7 +346,6 @@ fn an_implicit_section_on_a_tilted_plane() {
         point,
         &[(0.0, 0.5), (0.1, 0.2), (0.25, 0.75), (0.0, 1.0)],
         "parabola on a plane",
-        true,
     );
     // A stretch across a cell join is the caller's to split.
     assert!(continuity_breaks2(&curve, 1).is_empty());

@@ -166,9 +166,9 @@
 //! on a line ([`ResolvedPlacement::exact`]); on any other basis it is the
 //! exact curve's at a distance read by an estimate, and
 //! [`placement_accuracy`] states how far the placement lies from the exact
-//! one (#405): [`PlacementAccuracy::Certified`] on a circle, a polyline, an
-//! elevated or banked curve over a line or a circle, an intrinsic plan
-//! alone or under a closed-form profile and composites of them, where a
+//! one (#405): [`PlacementAccuracy::Certified`] on a circle, a polyline, a
+//! plan intrinsic curve, an elevated or banked curve over a line, a circle, an
+//! intrinsic curve or a chain, and composites of them, where a
 //! mesh placed in it reports the frame's error as a certified
 //! `StationPlacement` contribution that grows every bound of the instance;
 //! [`PlacementAccuracy::Unbounded`] by name elsewhere, where it reports its
@@ -285,7 +285,7 @@ pub use basis::curve_path;
 pub(crate) use basis::{relation_pieces, trim_parameters, Basis};
 pub(crate) use bound::CERTIFICATION_SHARE;
 pub(crate) use exact::stationed_spine_exact;
-pub(crate) use trim::{composite_basis, trimmed_span};
+pub(crate) use trim::{composite_basis, pieces_round, round_the_joint, trimmed_span};
 
 /// Most sections one interval between two stations is bisected into.
 const MAX_DEPTH: u32 = 12;

@@ -3,7 +3,8 @@
 //! drifting 1.5 m sideways, along a gradient curve over a plan of a line,
 //! a clothoid, an arc, a clothoid and a line, with a parabolic sag and a
 //! circular crest, in the section and the plan frame, across the plan's
-//! seams, at a tight budget, and along a bare clothoid. Each run reports a
+//! seams, at a tight budget, and along a bare clothoid; canted, over the same
+//! plan as a chain, and under a vertical clothoid (#522). Each run reports a
 //! certified deviation within the request, and a dense sampling of the
 //! EXACT solid never strays past it.
 //!
@@ -17,7 +18,7 @@ use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{Frame2, Point2, Point3, Scalar, Tolerance, Vec2, Vec3};
 use axiolid_curve::{
     BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2, CurvatureLaw, Curve2, Curve3,
-    Elevated3, ElevationLaw, Intrinsic2,
+    Elevated3, ElevationLaw, Intrinsic2, Line2,
 };
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
@@ -606,36 +607,98 @@ fn a_canted_deck_along_the_alignment_is_certified() {
     }
 }
 
+/// The canted alignment as a chain of the same pieces (#522): the same exact
+/// solid, its points and tangents read through a chain.
 #[test]
-fn a_canted_run_over_a_chain_plan_stays_unbounded_by_name() {
-    let mut b = GeometryGraphBuilder::new();
-    let chain = Curve2::Chain(Chain2::new(
-        frame(),
-        vec![ChainPiece2::Intrinsic {
-            curvature: CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 280.0),
-            length: 280.0,
-        }],
-    ));
+fn a_canted_deck_over_a_chain_plan_is_certified() {
+    let a = alignment();
+    let pieces = a
+        .pieces
+        .iter()
+        .map(|p| ChainPiece2::Intrinsic {
+            curvature: p.law(),
+            length: p.length(),
+        })
+        .collect();
+    let convention = BankConvention::VerticalRise;
     let banked = Curve3::Banked(Banked3::new(
-        Elevated3::new(chain, ElevationLaw::level(0.0)),
-        CantLaw::new(vec![CantPiece::constant(280.0, 0.1)]),
+        Elevated3::new(Curve2::Chain(Chain2::new(frame(), pieces)), profile()),
+        cant_law(),
         CantLaw::zero(280.0),
         CANT_B,
-        BankConvention::TangentRotation,
+        convention,
     ));
+    let mut b = GeometryGraphBuilder::new();
     let basis = b.push_value(banked).unwrap();
-    let profile = rectangle(&mut b, 3.0, 0.5);
-    let sections = vec![
-        SectionAtStation::new(profile, Station::new(10.0, StationOffsets::ZERO)),
-        SectionAtStation::new(profile, Station::new(60.0, StationOffsets::ZERO)),
-    ];
-    let root = spine(&mut b, basis, sections, StationFrame::Section);
+    let narrow = rectangle(&mut b, 10.0, 0.4);
+    let wide = rectangle(&mut b, 12.0, 0.4);
+    let sections: Vec<SectionAtStation> = [(narrow, 10.0), (wide, 75.0), (narrow, 130.0)]
+        .map(|(p, d)| SectionAtStation::new(p, Station::new(d, StationOffsets::ZERO)))
+        .to_vec();
+    let root = spine(&mut b, basis, sections.clone(), StationFrame::Section);
     let graph = b.finish(vec![root]).unwrap();
-    match run_bound(&graph, root, BUDGET).1 {
-        DeviationBound::Unbounded(reason) => {
-            assert!(reason.contains("certified derivative bounds"), "{reason}");
-            assert!(reason.contains("a banked curve over one"), "{reason}");
+    let exact = oracle(
+        &graph,
+        &sections,
+        Box::new(move |d| canted_at(&a, d, convention)),
+        BUDGET,
+    );
+    assert_certified(&graph, root, BUDGET, &exact);
+}
+
+/// A run under a vertical clothoid along a line (#522), from 1 % into a radius of
+/// 300 m over 60 m: the exact height and grade from the Fresnel series of the
+/// profile, its arc length from the plan distance by Newton.
+#[test]
+fn a_deck_under_a_vertical_clothoid_is_certified() {
+    let half = 0.5 / (300.0 * 60.0);
+    let start = 0.01_f64.atan();
+    let exact_at = move |d: Scalar| {
+        let at = |s: Scalar| rotate(start, fresnel(half, s));
+        let mut s = d;
+        for _ in 0..40 {
+            s -= (at(s).x - d) / (start + half * s * s).cos();
         }
-        other => panic!("bounded: {other:?}"),
+        let (sin, cos) = (start + half * s * s).sin_cos();
+        let (o, x) = (frame().origin, frame().x);
+        reference_up(
+            Vec3::new(o.x + x.x * d, o.y + x.y * d, 4.0 + at(s).y),
+            Vec3::new(x.x * cos, x.y * cos, sin),
+        )
+    };
+    for (kind, budget) in [
+        (StationFrame::Section, BUDGET),
+        (StationFrame::Plan, BUDGET),
+        (StationFrame::Section, 1e-4),
+    ] {
+        let mut b = GeometryGraphBuilder::new();
+        let basis = b
+            .push_value(Curve3::Elevated(Elevated3::new(
+                Curve2::Line(Line2 {
+                    origin: frame().origin,
+                    direction: frame().x,
+                }),
+                ElevationLaw::intrinsic(4.0, 0.01, CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0)),
+            )))
+            .unwrap();
+        let narrow = rectangle(&mut b, 3.0, 0.4);
+        let wide = rectangle(&mut b, 4.0, 0.4);
+        let sections = vec![
+            SectionAtStation::new(narrow, Station::new(0.0, StationOffsets::ZERO)),
+            SectionAtStation::new(wide, Station::new(35.0, StationOffsets::new(0.3, 0.1, 0.0))),
+            SectionAtStation::new(narrow, Station::new(58.0, StationOffsets::ZERO)),
+        ];
+        let root = spine(&mut b, basis, sections.clone(), kind);
+        let graph = b.finish(vec![root]).unwrap();
+        let exact = oracle(
+            &graph,
+            &sections,
+            match kind {
+                StationFrame::Plan => Box::new(move |d| plan_of(exact_at(d))),
+                _ => Box::new(exact_at),
+            },
+            budget,
+        );
+        assert_certified(&graph, root, budget, &exact);
     }
 }

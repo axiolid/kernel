@@ -29,7 +29,7 @@
 use axiolid_core::{Scalar, Vec2};
 use axiolid_curve::{ElevationLaw, Intrinsic2};
 
-use super::{inflate, IntrinsicPositionTable};
+use super::{inflate, IntrinsicPositionTable, SeamSide};
 use crate::elevation::{self, IntrinsicSpan, INVERSION_TOLERANCE};
 
 /// Newton steps on the table before a read is refused. Between two samples a
@@ -135,14 +135,36 @@ impl HeightTable {
         }
     }
 
-    /// The height, the grade and the second derivative at plan distance `d`: at
-    /// a seam, of the piece that starts there, as the evaluator reads it.
-    pub(super) fn read(&self, d: Scalar) -> Option<Vertical> {
-        let at = self.pieces.partition_point(|p| p.start <= d);
+    /// The piece a read at `d` is taken from: at a seam the one that starts
+    /// there, as the evaluator reads it, or on the incoming side the one that
+    /// ends there.
+    fn piece(&self, d: Scalar, side: SeamSide) -> Option<&Piece> {
+        let at = match side {
+            SeamSide::Incoming => self.pieces.partition_point(|p| p.start < d).max(1),
+            _ => self.pieces.partition_point(|p| p.start <= d),
+        };
         let piece = self.pieces.get(at.checked_sub(1)?)?;
-        if d > piece.end {
-            return None;
+        (piece.start <= d && d <= piece.end).then_some(piece)
+    }
+
+    /// A bound on the error of the second derivative [`Self::read`] returns at
+    /// `d`, from the third derivative about it alone: finite away from a seam of
+    /// the curvature law, where the table's own is not. `None` near one.
+    pub(super) fn bend_error(&self, d: Scalar) -> Option<Scalar> {
+        if self.errors[2].is_finite() {
+            return Some(self.errors[2]);
         }
+        let piece = self.piece(d, SeamSide::Outgoing)?;
+        match &piece.read {
+            Some(read) => read.bend_error(d - piece.start),
+            None => Some(0.0),
+        }
+    }
+
+    /// The height, the grade and the second derivative at plan distance `d`, on
+    /// `side` of a seam.
+    pub(super) fn read(&self, d: Scalar, side: SeamSide) -> Option<Vertical> {
+        let piece = self.piece(d, side)?;
         let local = d - piece.start;
         let out = match &piece.read {
             Some(read) => read.at(local)?,
@@ -186,6 +208,12 @@ fn flatten<'l>(
     Some(())
 }
 
+/// How far a second derivative read `off` away under a heading off by `h` may
+/// lie from the exact one, from the suprema of the first three derivatives.
+fn bend_charge([z1, z2, z3]: Vertical, off: Scalar, h: Scalar) -> Scalar {
+    z3 * off + 3.0 * z1 * z2 * h + ROUNDING * z2
+}
+
 impl Read {
     /// The reader of an intrinsic leaf over `[0, end]` of its own plan
     /// distance, and its uniform errors.
@@ -194,7 +222,7 @@ impl Read {
         // one, and is stepped to.
         let span = elevation::intrinsic_span(law, end, 4.0 * error)?;
         let residual = 4.0 * INVERSION_TOLERANCE * end.max(1.0);
-        let [z1, z2, z3] = span.derivatives;
+        let [z1, z2, _] = span.derivatives;
         let share = error / (2.0 * (1.0 + z1));
         let table = IntrinsicPositionTable::new2(&span.curve, share, span.curve.length)?;
         let e = table.max_error();
@@ -204,7 +232,7 @@ impl Read {
         let errors = [
             e + z1 * e + 0.5 * z2 * off * off + ROUNDING * height,
             z2 * off + (1.0 + z1 * z1) * h + ROUNDING * z1,
-            z3 * off + 3.0 * z1 * z2 * h + ROUNDING * z2,
+            bend_charge(span.derivatives, off, h),
         ]
         .map(inflate);
         if !(errors[0].is_finite() && errors[1].is_finite()) {
@@ -258,6 +286,18 @@ impl Read {
             self.arcs.get(before)? - slack,
             self.arcs.get(after)? + slack,
         )
+    }
+
+    /// [`HeightTable::bend_error`] of the piece.
+    fn bend_error(&self, d: Scalar) -> Option<Scalar> {
+        let off = self.residual + self.table.max_error();
+        let [z1, z2, z3] = self.bounds(d - off, d + off)?;
+        let out = inflate(bend_charge(
+            [z1, z2, z3],
+            off,
+            self.table.heading_rounding(),
+        ));
+        out.is_finite().then_some(out)
     }
 
     /// The reading at plan distance `d` and its arc length, by Newton from `s`.

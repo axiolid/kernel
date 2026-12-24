@@ -8,7 +8,7 @@ Analytic and spline curve/surface evaluation, jets, and inversion.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.26 (2026-12-23) |
+| Latest release | 0.3.27 (2026-12-23) |
 | crates.io | [`axiolid-evaluate`](https://crates.io/crates/axiolid-evaluate) |
 | Facade | [`axiolid`](./axiolid) feature `evaluate` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -45,25 +45,24 @@ intrinsics, threading or feature gates.
 
 ## Changes
 
-Latest release, 0.3.26 (2026-12-23):
+Latest release, 0.3.27 (2026-12-23):
 
 ### Added
 
-- `chord_bound3` bounds the sections two surfaces meet in: `RuledSection3`,
-  `TorusSection3`, `ImplicitSection3` and `PairSection3` (#437).
-- The heights of a profile given by its own curvature (`ElevationLaw::Intrinsic`,
-  a vertical clothoid) are certified: `ElevatedPositionTable` reads them within a
-  bound, over a line or circle plan too, `chord_bound3` charges the evaluated
-  ends their distance from them, and `certifies_flattening3` claims such curves
-  (#481).
-- `ElevatedPositionTable::derivative_bounds`.
+- `FrameLaw` certifies the frames of elevated and banked curves under an intrinsic
+  (vertical clothoid) profile and over an arc-length chain: `bounds`, `bend`, `rates`
+  and `error_at`, over line, circle, intrinsic and chain plans (#522).
+- `rounding`: how far an evaluated point of a surface or a curve may be from the
+  exact one (`surface_point_error`, `curve3_point_error`), and the scales and the
+  constant it is made of, stated beside the evaluators and held to a double-double
+  reference for every family (#460).
 
-### Fixed
+### Changed
 
-- `intrinsic_point` and the Frenet evaluators resolve a curvature or torsion law
-  that oscillates fast with a small amplitude. The panels were counted from the
-  turning alone, so `k(s) = 0.01 sin(50 s)` was integrated on panels of two
-  hundred periods each, 1.4e-2 off and discontinuous in `s`. The phase every
-  harmonic runs through is counted as well, and the panel limit is 65,536 (#480).
+- `chord_bound2` and `chord_bound3` of lifted pcurves, pair sections, section curves and
+  graphs are within a few percent of the curve's largest distance from the chord, where a
+  curve that hugs a curved surface was bounded at 4 to 200 times it (#442).
+- `ElevatedPositionTable::jet3_on` reads the profile and the pivot, too, on the side
+  named: on the incoming side of a seam those of the piece that ends there (#522).
 
 Full history: [`crates/algorithms/parametric/evaluate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/evaluate/CHANGELOG.md)

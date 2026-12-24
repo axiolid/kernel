@@ -215,3 +215,21 @@ weight.
   far B-spline bodies.
 - `[0, rounding]` for a plan overlap: it breaks the documented `[0, 0]` for no
   gain in soundness.
+
+## Amendment 2026-12-23: the evaluators state their own rounding (#460)
+
+How far a computed point is from the exact one depends on how `axiolid-evaluate` sums
+it. The table lived here, where a change of an evaluator would not find it.
+
+- **Decision.** `axiolid_evaluate::rounding` states it: the scale `M` of each family's
+  terms, the constant of 16 machine epsilons, and the error at a parameter. Measure
+  calls it with its patches' and spans' farthest parameters; its bounds, refusals and
+  their names are what they were. The enclosing sphere of a B-spline patch is still
+  its control net's here, as that is no evaluation.
+- **More families.** Polylines and B-spline curves have a bound there too. Measure
+  does not use it: it has no speed bound for them.
+- **Evidence.** `tests/point_error.rs` of `axiolid-evaluate` computes every family again
+  from its definition in double-double arithmetic, at the origin, on a plot and at a
+  site's coordinates: no point leaves its bound in 3,000 of each. The largest errors
+  met are between 1.7 (a rational B-spline) and 7.5 per cent (an ellipse) of it.
+- **Probe.** `scripts/probe_point_error_mutants.py`.

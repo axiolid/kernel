@@ -9,6 +9,26 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-23
+
+### Added
+
+- `FrameLaw` certifies the frames of elevated and banked curves under an intrinsic
+  (vertical clothoid) profile and over an arc-length chain: `bounds`, `bend`, `rates`
+  and `error_at`, over line, circle, intrinsic and chain plans (#522).
+- `rounding`: how far an evaluated point of a surface or a curve may be from the
+  exact one (`surface_point_error`, `curve3_point_error`), and the scales and the
+  constant it is made of, stated beside the evaluators and held to a double-double
+  reference for every family (#460).
+
+### Changed
+
+- `chord_bound2` and `chord_bound3` of lifted pcurves, pair sections, section curves and
+  graphs are within a few percent of the curve's largest distance from the chord, where a
+  curve that hugs a curved surface was bounded at 4 to 200 times it (#442).
+- `ElevatedPositionTable::jet3_on` reads the profile and the pivot, too, on the side
+  named: on the incoming side of a seam those of the piece that ends there (#522).
+
 ## [0.3.26] - 2026-12-23
 
 ### Added

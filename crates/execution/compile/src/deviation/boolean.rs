@@ -1797,9 +1797,16 @@ mod tests {
         // Every face is a plane: the search runs to the floor.
         let untouched = measure(&exact, &mesh, 1e-3, 1e-3, 0.0, 0.0).unwrap();
         assert!(untouched <= 1e-11, "{untouched:e}");
-        // A deviation the report adds anyway (a slab width, #266) lets the
-        // budget settle it, as a sampled one does.
-        let shown = measure(&exact, &mesh, 1e-3, 1e-3, 1e-6, 0.0).unwrap();
+        // A mesh a hair smaller than the wall, too little to count as a
+        // deviation: the search runs to it. One the report adds anyway (a slab
+        // width, #266) lets the budget settle it, as a sampled one does.
+        let mut smaller = mesh.clone();
+        for p in &mut smaller.positions {
+            *p *= 1.0 - 1e-10;
+        }
+        let found = measure(&exact, &smaller, 1e-3, 1e-3, 0.0, 0.0).unwrap();
+        assert!((3e-10..1e-9).contains(&found), "{found:e}");
+        let shown = measure(&exact, &smaller, 1e-3, 1e-3, 1e-6, 0.0).unwrap();
         assert!(shown > 1e-6 && shown <= 1e-3, "{shown:e}");
         // Three mesh corners in turn, each moved off every face it is on.
         let corners = mesh.positions.len();

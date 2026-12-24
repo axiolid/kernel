@@ -509,18 +509,21 @@ fn to_triangle(p: Point3, [a, b, c]: [Point3; 3]) -> Scalar {
         .fold(Scalar::INFINITY, Scalar::min)
 }
 
-/// A convex polyhedron: its planes and its faces' corners.
+/// A convex polyhedron: its planes and its faces' corners, face after face.
 #[derive(Debug, Clone)]
 struct Piece {
     planes: Vec<Plane>,
-    faces: Vec<Vec<Point3>>,
+    corners: Vec<Point3>,
+    /// Where each face's corners end.
+    ends: Vec<usize>,
 }
 
 impl Piece {
     fn cube(centre: Point3, half: Vec3) -> Self {
         let corner = |x: Scalar, y: Scalar, z: Scalar| centre + half * Vec3::new(x, y, z);
         let mut planes = Vec::with_capacity(6);
-        let mut faces = Vec::with_capacity(6);
+        let mut corners = Vec::with_capacity(24);
+        let mut ends = Vec::with_capacity(6);
         for axis in 0..3 {
             for sign in [-1.0, 1.0] {
                 let mut normal = Vec3::ZERO;
@@ -529,62 +532,118 @@ impl Piece {
                     normal,
                     offset: sign * centre[axis] + half[axis],
                 });
-                faces.push(
-                    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-                        .map(|(u, v)| match axis {
-                            0 => corner(sign, u, v),
-                            1 => corner(u, sign, v),
-                            _ => corner(u, v, sign),
-                        })
-                        .to_vec(),
-                );
+                corners.extend([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(
+                    |(u, v)| match axis {
+                        0 => corner(sign, u, v),
+                        1 => corner(u, sign, v),
+                        _ => corner(u, v, sign),
+                    },
+                ));
+                ends.push(corners.len());
             }
         }
-        Self { planes, faces }
+        Self {
+            planes,
+            corners,
+            ends,
+        }
     }
 
     fn corners(&self) -> impl Iterator<Item = Point3> + '_ {
-        self.faces.iter().flatten().copied()
+        self.corners.iter().copied()
+    }
+
+    /// Whether all of it lies in the half-space.
+    fn within(&self, plane: Plane) -> bool {
+        self.corners.iter().all(|p| plane.over(*p) <= 0.0)
     }
 
     /// Keep what lies in the half-space; `false` when nothing does.
     fn cut(&mut self, plane: Plane) -> bool {
-        if self.corners().all(|p| plane.over(p) <= 0.0) {
-            return !self.faces.is_empty();
+        if self.within(plane) {
+            return !self.ends.is_empty();
         }
-        let mut rim: Vec<Point3> = Vec::new();
-        for face in &mut self.faces {
-            *face = cut_polygon(face, plane, &mut rim);
+        match self.part(plane) {
+            Some(part) => {
+                *self = part;
+                true
+            }
+            None => false,
         }
-        self.faces.retain(|face| face.len() >= 3);
-        if self.faces.is_empty() {
-            return false;
+    }
+
+    /// What lies in a half-space; `None` when nothing does.
+    fn part(&self, plane: Plane) -> Option<Self> {
+        let mut corners = Vec::with_capacity(self.corners.len() + 12);
+        let mut ends = Vec::with_capacity(self.ends.len() + 1);
+        let mut rim: Vec<Point3> = Vec::with_capacity(16);
+        let mut start = 0;
+        for &end in &self.ends {
+            let kept = corners.len();
+            cut_polygon(&self.corners[start..end], plane, &mut corners, &mut rim);
+            if corners.len() < kept + 3 {
+                corners.truncate(kept);
+            } else {
+                ends.push(corners.len());
+            }
+            start = end;
+        }
+        if ends.is_empty() {
+            return None;
         }
         // The new face: the cut points in order round their middle.
         if rim.len() >= 3 {
             let middle = rim.iter().copied().sum::<Vec3>() / rim.len() as Scalar;
             let u = plane.normal.any_orthonormal_vector();
             let v = plane.normal.cross(u);
-            let angle = |p: &Point3| {
-                let d = *p - middle;
-                d.dot(v).atan2(d.dot(u))
-            };
-            rim.sort_by(|p, q| angle(p).total_cmp(&angle(q)));
-            rim.dedup();
-            self.faces.push(rim);
+            let mut turned: Vec<(Scalar, Point3)> = rim
+                .iter()
+                .map(|&p| {
+                    let d = p - middle;
+                    (turn(d.dot(u), d.dot(v)), p)
+                })
+                .collect();
+            turned.sort_by(|p, q| p.0.total_cmp(&q.0));
+            turned.dedup_by(|p, q| p.1 == q.1);
+            corners.extend(turned.iter().map(|t| t.1));
+            ends.push(corners.len());
         }
-        self.planes.push(plane);
-        true
+        let mut planes = Vec::with_capacity(self.planes.len() + 1);
+        planes.extend_from_slice(&self.planes);
+        planes.push(plane);
+        Some(Self {
+            planes,
+            corners,
+            ends,
+        })
     }
 }
 
-/// The part of a convex polygon in a half-space; the points cut on its boundary
-/// also go to `rim`.
-fn cut_polygon(face: &[Point3], plane: Plane, rim: &mut Vec<Point3>) -> Vec<Point3> {
-    let mut kept = Vec::with_capacity(face.len() + 1);
-    for (i, &p) in face.iter().enumerate() {
-        let q = face[(i + 1) % face.len()];
-        let (dp, dq) = (plane.over(p), plane.over(q));
+/// A measure of the direction `(x, y)` that grows as its angle does, over one turn.
+fn turn(x: Scalar, y: Scalar) -> Scalar {
+    let along = y / (x.abs() + y.abs());
+    if x >= 0.0 {
+        along
+    } else if y >= 0.0 {
+        2.0 - along
+    } else {
+        -2.0 - along
+    }
+}
+
+/// Adds the part of a convex polygon in a half-space to `kept`; the points cut on its
+/// boundary also go to `rim`.
+fn cut_polygon(face: &[Point3], plane: Plane, kept: &mut Vec<Point3>, rim: &mut Vec<Point3>) {
+    let Some(&first) = face.first() else {
+        return;
+    };
+    let start = plane.over(first);
+    let (mut p, mut dp) = (first, start);
+    for i in 1..=face.len() {
+        let (q, dq) = match face.get(i) {
+            Some(&q) => (q, plane.over(q)),
+            None => (first, start),
+        };
         if dp <= 0.0 {
             kept.push(p);
             if dp == 0.0 {
@@ -602,8 +661,8 @@ fn cut_polygon(face: &[Point3], plane: Plane, rim: &mut Vec<Point3>) -> Vec<Poin
             kept.push(at);
             rim.push(at);
         }
+        (p, dp) = (q, dq);
     }
-    kept
 }
 
 /// A box still to be judged.
@@ -856,6 +915,7 @@ impl Search {
     /// Shows that the result and the boolean agree in `piece`, which no operand's
     /// surface enters: nor does the result's, and they agree at one point.
     fn judge(&self, cell: &Cell, piece: &Piece) -> Result<(), AgreementError> {
+        let (mut polygon, mut spare, mut rim) = (Vec::new(), Vec::new(), Vec::new());
         for &t in &cell.result {
             let corners = self.result[t as usize];
             if piece
@@ -865,9 +925,12 @@ impl Search {
             {
                 continue;
             }
-            let mut polygon = corners.to_vec();
+            polygon.clear();
+            polygon.extend(corners);
             for plane in &piece.planes {
-                polygon = cut_polygon(&polygon, *plane, &mut Vec::new());
+                spare.clear();
+                cut_polygon(&polygon, *plane, &mut spare, &mut rim);
+                core::mem::swap(&mut polygon, &mut spare);
                 if polygon.is_empty() {
                     break;
                 }
@@ -925,14 +988,11 @@ impl Search {
         }
         let mut rest = piece;
         for plane in prism {
-            let mut beyond = rest.clone();
             // The other side of the plane, and a margin of this one.
-            if beyond.cut(Plane {
+            out.extend(rest.part(Plane {
                 normal: -plane.normal,
                 offset: -(plane.offset - self.margin),
-            }) {
-                out.push(beyond);
-            }
+            }));
             if !rest.cut(moved(*plane, self.margin)) {
                 return;
             }
@@ -1074,5 +1134,108 @@ mod tests {
         assert!(!flat(&bent, p(0.5, 0.4, 0.05)));
         bent[1][2].z = 5e-6;
         assert!(flat(&bent, p(0.5, 0.4, 0.05)));
+    }
+
+    /// Numbers in `[-1, 1)`, the same every run.
+    fn noise() -> impl FnMut() -> Scalar {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as Scalar / (1_u64 << 52) as Scalar - 1.0
+        }
+    }
+
+    #[test]
+    fn a_turn_grows_as_the_angle_does() {
+        let mut last = Scalar::NEG_INFINITY;
+        for i in -1800..=1800 {
+            let angle = (Scalar::from(i) / 10.0).to_radians();
+            let at = turn(3.0 * angle.cos(), 3.0 * angle.sin());
+            assert!(at > last && at.abs() <= 2.0, "{i}: {at} after {last}");
+            last = at;
+        }
+    }
+
+    /// Every face of a piece, however it was cut, is a convex polygon in one of its
+    /// planes, run round in one direction, and its corners are in the piece.
+    #[test]
+    fn a_cut_pieces_faces_are_convex_and_in_order() {
+        let mut noise = noise();
+        let mut cuts = 0;
+        for _ in 0..300 {
+            let mut piece = Piece::cube(Vec3::ZERO, Vec3::new(1.0, 2.0, 0.5));
+            for _ in 0..8 {
+                let normal = Vec3::new(noise(), noise(), noise()).normalize();
+                let plane = Plane {
+                    normal,
+                    offset: 0.4 * noise() + 0.5,
+                };
+                let before = piece.planes.len();
+                if !piece.cut(plane) {
+                    break;
+                }
+                cuts += piece.planes.len() - before;
+                assert!(piece
+                    .corners()
+                    .all(|p| piece.planes.iter().all(|plane| plane.over(p) <= 1e-12)));
+                let mut start = 0;
+                for &end in &piece.ends {
+                    let face = &piece.corners[start..end];
+                    start = end;
+                    let on = piece
+                        .planes
+                        .iter()
+                        .find(|plane| face.iter().all(|p| plane.over(*p).abs() <= 1e-12))
+                        .expect("a face lies in a plane of its piece");
+                    let turns = |i: usize| {
+                        let [a, b, c] = [0, 1, 2].map(|k| face[(i + k) % face.len()]);
+                        (b - a).cross(c - b).dot(on.normal)
+                    };
+                    let least = (0..face.len()).map(turns).fold(0.0, Scalar::min);
+                    let most = (0..face.len()).map(turns).fold(0.0, Scalar::max);
+                    assert!(least >= -1e-12 || most <= 1e-12, "{least} {most}");
+                }
+            }
+        }
+        assert!(cuts > 1000, "{cuts}");
+    }
+
+    /// A box less a prism and the prism cover the box, wherever the prism lies.
+    #[test]
+    fn the_pieces_beside_a_prism_miss_nothing() {
+        let mut noise = noise();
+        let search = Search {
+            expression: Expression::Body(0),
+            faces: Vec::new(),
+            planes: Vec::new(),
+            result: Vec::new(),
+            reach: 0.1,
+            distance: 0.2,
+            margin: 1e-9,
+            middle: Vec3::ZERO,
+            work: 0,
+        };
+        let mut outside = 0;
+        for _ in 0..300 {
+            let mut at = || Vec3::new(noise(), noise(), noise()) * 1.5;
+            let face = Face::triangle(0, [at(), at(), at()], 0.1);
+            let mut pieces = Vec::new();
+            search.without(Piece::cube(Vec3::ZERO, Vec3::ONE), &face.prism, &mut pieces);
+            for _ in 0..200 {
+                let p = at() / 1.5;
+                let holds = |planes: &[Plane], by: Scalar| planes.iter().all(|h| h.over(p) <= by);
+                if !holds(&face.prism, 0.0) {
+                    outside += 1;
+                    assert!(pieces.iter().any(|piece| holds(&piece.planes, 1e-12)));
+                }
+                // And reach no further into the prism than the margin.
+                if holds(&face.prism, -1e-6) {
+                    assert!(!pieces.iter().any(|piece| holds(&piece.planes, 0.0)));
+                }
+            }
+        }
+        assert!(outside > 10_000, "{outside}");
     }
 }

@@ -119,11 +119,11 @@ fn a_piece_refuses_a_zero_of_the_height_derivative() {
 }
 
 #[test]
-fn a_tiny_span_is_bounded_as_tightly_as_the_curve_bends() {
-    // On a span this short the enclosures are nearly points, so the bound is
-    // the sampled deviation of a parabola, `h^2/8 |w''|`, to a few percent:
-    // dropping a term of the second derivative, or its weight, undershoots
-    // it where that term is not cancelled by another.
+fn a_tiny_spans_bend_is_the_curves() {
+    // On a span this short the enclosures are nearly points, so the piece's bend is
+    // `|w''|` to a few percent: dropping a term of the second derivative, or its
+    // weight, undershoots it where that term is not cancelled by another. The chord
+    // bound itself would not show it, which divides the bend by its pieces (#442).
     let h = 1e-3;
     let g = QuadraticGraph2 {
         a: trig(1.0, 0.2, 0.0, 0.0, 0.0),
@@ -134,10 +134,10 @@ fn a_tiny_span_is_bounded_as_tightly_as_the_curve_bends() {
     let mut tight = 0;
     for i in 0..36 {
         let t = -0.9 + 0.05 * i as Scalar;
-        let exact = h * h / 8.0 * g.bend(t + 0.5 * h).unwrap().abs();
-        let bound = certify(&g, t, t + h).unwrap();
+        let exact = g.bend(t + 0.5 * h).unwrap().abs();
+        let bound = piece_enclosure(&g, t, t + h).unwrap().bend;
         assert!(exact <= bound, "{t}: {exact} above {bound}");
-        if bound <= 1.05 * exact + 1e-14 {
+        if bound <= 1.05 * exact {
             tight += 1;
         }
     }
@@ -145,7 +145,7 @@ fn a_tiny_span_is_bounded_as_tightly_as_the_curve_bends() {
 }
 
 #[test]
-fn a_tiny_angle_span_is_bounded_as_tightly_as_the_curve_bends() {
+fn a_tiny_angle_spans_bend_is_the_curves() {
     let h = 1e-3;
     for branch in [Branch::Plus, Branch::Minus] {
         let g = AngleGraph2 {
@@ -157,10 +157,10 @@ fn a_tiny_angle_span_is_bounded_as_tightly_as_the_curve_bends() {
         let mut tight = 0;
         for i in 0..36 {
             let t = -0.9 + 0.05 * i as Scalar;
-            let exact = h * h / 8.0 * g.bend(t + 0.5 * h).unwrap().abs();
-            let bound = certify(&g, t, t + h).unwrap();
+            let exact = g.bend(t + 0.5 * h).unwrap().abs();
+            let bound = piece_enclosure(&g, t, t + h).unwrap().bend;
             assert!(exact <= bound, "{branch:?} {t}: {exact} above {bound}");
-            if bound <= 1.05 * exact + 1e-14 {
+            if bound <= 1.05 * exact {
                 tight += 1;
             }
         }

@@ -104,14 +104,9 @@ MUTANTS = [
         '                points.reverse();', TESTS,
     ),
     (
-        'saddle vertex accepted', C,
-        '(_, 1) | (_, 2) => {}',
-        '(_, 1) | (_, 2) | (NodeKey::Vertex(_), _) => {}', TESTS,
-    ),
-    (
         'protected chain vertex simplified', C,
-        'if ctx.region_vertices.contains(&vertex) {',
-        'if false && ctx.region_vertices.contains(&vertex) {', TESTS,
+        'ctx.region_vertices.contains(&vertex) || ctx.saddles.contains(&vertex)',
+        'ctx.saddles.contains(&vertex)', TESTS,
     ),
     (
         'open chain endpoints simplified', C,

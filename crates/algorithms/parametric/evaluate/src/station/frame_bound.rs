@@ -158,6 +158,20 @@
 //! each with an orthonormal start frame and any curvature law
 //! with closed-form bounds of `k` to `k'''`.
 //!
+//! # Under an intrinsic profile and over a chain (#522)
+//!
+//! Under a vertical clothoid the height, the grade and the second derivative
+//! stand at the root of an integral, and over a chain plan the tangent and the
+//! curvature at an inverted arc length. [`FrameLaw`] reads the exact ones from an
+//! [`ElevatedPositionTable`](crate::bound::ElevatedPositionTable), over a line, a
+//! circle, an intrinsic or a chain plan with an orthonormal frame: the read frame is
+//! compared with the table's, whose own errors are charged with it, the suprema over
+//! a span are the table's, and [`FrameLaw::rates`] carries the errors of its first
+//! and second derivative as those of a frame read by quadrature. Where the profile's
+//! curvature law jumps the third derivative is unknown: a span across, or within a
+//! hundredth or so of the table's reach of, such a seam is not bounded, while one
+//! station there is charged. The `tabled` module states the charges.
+//!
 //! # One station (#405)
 //!
 //! A part placed at ONE station rests on one frame, not a run of them:
@@ -172,7 +186,8 @@
 //!   polyline, an elevated or banked curve over a line or a circle) has no
 //!   error of its own but the rounding of the read: [`POINT_ROUNDING`](super::POINT_ROUNDING)
 //!   of the point's largest coordinate (one at least), and `1e-14` per axis. An intrinsic curve's slot (a 2D curve, a level planar space
-//!   curve, an elevated or banked curve over an intrinsic plan) compares the read
+//!   curve, an elevated or banked curve over an intrinsic or a chain plan or
+//!   under an intrinsic profile) compares the read
 //!   frame with the exact one, as [`FrameLaw::bounds`] does for a run: both
 //!   sides of a seam of its law are compared, which covers the one named.
 //! - **The distance's resolution** (`delta`, the bounds' `measure`). Where
@@ -195,11 +210,10 @@
 //! # Not bounded
 //!
 //! `None`, never a guess: a chain, and an offset beside one of them, beside
-//! an intrinsic, an elevated or a banked curve; a banked curve over a
-//! chain plan; an intrinsic space curve with torsion or out of
+//! an intrinsic, an elevated or a banked curve; an intrinsic space curve with torsion or out of
 //! a level plane; an intrinsic curve with a stretched or skewed start
 //! frame; a circle with a skewed frame; an elevated or banked curve with
-//! another plan, an intrinsic profile or a held-rail cant over an intrinsic plan;
+//! another plan, or a skewed one where it needs a table;
 //! a span that crosses a seam, a vertex of a polyline
 //! or a piece of a law; a tangent too steep for a horizontal lower bound;
 //! a cant whose roll reaches a quarter turn; a curve read by quadrature
@@ -215,7 +229,9 @@ use axiolid_contracts::GeomResult;
 use axiolid_core::{Scalar, Transform3, Vec2, Vec3};
 use axiolid_curve::{Curve2, Curve3};
 
-use super::certify::{checked_tolerance, reads_intrinsic, IntrinsicReader, PieceReader};
+use super::certify::{
+    checked_tolerance, reads_intrinsic, reads_tabled, IntrinsicReader, PieceReader, TabledReader,
+};
 use super::offset::OffsetTable;
 use super::{CompositeBasis, DistanceConvention, StationCurve, StationPiece, KEEPS_UP_TOLERANCE};
 use crate::arc_parameter::ARC_LENGTH_TOLERANCE;
@@ -301,6 +317,8 @@ struct TangentLaw {
     tangent: [Scalar; 2],
     /// The unit tangent at the middle of the span.
     middle: Vec3,
+    /// How far `middle` may lie from the exact one.
+    middle_error: Scalar,
     kind: Kind,
     measure: Scalar,
 }
@@ -332,6 +350,7 @@ fn straight(direction: Vec3, kind: Kind, measure: Scalar) -> Option<TangentLaw> 
         point: [1.0, 0.0],
         tangent: [0.0, 0.0],
         middle: unit(direction)?,
+        middle_error: 0.0,
         kind,
         measure,
     })
@@ -346,6 +365,7 @@ fn circle(radius: Scalar, middle: Vec3, kind: Kind, hi: Scalar) -> Option<Tangen
         point: [1.0, k],
         tangent: [k, k * k],
         middle: unit(middle)?,
+        middle_error: 0.0,
         kind,
         measure: numerical_measure(hi),
     })
@@ -404,16 +424,17 @@ fn tangent_law2(curve: &Curve2, lo: Scalar, hi: Scalar) -> Option<TangentLaw> {
 }
 
 /// An elevated or banked curve's point law in plan distance, from its
-/// certified derivative suprema and its derivative at the middle.
+/// certified derivative suprema and its derivative at the middle, known to
+/// within `error`.
 fn plan_measured(
     bounds: crate::bound::CurveDerivativeBounds,
-    middle: Vec3,
+    (middle, error): (Vec3, Scalar),
     lo: Scalar,
     hi: Scalar,
     kind: Kind,
 ) -> Option<TangentLaw> {
     let (d2, d3) = (bounds.second, bounds.third);
-    let sigma = middle.length() - 0.5 * (hi - lo) * d2;
+    let sigma = middle.length() - error - 0.5 * (hi - lo) * d2;
     if !(sigma.is_finite() && sigma > 0.0) {
         return None;
     }
@@ -424,6 +445,7 @@ fn plan_measured(
             2.0 * d3 / sigma + 6.0 * d2 * d2 / (sigma * sigma),
         ],
         middle: unit(middle)?,
+        middle_error: 2.0 * error / sigma,
         kind,
         measure: 0.0,
     })
@@ -461,7 +483,7 @@ fn tangent_law3(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<TangentLaw> {
             }
             let bounds = crate::elevated::elevated_derivative_bounds(elevated, lo, hi)?;
             let middle = crate::elevated::elevated_derivative(elevated, mid).ok()?;
-            plan_measured(bounds, middle, lo, hi, Kind::ReferenceUp)
+            plan_measured(bounds, (middle, 0.0), lo, hi, Kind::ReferenceUp)
         }
         Curve3::Banked(banked) => {
             if !closed_form_elevated(&banked.base) {
@@ -470,7 +492,7 @@ fn tangent_law3(curve: &Curve3, lo: Scalar, hi: Scalar) -> Option<TangentLaw> {
             let bounds = crate::elevated::banked_derivative_bounds(banked, lo, hi)?;
             let roll = crate::banked::roll_bounds(banked, lo, hi)?;
             let middle = crate::banked::banked_derivative(banked, mid).ok()?;
-            plan_measured(bounds, middle, lo, hi, Kind::Banked(roll))
+            plan_measured(bounds, (middle, 0.0), lo, hi, Kind::Banked(roll))
         }
         _ => None,
     }
@@ -578,6 +600,7 @@ pub(crate) fn read_frame_bounds_of(
         point: read.point,
         tangent: read.tangent,
         middle: unit(read.middle)?,
+        middle_error: 0.0,
         kind: if read.planar {
             Kind::Planar
         } else {
@@ -622,7 +645,7 @@ fn finish(
     }
     let [k1, k2] = law.tangent;
     let horizontal = || -> Option<Scalar> {
-        let rho = law.middle.x.hypot(law.middle.y) - 0.5 * span * k1;
+        let rho = law.middle.x.hypot(law.middle.y) - law.middle_error - 0.5 * span * k1;
         (rho.is_finite() && rho > 0.0).then_some(rho)
     };
     let tangent = [k1, k2];
@@ -704,7 +727,7 @@ fn intrinsic_tangent_law(
             Some(banked) => Kind::Banked(crate::banked::roll_bounds(banked, lo, hi)?),
             None => Kind::ReferenceUp,
         };
-        return plan_measured(bounds, middle, lo, hi, kind);
+        return plan_measured(bounds, (middle, 0.0), lo, hi, kind);
     }
     if !(bounds.third.is_finite() && bounds.second.is_finite()) {
         return None;
@@ -713,20 +736,55 @@ fn intrinsic_tangent_law(
         point: [bounds.first, bounds.second],
         tangent: [bounds.second, bounds.third],
         middle: unit(middle)?,
+        middle_error: 0.0,
         kind: Kind::Planar,
         measure: 0.0,
     })
 }
 
-/// The bounds of a piece of an intrinsic curve (#361) over `[from, to]`
-/// into it: the closed-form tangent law, with the read frames compared
-/// against the exact ones. `None` where they are not bounded.
-fn intrinsic_frame_bounds(
-    reader: &IntrinsicReader<'_>,
+/// The tangent law of an elevated or banked curve read through certified
+/// tables over `[lo, hi]` of plan distance (#522), as [`intrinsic_tangent_law`].
+fn tabled_tangent_law(reader: &TabledReader<'_>, lo: Scalar, hi: Scalar) -> Option<TangentLaw> {
+    let (bounds, middle, error) = reader.derivatives(lo, hi)?;
+    let kind = match reader.banked() {
+        Some(banked) => Kind::Banked(crate::banked::roll_bounds(banked, lo, hi)?),
+        None => Kind::ReferenceUp,
+    };
+    plan_measured(bounds, (middle, error), lo, hi, kind)
+}
+
+/// The errors of the one frame `piece` reads at `u` through certified tables, as
+/// the bounds of a law that stands still: no derivative of the frame is asked for,
+/// so a station on a seam of an intrinsic profile's curvature law has them too.
+fn tabled_station(
+    reader: &TabledReader<'_>,
     piece: &StationPiece<'_>,
-    from: Scalar,
-    to: Scalar,
+    u: Scalar,
     reading: FrameReading,
+) -> Option<FrameLawBounds> {
+    let (m, _) = piece.read_at(u, crate::station::SeamSide::Outgoing);
+    let (middle, error) = reader.derivative(m)?;
+    let law = TangentLaw {
+        point: [0.0; 2],
+        tangent: [0.0; 2],
+        middle: unit(middle)?,
+        middle_error: 2.0 * error / middle.length(),
+        kind: Kind::ReferenceUp,
+        measure: 0.0,
+    };
+    finish(piece, law, 0.0, reading, reader.errors(piece, u, u).ok()??)
+}
+
+/// The bounds of a piece whose frames are compared with the exact ones (#361,
+/// #522) over `[from, to]` into it: `law` the exact tangent law over a span of
+/// the curve's measure, and `errors` the read frames' errors over distances
+/// into the piece. `None` where they are not bounded.
+fn compared_frame_bounds(
+    piece: &StationPiece<'_>,
+    (from, to): (Scalar, Scalar),
+    reading: FrameReading,
+    law: impl Fn(Scalar, Scalar) -> Option<TangentLaw>,
+    errors: impl Fn(Scalar, Scalar) -> GeomResult<Option<[Scalar; 2]>>,
 ) -> Option<FrameLawBounds> {
     let (u0, u1) = (from.min(to), from.max(to));
     let length = piece.length();
@@ -740,8 +798,8 @@ fn intrinsic_frame_bounds(
     } else {
         (piece.start + u0, piece.start + u1)
     };
-    let law = intrinsic_tangent_law(reader, m0, m1)?;
-    let errors = reader.errors(piece, u0, u1).ok()??;
+    let law = law(m0, m1)?;
+    let errors = errors(u0, u1).ok()??;
     finish(piece, law, m1 - m0, reading, errors)
 }
 
@@ -753,6 +811,9 @@ enum Slot<'c> {
     Read(Box<PieceReader<'c>>),
     /// A piece of an intrinsic curve (#361), with its reader.
     Intrinsic(Box<IntrinsicReader<'c>>),
+    /// A piece of an elevated or banked curve under an intrinsic profile or
+    /// over a chain (#522), with its reader.
+    Tabled(Box<TabledReader<'c>>),
     /// A piece read by quadrature that is not bounded.
     Unbounded,
 }
@@ -792,12 +853,14 @@ enum LawBasis<'b, 'c> {
 /// A 2D intrinsic curve, a level planar intrinsic space curve and an
 /// elevated or banked curve over an intrinsic plan are bounded by their curvature
 /// law's closed-form suprema, each frame read compared with the exact one
-/// (see [the module documentation](self#intrinsic-curves-361)).
+/// (see [the module documentation](self#intrinsic-curves-361)). So is an elevated
+/// or banked curve over a chain or under an intrinsic profile, by the suprema and
+/// the errors of certified tables
+/// ([there](self#under-an-intrinsic-profile-and-over-a-chain-522)).
 ///
 /// Not bounded (`None`): every family [`piece_frame_bounds`] leaves
 /// unbounded other than those above (a chain, an intrinsic space curve
-/// with torsion or tilted, a banked curve over a chain plan,
-/// an offset beside a curve parameterised by its plan length or beside a
+/// with torsion or tilted, an offset beside a curve parameterised by its plan length or beside a
 /// banked curve, a skewed circle, a steep tangent), a curve read by
 /// quadrature placed in a frame that tilts `+Z`, a placed offset piece,
 /// a curve placed at a station whose frame is not exact, and a piece after joints whose distances are not certified at the
@@ -1017,6 +1080,10 @@ impl<'b, 'c> FrameLaw<'b, 'c> {
                     _ => Slot::Unbounded,
                 };
             }
+            if reads_tabled(piece.curve) {
+                return TabledReader::new(piece.curve, self.tolerance)
+                    .map_or(Slot::Unbounded, |reader| Slot::Tabled(Box::new(reader)));
+            }
             if !by_quadrature(piece.curve) {
                 return Slot::Closed;
             }
@@ -1040,7 +1107,20 @@ impl<'b, 'c> FrameLaw<'b, 'c> {
         match self.slot(k, piece, table) {
             Slot::Closed => piece_frame_bounds(piece, from, to, reading),
             Slot::Read(reader) => read_frame_bounds(reader, piece, from, to, table, reading),
-            Slot::Intrinsic(reader) => intrinsic_frame_bounds(reader, piece, from, to, reading),
+            Slot::Intrinsic(reader) => compared_frame_bounds(
+                piece,
+                (from, to),
+                reading,
+                |lo, hi| intrinsic_tangent_law(reader, lo, hi),
+                |from, to| reader.errors(piece, from, to),
+            ),
+            Slot::Tabled(reader) => compared_frame_bounds(
+                piece,
+                (from, to),
+                reading,
+                |lo, hi| tabled_tangent_law(reader, lo, hi),
+                |from, to| reader.errors(piece, from, to),
+            ),
             Slot::Unbounded => None,
         }
     }

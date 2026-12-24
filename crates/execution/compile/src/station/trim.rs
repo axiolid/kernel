@@ -14,6 +14,11 @@
 //! on a trim of it is read modulo the period into the trim's arc, as a sweep
 //! range is on a directrix (`crate::directrix`).
 //!
+//! A composite that ends where it starts is closed the same way (#433): a trim
+//! whose selectors run against its sense goes round through the closing joint, its
+//! parameter read modulo the composite's length. Such a span ends past the length
+//! ([`round_the_joint`]), and [`pieces_round`] cuts it.
+//!
 //! The polyline compiler (`crate::polyline`) and the station basis
 //! (`super::basis`) read a trim of a trim through the same span, so a
 //! sampled directrix, a polyline and a station on it agree.
@@ -24,9 +29,10 @@ use axiolid_curve::{Curve2, Curve3};
 use axiolid_model::{
     CurveRelation, GeometryGraph, GeometryNode, NodeId, TrimSelector, TrimmingPreference,
 };
+use axiolid_reference::arc_parameter::ARC_LENGTH_TOLERANCE;
 use axiolid_reference::curve::{domain2, domain3};
 use axiolid_reference::station::{
-    CompositeBasis, DistanceConvention, StationCurve, JOINT_TOLERANCE,
+    CompositeBasis, DistanceConvention, StationCurve, StationPiece, JOINT_TOLERANCE,
 };
 
 /// Most relations and placements a trim's carrier is read through.
@@ -40,11 +46,6 @@ const TRIM_SELECTOR_ON_RELATION: &str = "a point or arc-length trim selector, or
 
 /// Why a trim whose parameters leave the trimmed curve's is refused.
 const TRIM_OUTSIDE: &str = "a trim's parameters lie outside the trimmed curve it trims";
-
-/// Why a trim of a composite that runs against its sense is refused.
-/// TODO(#433): decide whether it crosses the closing joint.
-const TRIM_ACROSS_CLOSING_JOINT: &str = "a trim of a closed composite curve whose selectors run \
-     against its sense: whether it crosses the closing joint is not read";
 
 /// Why a trim of a curve relation measured in plan distance is refused.
 const TRIM_OF_PLAN_MEASURED: &str = "a trim of a curve relation measured in plan distance \
@@ -60,8 +61,8 @@ pub(crate) enum Carrier {
     /// A closed conic: its parameter runs round with this period.
     Periodic(Scalar),
     /// A curve over `[lo, hi]` of its parameter; one that repeats with a
-    /// `period` is a trim of a closed conic, and a `closed` one meets itself
-    /// where it ends.
+    /// `period` is a trim of a closed conic, or of a closed composite round its
+    /// joint, and a `closed` one meets itself where it ends.
     Interval {
         lo: Scalar,
         hi: Scalar,
@@ -165,7 +166,7 @@ pub(crate) fn carrier(
             preference,
         })) => {
             let inner = carrier(graph, *basis, tolerance, depth + 1)?;
-            let span = span_in(
+            let (span, period) = span_in(
                 graph,
                 inner,
                 *basis,
@@ -175,7 +176,6 @@ pub(crate) fn carrier(
                 tolerance,
                 depth + 1,
             )?;
-            let period = inner.period();
             Ok(Carrier::Interval {
                 lo: span.0,
                 hi: span.1,
@@ -185,13 +185,11 @@ pub(crate) fn carrier(
         }
         Some(GeometryNode::CurveRelation(CurveRelation::Composite { .. })) => {
             let basis = composite_basis(graph, id)?;
-            let [first, last] = basis.end_points()?;
-            let tolerance = JOINT_TOLERANCE * first.abs().max_element().max(1.0);
             Ok(Carrier::Interval {
                 lo: 0.0,
                 hi: basis.length(),
                 period: None,
-                closed: first.distance(last) <= tolerance,
+                closed: is_closed(&basis)?,
             })
         }
         _ => Err(unsupported(
@@ -199,6 +197,58 @@ pub(crate) fn carrier(
              curve, an offset by stations or a node that is not a curve",
         )),
     }
+}
+
+/// Whether a composite ends where it starts, to the tolerance its joints meet by.
+///
+/// # Errors
+///
+/// The evaluators' refusals.
+pub(super) fn is_closed(basis: &CompositeBasis<'_>) -> GeomResult<bool> {
+    let [first, last] = basis.end_points()?;
+    let tolerance = JOINT_TOLERANCE * first.abs().max_element().max(1.0);
+    Ok(first.distance(last) <= tolerance)
+}
+
+/// The span `[y, x + length]` a trim of a closed curve of this `length` keeps
+/// between its parameters `x < y` when it goes round through the closing joint
+/// (#433). A trim that starts or ends at the joint, within `slack`, does not pass it:
+/// `[0, x]`, `[y, length]`, and the whole curve between the joint and itself, as a full
+/// turn of a conic.
+pub(crate) fn round_the_joint(
+    length: Scalar,
+    (x, y): (Scalar, Scalar),
+    slack: Scalar,
+) -> (Scalar, Scalar) {
+    match (x <= slack, length - y <= slack) {
+        (true, true) => (0.0, length),
+        (true, false) => (y, length),
+        (false, true) => (0.0, x),
+        (false, false) => (y, x + length),
+    }
+}
+
+/// The pieces of a composite over a span that may go round its closing joint
+/// ([`round_the_joint`]).
+///
+/// # Errors
+///
+/// As [`CompositeBasis::pieces_between`].
+pub(crate) fn pieces_round<'g>(
+    basis: &CompositeBasis<'g>,
+    (lo, hi): (Scalar, Scalar),
+) -> GeomResult<Vec<StationPiece<'g>>> {
+    let length = basis.length();
+    let slack = ARC_LENGTH_TOLERANCE * length.max(1.0);
+    if hi <= length + slack {
+        return basis.pieces_between(lo, hi);
+    }
+    if lo >= length - slack {
+        return basis.pieces_between((lo - length).max(0.0), hi - length);
+    }
+    let mut pieces = basis.pieces_between(lo, length)?;
+    pieces.extend(basis.pieces_between(0.0, hi - length)?);
+    Ok(pieces)
 }
 
 /// The composite curve `id` measured as a station basis is: its parameter
@@ -254,9 +304,8 @@ fn carrier_speed(graph: &GeometryGraph, id: NodeId, depth: usize) -> Option<Scal
 ///
 /// # Errors
 ///
-/// A selector other than a parameter on a relation, a span outside the
-/// carrier's or empty, and a trim of a closed composite running against its
-/// sense, by name.
+/// A selector other than a parameter on a relation, and a span outside the
+/// carrier's or empty, by name.
 pub(crate) fn trimmed_span(
     graph: &GeometryGraph,
     basis: NodeId,
@@ -270,9 +319,11 @@ pub(crate) fn trimmed_span(
     span_in(
         graph, inner, basis, selectors, sense, incoming, tolerance, depth,
     )
+    .map(|(span, _)| span)
 }
 
-/// [`trimmed_span`] over the `carrier` of the basis, read once.
+/// [`trimmed_span`] over the `carrier` of the basis, read once, and the period a
+/// window on it is read modulo.
 #[allow(clippy::too_many_arguments)]
 fn span_in(
     graph: &GeometryGraph,
@@ -283,7 +334,7 @@ fn span_in(
     incoming: Option<(Scalar, Scalar)>,
     tolerance: Option<Scalar>,
     depth: usize,
-) -> GeomResult<(Scalar, Scalar)> {
+) -> GeomResult<((Scalar, Scalar), Option<Scalar>)> {
     // The slack a parameter may lie past the carrier's span by: the linear
     // tolerance along the curve, when there is one and a speed bound.
     let slack = match (tolerance, carrier_speed(graph, basis, depth)) {
@@ -292,13 +343,10 @@ fn span_in(
         }
         _ => None,
     };
-    let own = match graph.get(basis) {
-        Some(GeometryNode::Curve2(curve)) => {
-            super::trim_parameters(StationCurve::Two(curve), start, end, sense, preference)?
-        }
-        Some(GeometryNode::Curve3(curve)) => {
-            super::trim_parameters(StationCurve::Three(curve), start, end, sense, preference)?
-        }
+    let read = |curve| super::trim_parameters(curve, start, end, sense, preference);
+    let (own, period) = match graph.get(basis) {
+        Some(GeometryNode::Curve2(curve)) => (read(StationCurve::Two(curve))?, carrier.period()),
+        Some(GeometryNode::Curve3(curve)) => (read(StationCurve::Three(curve))?, carrier.period()),
         _ => {
             let a = relation_parameter(start, preference)?;
             let b = relation_parameter(end, preference)?;
@@ -306,8 +354,8 @@ fn span_in(
         }
     };
     match incoming {
-        None => Ok(own),
-        Some(window) => narrowed(own, carrier.period(), window, slack),
+        None => Ok((own, period)),
+        Some(window) => Ok((narrowed(own, period, window, slack)?, period)),
     }
 }
 
@@ -338,31 +386,37 @@ fn relation_parameter(
 }
 
 /// The span `[lo, hi]` a trim between parameters `a` and `b` of a relation
-/// keeps, in the sense it runs by.
+/// keeps, in the sense it runs by, and the period a window on it is read modulo.
 fn cut(
     carrier: Carrier,
     (a, b): (Scalar, Scalar),
     sense: bool,
     slack: Option<Scalar>,
-) -> GeomResult<(Scalar, Scalar)> {
+) -> GeomResult<((Scalar, Scalar), Option<Scalar>)> {
     if a == b {
         return Err(GeomError::Degenerate(
             "a trimmed curve has an empty parameter interval".into(),
         ));
     }
     match carrier {
-        Carrier::Periodic(period) => Ok(crate::directrix::periodic_arc(period, a, b, sense)),
-        Carrier::Unbounded => Ok((a.min(b), a.max(b))),
+        Carrier::Periodic(period) => Ok((
+            crate::directrix::periodic_arc(period, a, b, sense),
+            Some(period),
+        )),
+        Carrier::Unbounded => Ok(((a.min(b), a.max(b)), None)),
         Carrier::Interval {
             lo,
             hi,
             period,
             closed,
         } => {
-            if closed && (b > a) != sense {
-                return Err(unsupported(TRIM_ACROSS_CLOSING_JOINT));
+            let kept = narrowed((lo, hi), period, (a, b), slack)?;
+            if !closed || (b > a) == sense {
+                return Ok((kept, period));
             }
-            narrowed((lo, hi), period, (a, b), slack)
+            let near = slack.unwrap_or(ARC_LENGTH_TOLERANCE * hi.max(1.0));
+            let round = round_the_joint(hi, kept, near);
+            Ok((round, (round.1 > hi).then_some(hi)))
         }
     }
 }

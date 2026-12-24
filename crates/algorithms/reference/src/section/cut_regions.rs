@@ -21,13 +21,13 @@
 //!    ring repeats a vertex: corners that touch give rings that touch there,
 //!    and a hole that touches its outer ring stays a hole that touches it.
 //!    Each region is one connected piece of the cut's inside, written as
-//!    `axiolid-overlay` writes regions (ADR 0104). A chain that passes a pinch
-//!    (ADR 0091) must stay on one ring, or the pinch is refused by name.
+//!    `axiolid-overlay` writes regions (ADR 0104). The chains are the runs of cut
+//!    segments along these rings (#479), so they part where the rings do.
 //! 4. A node of a ring is dropped when both its edges are cut segments and
 //!    they are exactly collinear (`chains::is_droppable`), or when both are
 //!    region edges and the region ring itself dropped the vertex. A junction
 //!    of a cut segment and a region edge is a vertex of both outputs and
-//!    stays.
+//!    stays, and so does a vertex where more than two cut segments meet.
 //! 5. Every node gets its exact point (`plane_points`): a source vertex in the
 //!    plane or the exact crossing of a source edge with it. `ring_nesting`
 //!    decides on those points whether a ring is an outer ring or a hole and
@@ -121,13 +121,13 @@ struct Incident {
 }
 
 /// The edge that follows each edge, before rings are split at repeated
-/// vertices, and the incidences of every node.
+/// vertices.
 fn successors(
     ctx: &ChainContext<'_>,
     edges: &[CutEdge],
     exact: &mut PlanePoints,
     options: &ExecutionOptions,
-) -> GeomResult<(Vec<usize>, BTreeMap<NodeKey, Incident>)> {
+) -> GeomResult<Vec<usize>> {
     let mut nodes = BTreeMap::<NodeKey, Incident>::new();
     for (index, edge) in edges.iter().enumerate() {
         nodes.entry(edge.from).or_default().outgoing.push(index);
@@ -149,7 +149,7 @@ fn successors(
             }
         }
     }
-    Ok((next, nodes))
+    Ok(next)
 }
 
 /// An edge at a pinch vertex, seen from the vertex.
@@ -165,18 +165,14 @@ struct Spoke {
     lower: bool,
 }
 
-/// Pair the edges at a vertex where the boundary meets itself: around the
-/// vertex, counter-clockwise in the frame, outgoing and incoming edges
-/// alternate, and the material lies in the wedge from an outgoing edge to the
-/// next incoming one. Each incoming edge continues with the outgoing edge that
-/// opens its wedge, the next outgoing edge clockwise.
-fn pair_at_pinch(
+/// The edges at a vertex counter-clockwise in the frame around it.
+fn spokes_around(
     ctx: &ChainContext<'_>,
     edges: &[CutEdge],
     exact: &mut PlanePoints,
     node: NodeKey,
     incident: &Incident,
-) -> GeomResult<Vec<(usize, usize)>> {
+) -> GeomResult<Vec<Spoke>> {
     let here = exact.node(ctx.mesh, ctx.classifications, node)?;
     let mut spokes = Vec::with_capacity(2 * incident.outgoing.len());
     for (list, incoming) in [(&incident.incoming, true), (&incident.outgoing, false)] {
@@ -213,6 +209,22 @@ fn pair_at_pinch(
             at -= 1;
         }
     }
+    Ok(spokes)
+}
+
+/// Pair the edges at a vertex where the boundary meets itself: around the
+/// vertex, counter-clockwise in the frame, outgoing and incoming edges
+/// alternate, and the material lies in the wedge from an outgoing edge to the
+/// next incoming one. Each incoming edge continues with the outgoing edge that
+/// opens its wedge, the next outgoing edge clockwise.
+fn pair_at_pinch(
+    ctx: &ChainContext<'_>,
+    edges: &[CutEdge],
+    exact: &mut PlanePoints,
+    node: NodeKey,
+    incident: &Incident,
+) -> GeomResult<Vec<(usize, usize)>> {
+    let spokes = spokes_around(ctx, edges, exact, node, incident)?;
     let count = spokes.len();
     for index in 0..count {
         if spokes[index].incoming == spokes[(index + 1) % count].incoming {
@@ -291,39 +303,106 @@ fn split_walk(edges: &[CutEdge], walk: &[usize], rings: &mut Vec<Vec<usize>>) {
     rings.push(stack);
 }
 
-/// A chain that passes through a pinch vertex is one chain (ADR 0091), so
-/// its two segments must stay consecutive on one ring.
-fn check_chains_continue(
+/// The rings of the cut's boundary as edges in order, none visiting a vertex twice.
+fn trace_rings(
+    inputs: &CutInputs<'_>,
     edges: &[CutEdge],
-    nodes: &BTreeMap<NodeKey, Incident>,
-    rings: &[Vec<usize>],
-) -> GeomResult<()> {
-    let mut after = vec![usize::MAX; edges.len()];
-    for ring in rings {
-        for index in 0..ring.len() {
-            after[ring[index]] = ring[(index + 1) % ring.len()];
-        }
+    exact: &mut PlanePoints,
+    options: &ExecutionOptions,
+) -> GeomResult<Vec<Vec<usize>>> {
+    let next = successors(inputs.chains, edges, exact, options)?;
+    let mut traced = Vec::new();
+    for walk in walks(&next, options)? {
+        split_walk(edges, &walk, &mut traced);
     }
-    for incident in nodes.values() {
-        if incident.outgoing.len() < 2 {
+    Ok(traced)
+}
+
+/// The nodes of the chains of a solid's cut whose boundary meets itself at a
+/// vertex (#479), and whether each closes: the runs of cut segments along the
+/// rings, so that a chain and the ring beside it part at the same vertices.
+pub(super) fn runs_of_rings(
+    inputs: &CutInputs<'_>,
+    exact: &mut PlanePoints,
+    options: &ExecutionOptions,
+) -> GeomResult<Vec<(Vec<NodeKey>, bool)>> {
+    let edges = cut_edges(inputs)?;
+    let mut runs = Vec::new();
+    for ring in trace_rings(inputs, &edges, exact, options)? {
+        let count = ring.len();
+        let link = |index: usize| edges[ring[index % count]].link;
+        let Some(region) = (0..count).find(|&index| link(index) == Link::Region) else {
+            runs.push((ring.iter().map(|&edge| edges[edge].from).collect(), true));
             continue;
-        }
-        let cut = |list: &[usize]| -> Vec<usize> {
-            list.iter()
-                .copied()
-                .filter(|&edge| edges[edge].link == Link::Cut)
-                .collect()
         };
-        match (
-            cut(&incident.incoming).as_slice(),
-            cut(&incident.outgoing).as_slice(),
-        ) {
-            ([], []) | ([_], []) | ([], [_]) => {}
-            ([into], [onward]) if after[*into] == *onward => {}
-            _ => return Err(refused(REFUSED_PINCHED_CUT_REGION)),
+        let mut run = Vec::new();
+        for index in region + 1..=region + count {
+            let edge = edges[ring[index % count]];
+            if edge.link == Link::Cut {
+                if run.is_empty() {
+                    run.push(edge.from);
+                }
+                run.push(edge.to);
+            } else if !run.is_empty() {
+                runs.push((std::mem::take(&mut run), false));
+            }
         }
     }
-    Ok(())
+    Ok(runs)
+}
+
+/// The cut segments of a sheet that go on into each other at a vertex where more
+/// than two meet, as pairs of their other ends; `None` where they cannot be told
+/// apart (#479).
+///
+/// A sheet has no inside, but its faces point one way: around the vertex the
+/// segments leave and arrive in turn, and one that arrives goes on with the next
+/// that leaves clockwise, as along the ring of a solid ([`pair_at_pinch`]). At the
+/// sheet's own boundary one may be left over and ends there, and at an in-plane
+/// region those whose neighbour is the region's edge. Anything else is a sheet
+/// that passes through itself.
+pub(super) fn pair_at_saddle(
+    inputs: &CutInputs<'_>,
+    exact: &mut PlanePoints,
+    vertex: u32,
+) -> GeomResult<Option<Vec<(NodeKey, NodeKey)>>> {
+    let node = NodeKey::Vertex(vertex);
+    let ctx = inputs.chains;
+    let edges: Vec<CutEdge> = cut_edges(inputs)?
+        .into_iter()
+        .filter(|edge| edge.from == node || edge.to == node)
+        .collect();
+    let mut incident = Incident::default();
+    for (index, edge) in edges.iter().enumerate() {
+        if edge.to == node {
+            incident.incoming.push(index);
+        } else {
+            incident.outgoing.push(index);
+        }
+    }
+    let spokes = match spokes_around(ctx, &edges, exact, node, &incident) {
+        Err(GeomError::UnsupportedInput { .. }) => return Ok(None),
+        spokes => spokes?,
+    };
+    let count = spokes.len();
+    let mut left = edges.iter().filter(|edge| edge.link == Link::Cut).count();
+    let mut pairs = Vec::new();
+    for (index, spoke) in spokes.iter().enumerate() {
+        let onward = &spokes[(index + count - 1) % count];
+        let (into, out) = (edges[spoke.edge], edges[onward.edge]);
+        if spoke.incoming && !onward.incoming && (into.link, out.link) == (Link::Cut, Link::Cut) {
+            pairs.push((into.from, out.to));
+            left -= 2;
+        }
+    }
+    let told = if ctx.region_vertices.contains(&vertex) {
+        true
+    } else if ctx.boundary_vertices.contains(&vertex) {
+        left <= 1
+    } else {
+        left == 0
+    };
+    Ok(told.then_some(pairs))
 }
 
 /// The cut regions of a solid and the candidate pairs compared to nest them.
@@ -336,12 +415,7 @@ pub(super) fn build_cut_regions(
 ) -> GeomResult<(Vec<CutRegion>, usize)> {
     let ctx = inputs.chains;
     let edges = cut_edges(inputs)?;
-    let (next, nodes) = successors(ctx, &edges, exact, options)?;
-    let mut traced = Vec::new();
-    for walk in walks(&next, options)? {
-        split_walk(&edges, &walk, &mut traced);
-    }
-    check_chains_continue(&edges, &nodes, &traced)?;
+    let traced = trace_rings(inputs, &edges, exact, options)?;
 
     let mut rings = Vec::new();
     for ring_edges in &traced {
@@ -427,8 +501,9 @@ fn simplified_ring(inputs: &CutInputs<'_>, path: &[(NodeKey, Link)]) -> GeomResu
 mod tests {
     use axiolid_core::{Frame3, Point2, Point3, Tolerance, Vec3};
     use axiolid_mesh::TriMesh;
-    use axiolid_mesh_section_contract::SectionRole;
+    use axiolid_mesh_section_contract::{SectionLimits, SectionRole};
 
+    use super::super::chains::assemble_chains;
     use super::super::regions::Projection;
     use super::super::{classify_vertices, ExactSectionPlane};
     use super::*;
@@ -462,6 +537,25 @@ mod tests {
         ring_vertices: &[u32],
         region_vertices: &[u32],
     ) -> GeomResult<(Vec<CutRegion>, usize)> {
+        traced(
+            positions,
+            cut_paths,
+            region_runs,
+            ring_vertices,
+            region_vertices,
+        )
+        .map(|(regions, pairs, _)| (regions, pairs))
+    }
+
+    /// [`trace`], with the points of the chains and whether each closes.
+    #[allow(clippy::type_complexity)]
+    fn traced(
+        positions: Vec<Point3>,
+        cut_paths: &[(&[u32], bool)],
+        region_runs: &[&[u32]],
+        ring_vertices: &[u32],
+        region_vertices: &[u32],
+    ) -> GeomResult<(Vec<CutRegion>, usize, Vec<(Vec<Point2>, bool)>)> {
         let mesh = TriMesh::new(positions, vec![]);
         let frame = Frame3 {
             origin: Point3::ZERO,
@@ -496,22 +590,32 @@ mod tests {
             directions: &directions,
             coplanar_edges: &BTreeSet::new(),
             region_vertices: &region_vertices,
+            saddles: &BTreeSet::new(),
             role: SectionRole::Solid,
             boundary_edges: &BTreeSet::new(),
             boundary_vertices: &BTreeSet::new(),
         };
-        build_cut_regions(
-            &CutInputs {
-                chains: &chains,
-                segments: &segments,
-                region_edges: &region_edges,
-                region_ring_vertices: &ring_vertices,
-            },
-            &mut PlanePoints::new(&plane, chains.projection).expect("points"),
+        let inputs = CutInputs {
+            chains: &chains,
+            segments: &segments,
+            region_edges: &region_edges,
+            region_ring_vertices: &ring_vertices,
+        };
+        let mut exact = PlanePoints::new(&plane, chains.projection).expect("points");
+        let options = ExecutionOptions::new(Tolerance::METRE);
+        let (regions, pairs) = build_cut_regions(
+            &inputs,
+            &mut exact,
             Vec::new(),
             CutRegionLimits::new(10, 100, 1_000),
-            &ExecutionOptions::new(Tolerance::METRE),
-        )
+            &options,
+        )?;
+        let limits = SectionLimits::new(100, 100, 100, 10);
+        let runs = assemble_chains(&inputs, &mut exact, limits, &options)?
+            .into_iter()
+            .map(|chain| (chain.points.clone(), chain.is_closed()))
+            .collect();
+        Ok((regions, pairs, runs))
     }
 
     fn ring(points: &[(f64, f64)]) -> Vec<Point2> {
@@ -579,23 +683,27 @@ mod tests {
     }
 
     #[test]
-    fn a_pinch_of_cut_segments_alone_is_refused_by_name() {
-        // Two triangles share vertex 1, where four cut segments meet: a chain
-        // would pass it twice (chain assembly refuses it as a saddle first).
-        let pinch = trace(
+    fn a_pinch_of_cut_segments_alone_parts_its_chains() {
+        // Two triangles share vertex 1, where four cut segments meet: two rings
+        // that touch there, and each of them is a closed chain (#479).
+        let (regions, _, chains) = traced(
             positions(),
             &[(&[0, 1, 4], true), (&[1, 2, 3], true)],
             &[],
             &[],
             &[],
+        )
+        .expect("cut");
+        let rings = [
+            ring(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]),
+            ring(&[(1.0, 0.0), (2.0, 0.0), (2.0, 1.0)]),
+        ];
+        assert_eq!(regions.len(), 2);
+        assert_eq!(
+            [&regions[0].outer, &regions[1].outer],
+            [&rings[0], &rings[1]]
         );
-        assert!(matches!(
-            pinch,
-            Err(GeomError::UnsupportedInput {
-                input: REFUSED_PINCHED_CUT_REGION,
-                ..
-            })
-        ));
+        assert_eq!(chains, rings.map(|points| (points, true)));
     }
 
     #[test]
@@ -751,9 +859,9 @@ mod tests {
     }
 
     #[test]
-    fn a_chain_parted_at_a_pinch_is_refused_by_name() {
-        // The chain 2 -> 0 -> 3 passes 0, where P (0 1 2) and Q (0 3 4) touch:
-        // its two segments end up on different rings.
+    fn a_chain_is_parted_where_the_rings_are() {
+        // The cut segments 2 -> 0 -> 3 pass 0, where P (0 1 2) and Q (0 3 4) touch:
+        // they are on different rings, so each is a chain that ends there.
         let points = at(&[
             (0.0, 0.0),
             (-1.0, -1.0),
@@ -762,16 +870,21 @@ mod tests {
             (1.0, 1.0),
         ]);
         let all = [0, 1, 2, 3, 4];
-        let parted = trace(
+        let (regions, _, chains) = traced(
             points,
             &[(&[2, 0, 3], false)],
             &[&[0, 1, 2], &[3, 4, 0]],
             &all,
             &all,
-        );
-        assert!(
-            refused_as(&parted, REFUSED_PINCHED_CUT_REGION),
-            "{parted:?}"
+        )
+        .expect("cut");
+        assert_eq!(regions.len(), 2);
+        assert_eq!(
+            chains,
+            [
+                (ring(&[(0.0, -1.0), (0.0, 0.0)]), false),
+                (ring(&[(0.0, 0.0), (1.0, 0.0)]), false),
+            ]
         );
     }
 
@@ -905,20 +1018,31 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_chain_through_both_contacts_of_such_a_hole_is_refused_by_name() {
-        // The same cut with the square as one closed chain: the chain would
-        // run along two rings.
+    fn a_closed_chain_through_both_contacts_of_such_a_hole_is_parted_in_two() {
+        // The same cut with the square as one closed chain: it runs along two
+        // rings, and each has its part from one contact to the other.
         let all = [0, 1, 2, 3, 4, 5, 6, 7];
-        let parted = trace(
+        let (regions, _, chains) = traced(
             split_square(),
             &[(&[0, 1, 2, 3, 4, 5], true)],
             &[&[1, 6, 4, 7, 1]],
             &all,
             &all,
-        );
-        assert!(
-            refused_as(&parted, REFUSED_PINCHED_CUT_REGION),
-            "{parted:?}"
+        )
+        .expect("cut");
+        assert_eq!(regions.len(), 2);
+        assert_eq!(
+            chains,
+            [
+                (
+                    ring(&[(1.5, 0.0), (0.0, 0.0), (0.0, 3.0), (1.5, 3.0)]),
+                    false
+                ),
+                (
+                    ring(&[(1.5, 0.0), (3.0, 0.0), (3.0, 3.0), (1.5, 3.0)]),
+                    false
+                ),
+            ]
         );
     }
 

@@ -437,8 +437,12 @@ fn composite_window(
     offset: Option<Offset>,
 ) -> GeomResult<(Vec<Point3>, Scalar)> {
     let basis = crate::station::composite_basis(graph, id)?;
-    let pieces = basis.pieces_between(lo, hi)?;
+    let pieces = crate::station::pieces_round(&basis, (lo, hi))?;
     let tolerance = 0.125 * chord;
+    // An end past the closing joint is a distance from it (#433).
+    let length = basis.length();
+    let along = |d: Scalar| if d > length { d - length } else { d };
+    let (lo, hi) = (along(lo), along(hi));
     let (start, end) = (
         basis.distance_interval_at(lo, tolerance)?,
         basis.distance_interval_at(hi, tolerance)?,

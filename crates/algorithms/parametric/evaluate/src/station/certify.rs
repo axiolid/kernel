@@ -117,9 +117,11 @@ mod beside;
 mod intrinsic;
 mod panels;
 mod reading;
+mod tabled;
 
 pub(crate) use intrinsic::{reads_intrinsic, IntrinsicReader};
 pub(crate) use reading::{PieceReader, ReadLaw, AXIS_ROUNDING};
+pub(crate) use tabled::{reads_tabled, TabledReader};
 
 /// The input a length no certified bound here reaches is refused for.
 pub const UNCERTIFIED_LENGTH: &str =

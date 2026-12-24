@@ -291,12 +291,14 @@ fn cant_jet(curve: &Banked3, d: Scalar, before: bool) -> Option<[Scalar; 3]> {
 /// grade `G`, `w.z` its rate `G'`): `phi = asin(g)` with `g = D / b` under
 /// the tangent rotation and `g = D hypot(G, 1) / b` under the vertical rise,
 /// so `phi' = g' / sqrt(1 - g^2)`. The error is the rounding of that
-/// evaluation. `None` off the law, for a held-rail piece, and where `|g|`
+/// evaluation, and what a grade and its rate known only to within `ev` and
+/// `ew` make of it (#522). `None` off the law, for a held-rail piece, and where `|g|`
 /// reaches one.
 pub(crate) fn roll_rate(
     curve: &Banked3,
     d: Scalar,
     (v, w): (Vec3, Vec3),
+    (ev, ew): (Scalar, Scalar),
 ) -> Option<(Scalar, Scalar)> {
     let b = curve.rail_head_distance;
     let [cant, rate, _] = cant_jet(curve, d, false)?;
@@ -319,10 +321,26 @@ pub(crate) fn roll_rate(
         return None;
     }
     let c = (1.0 - g * g).sqrt();
-    let out = (
-        slope / c,
-        64.0 * Scalar::EPSILON * (terms / c) * (2.0 + 1.0 / (c * c)),
-    );
+    let rounding = 64.0 * Scalar::EPSILON * (terms / c) * (2.0 + 1.0 / (c * c));
+    // The mean value theorem over the box the grade and its rate lie in: `g`
+    // moves by at most `|D| / b` per unit of the grade, and `g'` by at most
+    // `(|D'| + |D| |G'|) / b` of it and `|D| / b` of its rate.
+    let read = match curve.convention {
+        axiolid_curve::BankConvention::VerticalRise if ev > 0.0 || ew > 0.0 => {
+            let (dg, turn) = (cant.abs() / b, w.z.abs() + ew);
+            let ds = rate.abs() / b + dg * turn;
+            let widest = g.abs() + dg * ev;
+            let steepest = slope.abs() + ds * ev + dg * ew;
+            let floor = 1.0 - widest * widest;
+            if floor.is_nan() || floor <= 0.0 {
+                return None;
+            }
+            let root = floor.sqrt();
+            (ds * ev + dg * ew) / root + steepest * widest * dg * ev / (floor * root)
+        }
+        _ => 0.0,
+    };
+    let out = (slope / c, rounding + read);
     (out.0.is_finite() && out.1.is_finite()).then_some(out)
 }
 
@@ -699,7 +717,7 @@ mod tests {
                         banked_derivative(&curve, d).unwrap(),
                         banked_second_derivative(&curve, d).unwrap(),
                     );
-                    let (rate, error) = roll_rate(&curve, d, jet).unwrap();
+                    let (rate, error) = roll_rate(&curve, d, jet, (0.0, 0.0)).unwrap();
                     let reference = (banked_section(&curve, d + h).unwrap().roll
                         - banked_section(&curve, d - h).unwrap().roll)
                         / (2.0 * h);
@@ -713,6 +731,50 @@ mod tests {
         }
     }
 
+    /// A grade and its rate known to within an error (#522): the rate read at the
+    /// middle is within its error of the one at every corner and inner point of the
+    /// box. The tangent
+    /// rotation's roll does not know the grade.
+    #[test]
+    fn the_roll_rate_covers_a_grade_known_to_within_an_error() {
+        let ramp = || vec![CantPiece::linear(20.0, 0.1, 0.9)];
+        // The second is rolled far enough that the arc sine's slope matters.
+        let gentle = canted(BankConvention::VerticalRise, ramp());
+        let steep = canted(
+            BankConvention::VerticalRise,
+            vec![CantPiece::linear(20.0, 1.0, 1.36)],
+        );
+        for (curve, ev, ew) in [
+            (&gentle, 1e-2, 0.0),
+            (&gentle, 0.0, 1e-2),
+            (&gentle, 3e-2, 2e-2),
+            (&steep, 1e-2, 0.0),
+            (&steep, 1e-2, 2e-2),
+        ] {
+            for grade in [-0.4, 0.0, 0.4] {
+                let jet = |g: Scalar, w: Scalar| (Vec3::new(1.0, 0.0, g), Vec3::new(0.0, 0.0, w));
+                let (rate, error) = roll_rate(curve, 10.0, jet(grade, 0.05), (ev, ew)).unwrap();
+                let mut worst: Scalar = 0.0;
+                for i in -4..=4 {
+                    for j in -4..=4 {
+                        let (dg, dw) = (ev * Scalar::from(i) / 4.0, ew * Scalar::from(j) / 4.0);
+                        let at = jet(grade + dg, 0.05 + dw);
+                        let (there, _) = roll_rate(curve, 10.0, at, (0.0, 0.0)).unwrap();
+                        worst = worst.max((there - rate).abs());
+                    }
+                }
+                assert!(worst <= error, "{grade} {ev} {ew}: {worst} over {error}");
+                assert!(error <= 5e-2, "{error}");
+            }
+        }
+        let level = canted(BankConvention::TangentRotation, ramp());
+        let jet = (Vec3::X, Vec3::ZERO);
+        assert_eq!(
+            roll_rate(&level, 10.0, jet, (0.1, 0.1)),
+            roll_rate(&level, 10.0, jet, (0.0, 0.0))
+        );
+    }
+
     #[test]
     fn a_held_rail_cant_has_no_roll_rate() {
         let mut curve = canted(
@@ -720,8 +782,8 @@ mod tests {
             vec![CantPiece::linear(60.0, 0.0, 0.2)],
         );
         let jet = (Vec3::X, Vec3::Y);
-        assert!(roll_rate(&curve, 10.0, jet).is_some());
+        assert!(roll_rate(&curve, 10.0, jet, (0.0, 0.0)).is_some());
         curve.cant = CantLaw::new(vec![CantPiece::about_rail(60.0, RailSide::Right, 0.0)]);
-        assert!(roll_rate(&curve, 10.0, jet).is_none());
+        assert!(roll_rate(&curve, 10.0, jet, (0.0, 0.0)).is_none());
     }
 }

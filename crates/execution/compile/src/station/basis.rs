@@ -23,7 +23,8 @@
 //! B-spline by the inversion a curve path's point bound takes, #306; an arc
 //! length measured, a closed conic's trim possibly across its parameter
 //! seam), reversed where its sense disagrees; a trim of a relation between
-//! parameter selectors read as distances along it, which needs the
+//! parameter selectors read as distances along it, round its closing joint where it
+//! is closed and they run against the trim's sense (#433), which needs the
 //! relation measured in arc length (its parameter), except a trim of a trim
 //! (through curves placed at stations), whose selectors are read in the
 //! inner trim's basis's parameter and narrow it, as a directrix and a
@@ -40,6 +41,7 @@ use axiolid_model::{
     CurveRelation, GeometryGraph, GeometryNode, MasterRepresentation, NodeId, RunStation, SeamSide,
     StationFrame, TrimSelector, TrimmingPreference,
 };
+use axiolid_reference::arc_parameter::ARC_LENGTH_TOLERANCE;
 use axiolid_reference::station::{
     exact_station_seams2, exact_station_seams3, offset_pieces, snapped_distance2,
     snapped_distance3, station_frame_is_exact2, station_frame_is_exact3, station_seams2,
@@ -468,10 +470,25 @@ fn flatten_in<'g>(
                         None => {
                             let a = crate::directrix::parameter_only(start, *preference, "start")?;
                             let b = crate::directrix::parameter_only(end, *preference, "end")?;
-                            (a.min(b), a.max(b))
+                            // A closed one is trimmed round its joint (#433), between
+                            // selectors on it.
+                            let (x, y) = (a.min(b), a.max(b));
+                            if a != b {
+                                composite.pieces_between(x, y)?;
+                            }
+                            if a != b
+                                && (b > a) != *sense_agreement
+                                && super::trim::is_closed(&composite)?
+                            {
+                                let length = composite.length();
+                                let near = ARC_LENGTH_TOLERANCE * length.max(1.0);
+                                super::round_the_joint(length, (x, y), near)
+                            } else {
+                                (x, y)
+                            }
                         }
                     };
-                    composite.pieces_between(a, b)?
+                    super::pieces_round(&composite, (a, b))?
                 }
             };
             Ok(Flat::Pieces(if *sense_agreement {

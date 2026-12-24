@@ -225,6 +225,10 @@ impl FrameLaw<'_, '_> {
                 let (m, _) = at.piece.read_at(mid, SeamSide::Outgoing);
                 reader.jet(m).is_some()
             }
+            Some(Slot::Tabled(reader)) => {
+                let (m, _) = at.piece.read_at(mid, SeamSide::Outgoing);
+                reader.jet(m).is_some()
+            }
             Some(Slot::Read(reader)) => matches!(reader.jet(&at.piece, mid, at.table), Ok(Some(_))),
             _ => false,
         }

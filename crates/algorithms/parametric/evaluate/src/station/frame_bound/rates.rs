@@ -157,7 +157,7 @@ impl FrameLaw<'_, '_> {
                 };
                 (
                     Jet::exact(presented(&at.piece, raw)?),
-                    roll_of(&at.piece, banked, m, raw),
+                    roll_within(&at.piece, banked, m, raw, (0.0, 0.0)),
                     bounds.measure,
                     bounds,
                 )
@@ -166,7 +166,22 @@ impl FrameLaw<'_, '_> {
                 let raw = reader.jet(m)?;
                 (
                     Jet::exact(presented(&at.piece, raw)?),
-                    roll_of(&at.piece, reader.banked(), m, raw),
+                    roll_within(&at.piece, reader.banked(), m, raw, (0.0, 0.0)),
+                    bounds.measure,
+                    bounds,
+                )
+            }
+            Slot::Tabled(reader) => {
+                let jet = reader.jet(m)?;
+                let raw = (jet.first, jet.second);
+                let errors = (jet.first_error, jet.second_error);
+                (
+                    Jet {
+                        velocity_error: errors.0 * stretch(&at.piece)?,
+                        acceleration_error: errors.1 * stretch(&at.piece)?,
+                        ..Jet::exact(presented(&at.piece, raw)?)
+                    },
+                    roll_within(&at.piece, reader.banked(), m, raw, errors),
                     bounds.measure,
                     bounds,
                 )
@@ -311,15 +326,21 @@ impl Jet {
     }
 }
 
+/// The largest factor `piece`'s placement stretches a length by.
+fn stretch(piece: &crate::station::StationPiece<'_>) -> Option<Scalar> {
+    piece.placement.map_or(Some(1.0), super::placement_stretch)
+}
+
 /// The roll's rate and its error at the piece's measure `m` for the raw jet
-/// `raw` of the curve: zero off a banked curve and under a placement that
+/// `raw` of the curve, its derivatives known to within `errors`: zero off a banked curve and under a placement that
 /// tilts `+Z` (which reads the reference-up frame), `None` where a banked
 /// curve's cant has no rate (a held-rail piece).
-fn roll_of(
+fn roll_within(
     piece: &crate::station::StationPiece<'_>,
     banked: Option<&axiolid_curve::Banked3>,
     m: Scalar,
     raw: (Vec3, Vec3),
+    errors: (Scalar, Scalar),
 ) -> Option<(Scalar, Scalar)> {
     let Some(banked) = banked else {
         return Some((0.0, 0.0));
@@ -329,5 +350,5 @@ fn roll_of(
             return Some((0.0, 0.0));
         }
     }
-    crate::banked::roll_rate(banked, m, raw)
+    crate::banked::roll_rate(banked, m, raw, errors)
 }

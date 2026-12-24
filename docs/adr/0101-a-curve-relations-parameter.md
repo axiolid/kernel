@@ -76,8 +76,6 @@ evaluation, naming the case:
 
 - a point or arc-length selector, or a Cartesian preference, on a trim of a
   relation (the directrix, the polyline and the stations alike): #432;
-- a trim of a closed composite whose selectors run against its sense: it may
-  cross the closing joint like a conic's wrap, which is not decided: #433;
 - a trim of a composite measured in plan distance (elevated or banked
   pieces): its parameter would be a plan distance;
 - a trim of a composite that ends inside an offset segment: an offset
@@ -116,8 +114,7 @@ untrimmed and is refused, as a gap, when trimmed.
 
 **Follow-ups / risks to watch**
 
-- #432 (point and arc-length selectors on a relation) and #433 (a trim across
-  a closed composite's closing joint).
+- #432 (point and arc-length selectors on a relation).
 
 ## Relation to existing code
 
@@ -130,3 +127,26 @@ untrimmed and is refused, as a gap, when trimmed.
   `end_points`.
 - Tests `polyline_relation_trims.rs`, `station_trim_of_trim.rs`,
   `station_cut.rs`; probe `scripts/probe_polyline_relation_trims_mutants.py`.
+
+## Amendment 2026-12-23: a closed composite is trimmed round its joint (#433)
+
+D4 refused a trim of a closed composite whose selectors run against its sense, as it was
+not decided whether it goes round. The polyline compiler alone refused it. A station took
+the part between the two selectors, and so did a sweep, which ran along it backwards: the
+part the trim leaves out.
+
+- **Decision.** It goes round, as ISO 10303-42 has it for any closed basis and as a trim of
+  a conic does here: from the first selector in the trim's sense, through the closing joint,
+  to the second. The polyline, the stations and the directrix, sampled or in exact pieces,
+  read it alike.
+- **The span** ends past the length, `[y, x + L]`. A trim or a sweep range above it reads its
+  parameters modulo the length into that span, as one above a trimmed circle does.
+- **At the joint.** A selector on it, by either name, is the end of the curve that the trim
+  runs to, and a trim from the joint to itself is the whole curve.
+- **Closed** is a composite whose ends meet as its joints must: within `JOINT_TOLERANCE` for a
+  polyline or a station, within the linear tolerance for a sweep. An open one keeps the
+  part between its selectors.
+- **Still refused.** A selector past the ends of the curve.
+- **Not covered.** A closed polyline or B-spline trimmed by itself, whose parameter is no arc
+  length: selectors against the sense still name the part between them.
+- **Tests and probe.** `closed_composite_trims.rs`; `scripts/probe_closing_joint_mutants.py`.

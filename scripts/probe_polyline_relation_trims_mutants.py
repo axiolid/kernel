@@ -4,8 +4,7 @@ compiled to polylines (#424).
 Each mutant ignores a trim's sense, reads a window in the wrong parameter or
 not modulo the period, accepts a trim outside its basis, reverses or places
 a composite's piece wrongly, drops the certified cut error from the bound,
-accepts a cut under an offset, a trim across a closed composite's joint or
-a trim of a trim read as a distance, or breaks the evaluator's native span
+accepts a cut under an offset or a trim of a trim read as a distance, or breaks the evaluator's native span
 or certified distance, and must turn a test red.
 """
 import probe_lib
@@ -25,9 +24,9 @@ TESTS = [
 MUTANTS = [
     # Trims of trims, offsets and placed curves.
     ('outer trim sense ignored', P, '    if !sense {\n        points.reverse();\n    }', '    if false && !sense {\n        points.reverse();\n    }', TESTS),
-    ('own span used instead of the narrowed window', T, '        Some(window) => narrowed(own, carrier.period(), window, slack),', '        Some(_) => Ok(own),', TESTS),
-    ('selectors not read modulo the period of a trim of a conic', T, '            narrowed((lo, hi), period, (a, b), slack)', '            narrowed((lo, hi), None, (a, b), slack)', TESTS),
-    ('a trim of a closed conic loses its period', T, '            let period = inner.period();', '            let period: Option<Scalar> = None;', TESTS),
+    ('own span used instead of the narrowed window', T, '        Some(window) => Ok((narrowed(own, period, window, slack)?, period)),', '        Some(_) => Ok((own, period)),', TESTS),
+    ('selectors not read modulo the period of a trim of a conic', T, '            let kept = narrowed((lo, hi), period, (a, b), slack)?;', '            let kept = narrowed((lo, hi), None, (a, b), slack)?;', TESTS),
+    ('a trim of a closed conic loses its period', T, '                hi: span.1,\n                period,\n', '                hi: span.1,\n                period: period.filter(|_| false),\n', TESTS),
     ('window outside the trimmed curve accepted', T, '    if x < lo - slack || y > hi + slack {', '    if false && (x < lo - slack || y > hi + slack) {', TESTS),
     ('a full turn read at its seam keeps the near arc', D, '    if hi - lo >= period * (1.0 - PERIOD_SLACK) && !(s_lo && e_lo) {', '    if false && hi - lo >= period * (1.0 - PERIOD_SLACK) && !(s_lo && e_lo) {', TESTS),
     ('window slack as a length', T, '            Some(tolerance / speed)', '            Some(tolerance)', TESTS),
@@ -36,7 +35,6 @@ MUTANTS = [
     ('piece sense ignored', P, '    if piece.reversed {\n        points.reverse();\n    }', '    if false && piece.reversed {\n        points.reverse();\n    }', TESTS),
     ('cut error not in the bound', P, '        let bound = worst + gap + cut;', '        let bound = worst + gap;', TESTS),
     ('cut under an offset accepted', P, '    if offset.is_some() && !(start.is_point() && end.is_point()) {', '    if false && offset.is_some() && !(start.is_point() && end.is_point()) {', TESTS),
-    ('trim across a closing joint accepted', T, '            if closed && (b > a) != sense {', '            if false && closed && (b > a) != sense {', TESTS),
     ('piece offset not flipped by its sense', P, '    let law = sensed(offset, !piece.reversed);', '    let law = sensed(offset, true);', TESTS),
     ('piece placement ignored', P, '    match piece.placement {', '    match piece.placement.filter(|_| false) {', TESTS),
     # The evaluator's cut.

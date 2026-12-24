@@ -305,6 +305,18 @@ pub(super) fn plane_section(
         options,
     )?;
     let coplanar_edges = coplanar_crossing_edges(mesh, &crossing_thirds)?;
+    let mut meeting = BTreeMap::<u32, usize>::new();
+    for &Segment(left, right) in &segments {
+        for node in [left, right] {
+            if let NodeKey::Vertex(vertex) = node {
+                *meeting.entry(vertex).or_default() += 1;
+            }
+        }
+    }
+    let saddles: BTreeSet<u32> = meeting
+        .into_iter()
+        .filter_map(|(vertex, count)| (count > 2).then_some(vertex))
+        .collect();
     let chain_context = ChainContext {
         mesh,
         frame,
@@ -313,11 +325,18 @@ pub(super) fn plane_section(
         directions: &directions,
         coplanar_edges: &coplanar_edges,
         region_vertices: &region_vertices,
+        saddles: &saddles,
         role: request.role,
         boundary_edges: &boundary.edges,
         boundary_vertices: &boundary.vertices,
     };
-    let chains = assemble_chains(&chain_context, &segments, limits, options)?;
+    let cut_inputs = CutInputs {
+        chains: &chain_context,
+        segments: &segments,
+        region_edges: &cut_edges,
+        region_ring_vertices: &ring_vertices,
+    };
+    let chains = assemble_chains(&cut_inputs, &mut exact, limits, options)?;
     let (cut_regions, cut_pairs) = match request.cut_regions {
         None => (None, 0),
         Some(cut_limits) => {
@@ -339,18 +358,8 @@ pub(super) fn plane_section(
                     return Err(refused(REFUSED_CROSSING_CUT_RINGS));
                 }
             }
-            let (cut, pairs) = build_cut_regions(
-                &CutInputs {
-                    chains: &chain_context,
-                    segments: &segments,
-                    region_edges: &cut_edges,
-                    region_ring_vertices: &ring_vertices,
-                },
-                &mut exact,
-                both_rings,
-                cut_limits,
-                options,
-            )?;
+            let (cut, pairs) =
+                build_cut_regions(&cut_inputs, &mut exact, both_rings, cut_limits, options)?;
             (Some(cut), pairs)
         }
     };

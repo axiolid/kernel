@@ -93,7 +93,8 @@
 //! 5600000), where a point cannot be computed to better than a few `1e-9`.
 //!
 //! `M` is the summed magnitude of the terms a point of an element is
-//! computed from, taken at the element's farthest parameters. It never
+//! computed from, taken at the element's farthest parameters, as
+//! [`axiolid_evaluate::rounding`] states it beside the evaluators (#460). It never
 //! grows when an element is split, since a child's rectangle or span lies
 //! in its parent's:
 //!
@@ -205,6 +206,9 @@ use axiolid_brep::ExactBRep;
 use axiolid_core::{Point2, Point3, Scalar, Tolerance, Vec3};
 use axiolid_curve::Curve3;
 use axiolid_evaluate::evaluate3;
+use axiolid_evaluate::rounding::{
+    curve3_point_scale, surface_point_scale, surface_speeds, PointScaleError,
+};
 use axiolid_evaluate::surface::{evaluate, normal};
 use axiolid_surface::Surface;
 
@@ -224,8 +228,9 @@ pub(crate) const OVERLAP_STEPS: usize = 20_000;
 /// scale: the largest summed magnitude `M` of the terms an element's points
 /// are computed from (see "Rounding" in the module docs for the derivations).
 ///
-/// A computed centre or witness against the exact point it stands for.
-pub(crate) const POINT_EPSILONS: Scalar = 16.0;
+/// A computed centre or witness against the exact point it stands for: what the
+/// evaluators state of their points (#460).
+pub(crate) use axiolid_evaluate::rounding::POINT_EPSILONS;
 /// Each end of a projected range `d . x`.
 pub(crate) const PROJECTION_EPSILONS: Scalar = 8.0;
 /// Relative: lengths, sums, differences and directions that are unit only
@@ -885,53 +890,28 @@ fn frame_scale(frame: &axiolid_core::Frame3) -> Scalar {
     frame.x.length().max(frame.y.length()).max(frame.z.length())
 }
 
-/// Bounds on `|S_u|` and `|S_v|` over the patch.
+/// The refusal a missing scale of `surface` is reported by.
+fn scale_error(surface: &Surface, error: PointScaleError) -> ExactMeasureError {
+    match error {
+        PointScaleError::NonPositiveWeight => {
+            ExactMeasureError::NonPlanarFace("non-positive-weight B-spline")
+        }
+        PointScaleError::WeightRatio => {
+            ExactMeasureError::NonPlanarFace("extreme weight ratio B-spline")
+        }
+        PointScaleError::NotFinite => crate::exact::EVALUATION,
+        _ => ExactMeasureError::NonPlanarFace(crate::exact::family(surface)),
+    }
+}
+
+/// Bounds on `|S_u|` and `|S_v|` over the patch; a B-spline patch is bounded by
+/// its control net instead and reads zero.
 fn lipschitz(
     surface: &Surface,
     lo: Point2,
     hi: Point2,
 ) -> Result<(Scalar, Scalar), ExactMeasureError> {
-    let bounds = match surface {
-        Surface::Plane(p) => (p.frame.x.length(), p.frame.y.length()),
-        Surface::Cylinder(c) => (c.radius.abs() * frame_scale(&c.frame), c.frame.z.length()),
-        Surface::EllipticalCylinder(c) => (
-            c.semi_axis_x.abs().max(c.semi_axis_y.abs()) * frame_scale(&c.frame),
-            c.frame.z.length(),
-        ),
-        Surface::Cone(c) => {
-            let slope = c.semi_angle.tan();
-            let radius = (c.radius + lo.y * slope)
-                .abs()
-                .max((c.radius + hi.y * slope).abs());
-            let scale = frame_scale(&c.frame);
-            (radius * scale, scale * (1.0 + slope * slope).sqrt())
-        }
-        Surface::Sphere(s) => {
-            // |S_u| = r cos v, which vanishes at the poles: bounding it by r
-            // would split near-polar patches round the pole for nothing.
-            let r = s.radius.abs() * frame_scale(&s.frame);
-            (r * max_cos(lo.y, hi.y), r)
-        }
-        Surface::Torus(t) => {
-            let scale = frame_scale(&t.frame);
-            (
-                (t.major_radius.abs() + t.minor_radius.abs() * max_cos(lo.y, hi.y)) * scale,
-                t.minor_radius.abs() * scale,
-            )
-        }
-        // A B-spline patch is bounded by its control net instead.
-        Surface::BSpline(_) => (0.0, 0.0),
-        _ => {
-            return Err(ExactMeasureError::NonPlanarFace(crate::exact::family(
-                surface,
-            )))
-        }
-    };
-    if bounds.0.is_finite() && bounds.1.is_finite() {
-        Ok(bounds)
-    } else {
-        Err(crate::exact::EVALUATION)
-    }
+    surface_speeds(surface, lo, hi).map_err(|error| scale_error(surface, error))
 }
 
 /// Bounds on `|P S_u|` and `|P S_v|` over the patch, `P` dropping the
@@ -998,17 +978,6 @@ fn patch_plan_radius(
     let (lu, lv) = plan_lipschitz(surface, lo, hi)?;
     let plan = 0.5 * ((hi.x - lo.x).abs() * lu + (hi.y - lo.y).abs() * lv);
     Ok(pad(plan, scale).min(radius))
-}
-
-/// Largest `|cos v|` over `[a, b]`.
-fn max_cos(a: Scalar, b: Scalar) -> Scalar {
-    let (a, b) = (a.min(b), a.max(b));
-    let k = (a / core::f64::consts::PI).ceil();
-    if k * core::f64::consts::PI <= b {
-        1.0
-    } else {
-        a.cos().abs().max(b.cos().abs())
-    }
 }
 
 /// A sphere enclosing every surface point of the patch.
@@ -1078,55 +1047,19 @@ pub(crate) fn closed(lower: Scalar, upper: Scalar, accuracy: Scalar, floor: Scal
     upper - lower <= accuracy.max(floor)
 }
 
-/// `M` of a patch: the magnitude of the terms `S(u, v)` is summed from. The
-/// frame origin, the frame-scaled radii and the parameter terms
-/// `|u| Lu + |v| Lv` at the patch's farthest parameters.
+/// `M` of a patch: the magnitude of the terms `S(u, v)` is summed from
+/// ([`axiolid_evaluate::rounding`]), but for a B-spline, whose patch is enclosed by
+/// its control points and takes the farthest of them.
 fn patch_scale(surface: &Surface, lo: Point2, hi: Point2) -> Result<Scalar, ExactMeasureError> {
-    if let Surface::BSpline(spline) = surface {
-        let scale = spline
-            .control_points
-            .iter()
-            .flatten()
-            .map(|p| p.length())
-            .fold(0.0, Scalar::max);
-        return if scale.is_finite() {
-            Ok(scale)
-        } else {
-            Err(crate::exact::EVALUATION)
-        };
-    }
-    let (lu, lv) = lipschitz(surface, lo, hi)?;
-    let params = lo.x.abs().max(hi.x.abs()) * lu + lo.y.abs().max(hi.y.abs()) * lv;
-    let scale = match surface {
-        Surface::Plane(p) => p.frame.origin.length() + params,
-        Surface::Cylinder(c) => {
-            c.frame.origin.length() + 2.0 * c.radius.abs() * frame_scale(&c.frame) + params
-        }
-        Surface::EllipticalCylinder(c) => {
-            c.frame.origin.length()
-                + (c.semi_axis_x.abs() + c.semi_axis_y.abs()) * frame_scale(&c.frame)
-                + params
-        }
-        Surface::Cone(c) => {
-            let reach = lo.y.abs().max(hi.y.abs());
-            c.frame.origin.length()
-                + 2.0 * (c.radius.abs() + reach * c.semi_angle.tan().abs()) * frame_scale(&c.frame)
-                + params
-        }
-        Surface::Sphere(s) => {
-            s.frame.origin.length() + 3.0 * s.radius.abs() * frame_scale(&s.frame) + params
-        }
-        Surface::Torus(t) => {
-            t.frame.origin.length()
-                + (2.0 * t.major_radius.abs() + 3.0 * t.minor_radius.abs()) * frame_scale(&t.frame)
-                + params
-        }
-        _ => {
-            return Err(ExactMeasureError::NonPlanarFace(crate::exact::family(
-                surface,
-            )))
-        }
+    let Surface::BSpline(spline) = surface else {
+        return witness_scale(surface, lo, hi);
     };
+    let scale = spline
+        .control_points
+        .iter()
+        .flatten()
+        .map(|p| p.length())
+        .fold(0.0, Scalar::max);
     if scale.is_finite() {
         Ok(scale)
     } else {
@@ -1134,48 +1067,9 @@ fn patch_scale(surface: &Surface, lo: Point2, hi: Point2) -> Result<Scalar, Exac
     }
 }
 
-/// `M` of the points evaluated on a patch as witnesses: [`patch_scale`]'s,
-/// except for a B-spline (#439).
+/// `M` of the points evaluated on a patch as witnesses (#439).
 fn witness_scale(surface: &Surface, lo: Point2, hi: Point2) -> Result<Scalar, ExactMeasureError> {
-    let Surface::BSpline(spline) = surface else {
-        return patch_scale(surface, lo, hi);
-    };
-    let largest = spline
-        .control_points
-        .iter()
-        .flatten()
-        .map(|p| p.length())
-        .fold(0.0, Scalar::max);
-    let ratio = match &spline.weights {
-        None => 1.0,
-        Some(weights) => {
-            let (mut lo, mut hi) = (Scalar::INFINITY, 0.0_f64);
-            for w in weights.iter().flatten() {
-                if w.is_nan() || *w <= 0.0 {
-                    return Err(ExactMeasureError::NonPlanarFace(
-                        "non-positive-weight B-spline",
-                    ));
-                }
-                lo = lo.min(*w);
-                hi = hi.max(*w);
-            }
-            hi / lo
-        }
-    };
-    let degrees = Scalar::from(spline.u_degree) + Scalar::from(spline.v_degree);
-    // The derivation in the module docs is first order in `L rho eps`.
-    if ratio > 1.0 / (64.0 * degrees.max(1.0) * Scalar::EPSILON) {
-        return Err(ExactMeasureError::NonPlanarFace(
-            "extreme weight ratio B-spline",
-        ));
-    }
-    let levels = degrees + 1.0;
-    let scale = levels * ratio * largest;
-    if scale.is_finite() {
-        Ok(scale)
-    } else {
-        Err(crate::exact::EVALUATION)
-    }
+    surface_point_scale(surface, lo, hi).map_err(|error| scale_error(surface, error))
 }
 
 /// The upper bound reported for witnesses computed `distance` apart.
@@ -1183,20 +1077,16 @@ pub(crate) fn witnessed_upper(distance: Scalar, error: Scalar) -> Scalar {
     distance * (1.0 + RATIO_EPSILONS * Scalar::EPSILON) + error
 }
 
-/// `M` of an edge span, or `None` for a curve family with no bound here.
+/// `M` of an edge span, or `None` for a curve family with no speed bound here. One
+/// that is not finite is infinite, which the side refuses.
 fn span_scale(curve: &Curve3, t0: Scalar, t1: Scalar) -> Option<Scalar> {
-    let t = t0.abs().max(t1.abs());
-    match curve {
-        Curve3::Line(line) => Some(line.origin.length() + t * line.direction.length()),
-        Curve3::Circle(c) => {
-            Some(c.frame.origin.length() + (2.0 + t) * c.radius.abs() * frame_scale(&c.frame))
-        }
-        Curve3::Ellipse(e) => {
-            let (a, b) = (e.semi_axis_x.abs(), e.semi_axis_y.abs());
-            Some(e.frame.origin.length() + (a + b + t * a.max(b)) * frame_scale(&e.frame))
-        }
-        _ => None,
+    if !matches!(
+        curve,
+        Curve3::Line(_) | Curve3::Circle(_) | Curve3::Ellipse(_)
+    ) {
+        return None;
     }
+    Some(curve3_point_scale(curve, t0, t1).unwrap_or(Scalar::INFINITY))
 }
 
 /// An edge span with its enclosing sphere and its midpoint as a witness,
@@ -2288,6 +2178,34 @@ mod tests {
             assert_eq!(verdict(truth + 1e-6), Clearance::Below, "{k}");
             assert_eq!(verdict(truth - 1e-6), Clearance::Above, "{k}");
         }
+    }
+
+    /// An edge span whose scale overflows is refused with its side, not left out of it.
+    #[test]
+    fn an_edge_scale_that_overflows_is_infinite() {
+        use axiolid_curve::{BSplineCurve3, Curve3, KnotSpec, Line3};
+        let line = |x: f64| {
+            Curve3::Line(Line3 {
+                origin: Point3::new(x, 0.0, 0.0),
+                direction: Vec3::X,
+            })
+        };
+        assert_eq!(super::span_scale(&line(3.0), -2.0, 1.0), Some(5.0));
+        assert_eq!(
+            super::span_scale(&line(1e200), 0.0, 1.0),
+            Some(f64::INFINITY)
+        );
+        let spline = Curve3::BSpline(BSplineCurve3 {
+            degree: 1,
+            control_points: vec![Point3::ZERO, Point3::X],
+            knots: vec![0.0, 1.0],
+            multiplicities: vec![2, 2],
+            weights: None,
+            closed: false,
+            self_intersect: None,
+            knot_spec: KnotSpec::Unspecified,
+        });
+        assert_eq!(super::span_scale(&spline, 0.0, 1.0), None);
     }
 
     /// A B-spline's points are summed over `p_u + p_v` levels of de Boor

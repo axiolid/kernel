@@ -169,3 +169,33 @@ is sectioned too. All additions are non-breaking.
   unchanged.
 - `crates/facade/axiolid/src/application.rs`: `Application::section_mesh_request`.
 - `scripts/probe_section_regions_mutants.py`: the mutation probe.
+
+## Amendment 2026-12-23: chains part where the cut meets itself (#479)
+
+A vertex where more than two cut segments meet was refused as a saddle, though the rings of
+a solid's cut had been paired there since #373, and a chain through a pinch that those rings
+would part was refused with the cut regions and joined without them.
+
+- **A solid.** Where its cut meets itself, the chains are the runs of cut segments along the
+  rings ADR 0092 traces, with or without cut regions asked for. A closed chain is a ring, an
+  open one a run of one ring, and none passes a vertex twice. A chain that comes to a pinch at
+  an in-plane region ends there where the ring goes on along the region's edge. This changes
+  one answer that was given before: such a chain ran on through the pinch when no cut regions
+  were asked for, and is two chains now.
+- **A sheet.** It has no inside, but its faces point one way, so around an inner vertex the
+  segments leave and arrive in turn. Each that arrives goes on with the next that leaves
+  clockwise, the rule of ADR 0092: the chains go round what the sheet has above the plane. At
+  the sheet's boundary one may be left over and ends there. A chain that comes back to a
+  vertex is parted into the loop and the rest.
+- **The point stays.** A vertex where more than two segments meet is never dropped as
+  collinear, so all that touch there have it.
+- **Still refused.** `REFUSED_SADDLE_VERTEX` where the segments around the vertex do not take
+  turns or two lie on one ray: the mesh passes through itself.
+- **Rejected.** Pairing a sheet's segments by their order around the vertex in the mesh. For
+  a sheet that does not pass through itself it is the same, and for one that does it gives
+  chains that cross.
+- **Evidence.** 1,500 blocks and 1,500 sheets of random heights of -1, 0 and 1, cut at 0: none
+  is refused, the regions' area is that of the surface above the plane, every chain is a run of
+  one ring, and a sheet's chains are as long as its curve. The conformance suite has the saddle
+  as a sheet and as a solid, decided or refused by name.
+- **Probe.** `scripts/probe_section_saddles_mutants.py`.
