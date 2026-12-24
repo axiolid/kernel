@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.66 (2026-12-24) |
+| Latest release | 0.3.67 (2026-12-24) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,18 +128,11 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.66 (2026-12-24):
+Latest release, 0.3.67 (2026-12-24):
 
 ### Added
 
-- `ReferenceExactCompiler` compiles primitives: block, cylinder, cone, sphere, torus, pyramid and wedge,
-  alone, under rigid placements and as operands of booleans (#559).
-
-### Changed
-
-- The deviation report of a mesh cut from primitives is measured against their exact boolean, as for
-  extruded and revolved operands, where it had no bound. That takes time where faces are doubly curved:
-  a block less a sphere of 0.6 m took 13 s within a millimetre, for a mesh made in 35 ms. Meshes without
-  a report cost what they did.
+- `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,
+  angled pipes, and polylines with a fillet radius or without (#122). A corner beside an arc stays refused.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

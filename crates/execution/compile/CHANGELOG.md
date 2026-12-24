@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.67] - 2026-12-24
+
 ### Added
 
 - `ReferenceExactCompiler` compiles disks swept along chains of segments and arcs: bent bars, stirrups,

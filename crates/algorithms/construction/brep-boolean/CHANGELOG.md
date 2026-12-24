@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-24
+
 ### Fixed
 
 - A torus cut by a plane square to its axis was refused about half of the time where both were turned: a
