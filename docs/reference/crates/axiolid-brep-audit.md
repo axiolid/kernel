@@ -8,7 +8,7 @@ Geometric consistency auditing for exact boundary representations.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-24) |
 | crates.io | [`axiolid-brep-audit`](https://crates.io/crates/axiolid-brep-audit) |
 | Layer | algorithms (`algorithm.repair`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_audit/index.html) · [docs.rs](https://docs.rs/axiolid-brep-audit) |
@@ -30,11 +30,11 @@ Geometric consistency auditing for exact B-reps. It evaluates curves and surface
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-24):
 
-### Added
+### Fixed
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- The end of a pcurve with a parameter of its own is judged by its distance to the edge's end, within the
+  tolerance, and no longer by a millionth of the edge's length whatever the tolerance (#137).
 
 Full history: [`crates/algorithms/repair/brep-audit/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/repair/brep-audit/CHANGELOG.md)

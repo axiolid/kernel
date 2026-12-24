@@ -8,7 +8,7 @@ General exact B-rep booleans over analytic faces (ADR 0075).
 
 | | |
 | --- | --- |
-| Latest release | 0.1.21 (2026-12-24) |
+| Latest release | 0.1.22 (2026-12-24) |
 | crates.io | [`axiolid-brep-boolean`](https://crates.io/crates/axiolid-brep-boolean) |
 | Layer | algorithms (`algorithm.construction`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_brep_boolean/index.html) · [docs.rs](https://docs.rs/axiolid-brep-boolean) |
@@ -62,20 +62,19 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.1.21 (2026-12-24):
+Latest release, 0.1.22 (2026-12-24):
 
 ### Added
 
-- Feature `form`: `blend::blend_edges` rounds or bevels edges of exact solids, straight and circular,
-  convex and concave, with the edges they go on in and the corners between them (#121).
-- `ToleranceDecisionKind::CrossingCylinders`: cylinders read as of one radius with crossing axes.
+- Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
+  walls for a mould (#123, ADR 0120).
+- Feature `form`: `mend::sew` joins loose faces into solids within a tolerance, and `mend::unify` makes
+  one of split faces and edges (#137, ADR 0121).
 
 ### Fixed
 
-- Cylinders of one radius with axes that cross at an angle not exact in `f64` could give an empty
-  intersection. They meet in two ellipses, cut where those cross (#121).
-- A boolean is no longer said to leave nothing where faces cut through each other; it is refused.
-- Surfaces that touch, but for rounding, are read as touching: a plane or cylinder on a torus or ball,
-  a section that touches an edge, and tubes that go on in each other (#121).
+- A boolean of a solid whose shells use faces reversed, as the cavity of a turned profile with a hole
+  does, gave wrong solids without a word (#137).
+- A whole circle on a cone, torus or ball could get a pcurve running the wrong way round (#123).
 
 Full history: [`crates/algorithms/construction/brep-boolean/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/construction/brep-boolean/CHANGELOG.md)

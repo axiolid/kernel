@@ -18,7 +18,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 
 | Crate | Role | Latest release | Description |
 | --- | --- | --- | --- |
-| [`axiolid-brep`](./crates/axiolid-brep) | `representation.composed` | 0.3.8 | Exact analytic B-rep result contracts over neutral topology |
+| [`axiolid-brep`](./crates/axiolid-brep) | `representation.composed` | 0.3.9 | Exact analytic B-rep result contracts over neutral topology |
 | [`axiolid-curve`](./crates/axiolid-curve) | `representation.atomic` | 0.3.13 | Exact, format-neutral curve values: lines, conics, B-splines, natural-equation and elevated curves. |
 | [`axiolid-field`](./crates/axiolid-field) | `representation.sampled` | 0.3.4 | Frame-neutral layered spatial-field values and validated sampling configuration. |
 | [`axiolid-fixtures`](./crates/axiolid-fixtures) | `representation.fixtures` | 0.3.3 | Shared adversarial and degenerate geometry fixtures with provenance |
@@ -52,8 +52,8 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | Crate | Role | Latest release | Description |
 | --- | --- | --- | --- |
 | [`axiolid-arrangement`](./crates/axiolid-arrangement) | `algorithm.planar` | 0.3.3 | Editable planar subdivision with persistent half-edge topology |
-| [`axiolid-brep-audit`](./crates/axiolid-brep-audit) | `algorithm.repair` | 0.3.4 | Geometric consistency auditing for exact boundary representations |
-| [`axiolid-brep-boolean`](./crates/axiolid-brep-boolean) | `algorithm.construction` | 0.1.21 | General exact B-rep booleans over analytic faces (ADR 0075) |
+| [`axiolid-brep-audit`](./crates/axiolid-brep-audit) | `algorithm.repair` | 0.3.5 | Geometric consistency auditing for exact boundary representations |
+| [`axiolid-brep-boolean`](./crates/axiolid-brep-boolean) | `algorithm.construction` | 0.1.22 | General exact B-rep booleans over analytic faces (ADR 0075) |
 | [`axiolid-collide`](./crates/axiolid-collide) | `algorithm.query` | 0.3.3 | Convex collision queries: separating axis, overlap, and separation distance |
 | [`axiolid-constraint2d`](./crates/axiolid-constraint2d) | `algorithm.planar` | 0.1.3 | Apollonius and tangent-circle constructions: circles tangent to three points, lines or circles in any combination |
 | [`axiolid-construct`](./crates/axiolid-construct) | `algorithm.construction` | 0.4.5 | Solid generation: profiles, lofts, sweeps, revolutions and half-space clipping |

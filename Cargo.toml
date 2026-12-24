@@ -90,7 +90,7 @@ axiolid-pointcloud = { path = "crates/representations/discrete/pointcloud", vers
 axiolid-model = { path = "crates/representations/modeling/graph", version = "0.3.20" }
 axiolid-primitive = { path = "crates/representations/analytic/primitive", version = "0.3.3" }
 axiolid-heal = { path = "crates/algorithms/repair/heal", version = "0.3.4" }
-axiolid-brep-audit = { path = "crates/algorithms/repair/brep-audit", version = "0.3.2" }
+axiolid-brep-audit = { path = "crates/algorithms/repair/brep-audit", version = "0.3.5" }
 axiolid-decimate = { path = "crates/algorithms/discrete/decimate", version = "0.3.2" }
 axiolid-decompose = { path = "crates/algorithms/discrete/decompose", version = "0.3.1" }
 axiolid-hidden-lines = { path = "crates/algorithms/discrete/hidden-lines", version = "0.1.8" }
@@ -108,7 +108,7 @@ axiolid-curve = { path = "crates/representations/analytic/curve", version = "0.3
 axiolid-linear = { path = "crates/representations/analytic/linear", version = "0.3.4", default-features = false }
 axiolid-surface = { path = "crates/representations/analytic/surface", version = "0.3.5" }
 axiolid-topology = { path = "crates/representations/topology", version = "0.3.2" }
-axiolid-brep = { path = "crates/representations/brep", version = "0.3.8" }
+axiolid-brep = { path = "crates/representations/brep", version = "0.3.9" }
 axiolid-tessellation-contract = { path = "crates/contracts/operations/tessellate", version = "0.3.3" }
 axiolid-collide = { path = "crates/algorithms/query/collide", version = "0.3.1" }
 axiolid-spatial = { path = "crates/algorithms/query/spatial", version = "0.3.8" }

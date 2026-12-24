@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-24
+
 ### Added
 
 - Feature `form`: `reshape::offset`, `shell` and `draft` move a solid's faces, hollow it and lean its
