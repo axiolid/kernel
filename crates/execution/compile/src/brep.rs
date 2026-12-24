@@ -134,7 +134,7 @@
 //! a trim edge is sampled until its certified chord bound fits, both up to
 //! caps beyond which the bound is reported as it stands.
 
-use self::pole::{fan_rows, pole_ring, split_fan, Fan, UseSamples};
+use self::pole::{fan_rows, notch, off_meridians, pole_ring, split_fan, Fan, UseSamples};
 pub(crate) use self::support::{Support, SupportOracle};
 use axiolid_contracts::{GeomError, GeomResult};
 use axiolid_core::{Point2, Scalar, Vec3};
@@ -1842,6 +1842,7 @@ fn curved_boundary(
         winding_reversed: false,
     };
     let mut rings: Vec<CurvedRing> = Vec::with_capacity(face.bounds.len());
+    let mut open_at_pole: Vec<bool> = Vec::with_capacity(face.bounds.len());
     // Built at the first edge use without a pcurve (#310).
     let mut inverter: Option<inversion::SurfaceInverter<'_>> = None;
     let tau = ctx.tolerance.linear();
@@ -1947,9 +1948,10 @@ fn curved_boundary(
                 "curved bound has fewer than three samples".to_owned(),
             ));
         }
-        let (uv, shared) = pole_ring(state, ctx, surface, bound, uses, face_bound.outer)?;
-        out.uv.extend(uv);
-        out.shared.extend(shared);
+        let ring = pole_ring(state, ctx, surface, bound, uses, face_bound.outer)?;
+        out.uv.extend(ring.uv);
+        out.shared.extend(ring.shared);
+        open_at_pole.push(ring.open_at_pole);
         if face_bound.orientation == Orientation::Reversed {
             out.uv[ring_start..].reverse();
             out.shared[ring_start..].reverse();
@@ -1963,10 +1965,20 @@ fn curved_boundary(
     }
     let outer_index = validate_curved_rings(&rings)?;
     rings.swap(0, outer_index);
+    open_at_pole.swap(0, outer_index);
     out.winding_reversed = rings[0].3;
     let raw_uv = core::mem::take(&mut out.uv);
     let raw_shared = core::mem::take(&mut out.shared);
-    for (index, &(start, end, _, _)) in rings.iter().enumerate() {
+    // The holes that reach a pole go into the outer ring first (#501): the others
+    // follow it.
+    let mut order: Vec<usize> = (0..rings.len()).collect();
+    order.sort_by_key(|&index| index > 0 && !open_at_pole[index]);
+    for (index, (start, end, _, _)) in order.into_iter().map(|index| (index, rings[index])) {
+        if open_at_pole[index] {
+            let chain = (raw_uv[start..end].to_vec(), raw_shared[start..end].to_vec());
+            notch((&mut out.uv, &mut out.shared), chain, surface.periods().0)?;
+            continue;
+        }
         let outer_anchor = if index == 0 {
             None
         } else {
@@ -2179,7 +2191,16 @@ fn append_curved_face(
         .iter()
         .map(|p| [p[0] * metric.0, p[1] * metric.1])
         .collect();
-    let indices = delaunay_flips(&scaled, indices, &ring_edges);
+    let mut indices = delaunay_flips(&scaled, indices, &ring_edges);
+    if surface.pole_kind().is_some() {
+        let tau = ctx.tolerance.linear();
+        let poles: Vec<bool> = boundary
+            .uv
+            .iter()
+            .map(|&p| surface.is_pole(p, tau))
+            .collect();
+        off_meridians(&boundary.uv, &poles, &mut indices, &ring_edges);
+    }
 
     let boundary_edges = local_boundary_edges(boundary.uv.len(), &boundary.hole_starts)?;
     let mut triangles = Vec::with_capacity(indices.len() / 3);

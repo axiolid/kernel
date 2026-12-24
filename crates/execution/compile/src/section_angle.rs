@@ -1,5 +1,5 @@
-//! A boolean's curved operand meshed by the angle it meets a plane at
-//! (#380, ADR 0080).
+//! A boolean's curved operand meshed by the angle it meets the other at
+//! (#380, #505, ADR 0080).
 //!
 //! The mesh cut of two faceted operands moves the cut by the operands'
 //! chord sag over the sine of the angle their surfaces meet at: where a
@@ -8,13 +8,25 @@
 //! intersected with a bent tube of #378 reports 1.0116e-3 against a budget
 //! of 1e-3). So a curved operand is meshed at its chord budget times `s`,
 //! the sine of the smallest angle at which it meets a **plane** face of the
-//! other operand along their section.
+//! other operand along their section. Where two curved faces meet at an angle
+//! `theta`, both are off, and the cut moves by up to their common sag over
+//! `sin(theta / 2)`: both operands take that for `s` (#505).
 //!
 //! - **Closed forms.** `s` comes from a plane against a cylinder, cone,
 //!   sphere or torus ([`plane_section_sine`]), over the curved face's
 //!   parameter box where it matters (a cylinder's or cone's axial range, a
 //!   torus's angle about its axis). Every other family has no form and
 //!   contributes nothing.
+//! - **Two curved faces** of these families have no closed form for the angle.
+//!   [`curved_section_angle`] searches parts of the one's parameter box, the least
+//!   possible angle first. A part goes when it cannot meet the other face: it is
+//!   within a radius of its middle, and that must reach the other. What is left
+//!   meets it at no less than the angle of the two normals at the middle, less
+//!   what the one turns by over the part and the other within that radius, so
+//!   whatever part is next bounds the angle along the whole section from below,
+//!   and the search ends at the first small enough. Faces on one surface have no
+//!   section, and two that reach into each other by no more than the tolerance
+//!   only touch ([`shallow_curved`]).
 //! - **Which faces.** The surfaces come from the operands' **leaves**,
 //!   compiled exactly in their own frames (never the exact boolean) and
 //!   placed by the chain of instances above them, plus the planes of
@@ -49,8 +61,8 @@
 //!   whether a deviation report is requested, so the mesh does not.
 //!
 //! This is an accuracy measure, not a certificate: the boolean's report
-//! still measures, and a pair with no closed form (two curved faces, an
-//! elliptical cylinder, a B-spline, an authored mesh) or a contact grazing
+//! still measures, and a pair with no closed form (an elliptical cylinder, a
+//! B-spline, an authored mesh) or a contact grazing
 //! below the floor (about 14.5 degrees) can still miss the budget and
 //! reports so. Anything unreadable (a leaf the exact compiler refuses, a
 //! chain that is not rigid) contributes nothing and never refuses the
@@ -143,9 +155,10 @@ pub(crate) fn operand_factors(
     let left = inventory(graph, *left, options, leaves);
     let right = inventory(graph, *right, options, leaves);
     let reach = options.tolerance().linear();
+    let both = curved_factor(&left, &right, reach);
     Factors {
-        left: factor(&left, &right, reach),
-        right: factor(&right, &left, reach),
+        left: factor(&left, &right, reach).min(both),
+        right: factor(&right, &left, reach).min(both),
         flush: flush(&left, &right, *operator),
     }
 }
@@ -326,6 +339,351 @@ fn factor(curved: &[Face], other: &[Face], reach: Scalar) -> Scalar {
         }
     }
     least.map_or(1.0, quantized)
+}
+
+/// The factor of both operands for where a curved face of one meets a curved
+/// face of the other (#505): [`quantized`] of `sin(theta / 2)`, `theta` the least
+/// angle over the pairs, or `1` with none.
+fn curved_factor(left: &[Face], right: &[Face], reach: Scalar) -> Scalar {
+    let mut least: Option<Scalar> = None;
+    for a in left {
+        let Some(part) = Part::of(a) else { continue };
+        for b in right {
+            let Some(other) = Part::of(b) else { continue };
+            if !a.meets(b, reach)
+                || one_surface(part.surface, other.surface)
+                || shallow_curved(&part, &other, reach)
+            {
+                continue;
+            }
+            if let Some(angle) = curved_section_angle(part, other) {
+                least = Some(least.map_or(angle, |t| t.min(angle)));
+            }
+        }
+    }
+    least.map_or(1.0, |angle| quantized((0.5 * angle).sin()))
+}
+
+/// A part of a curved face's parameter box.
+#[derive(Debug, Clone, Copy)]
+struct Part<'a> {
+    surface: &'a Surface,
+    lo: Point2,
+    hi: Point2,
+}
+
+/// What a part is judged by.
+struct Reading {
+    /// The surface's point and unit normal at the part's middle.
+    at: Point3,
+    normal: Vec3,
+    /// How far the part's points are from the middle's at most.
+    radius: Scalar,
+    /// The angle its normals turn from the middle's at most.
+    turn: Scalar,
+}
+
+impl<'a> Part<'a> {
+    fn of(face: &'a Face) -> Option<Self> {
+        let Shape::Curved { surface, lo, hi } = &face.shape else {
+            return None;
+        };
+        Some(Self {
+            surface,
+            lo: lo.min(*hi),
+            hi: lo.max(*hi),
+        })
+    }
+
+    /// The partials of these families are at right angles, so a point is at
+    /// most as far from the middle as the way there along both, and their unit
+    /// normals turn by at most one radian per radian of either angle; along a
+    /// straight generator they do not turn.
+    fn read(&self) -> Option<Reading> {
+        let (middle, half) = ((self.lo + self.hi) * 0.5, (self.hi - self.lo) * 0.5);
+        let (across, along, turn) = match self.surface {
+            Surface::Cylinder(c) => (c.radius.abs(), 1.0, half.x),
+            Surface::Cone(c) => {
+                let (slope, cos) = (c.semi_angle.tan(), c.semi_angle.cos());
+                let widest = [self.lo.y, self.hi.y]
+                    .map(|v| (c.radius + v * slope).abs())
+                    .into_iter()
+                    .fold(0.0, Scalar::max);
+                (widest, 1.0 / cos.abs(), half.x)
+            }
+            Surface::Sphere(s) => (s.radius.abs(), s.radius.abs(), half.length()),
+            Surface::Torus(t) => (
+                t.major_radius.abs() + t.minor_radius.abs(),
+                t.minor_radius.abs(),
+                half.length(),
+            ),
+            _ => return None,
+        };
+        let at = axiolid_reference::surface::evaluate(self.surface, middle.x, middle.y).ok()?;
+        let (du, dv) =
+            axiolid_reference::surface::partials(self.surface, middle.x, middle.y).ok()?;
+        Some(Reading {
+            at,
+            normal: du.cross(dv).try_normalize()?,
+            radius: (across * half.x).hypot(along * half.y),
+            turn,
+        })
+    }
+
+    /// The halves across the longer side, by how far the surface runs along it.
+    fn halves(&self, reading: &Reading) -> [Self; 2] {
+        let size = self.hi - self.lo;
+        let (du, dv) = axiolid_reference::surface::partials(
+            self.surface,
+            0.5 * (self.lo.x + self.hi.x),
+            0.5 * (self.lo.y + self.hi.y),
+        )
+        .map_or((1.0, 1.0), |(du, dv)| (du.length(), dv.length()));
+        // A long straight wall is cut to its width; past that its turn counts.
+        let axis = usize::from(dv * size.y > du * size.x && dv * size.y > 0.1 * reading.radius);
+        let middle = 0.5 * (self.lo[axis] + self.hi[axis]);
+        let (mut low, mut high) = (*self, *self);
+        low.hi[axis] = middle;
+        high.lo[axis] = middle;
+        [low, high]
+    }
+}
+
+/// How far `p` is from a surface of these families, negative within it. The
+/// whole surface is meant, so a face of it is at least as far.
+fn signed_distance(surface: &Surface, p: Point3) -> Option<Scalar> {
+    let local = |frame: &Frame3| {
+        let d = p - frame.origin;
+        let z = d.dot(frame.z);
+        ((d - frame.z * z).length(), z)
+    };
+    Some(match surface {
+        Surface::Cylinder(c) => local(&c.frame).0 - c.radius.abs(),
+        Surface::Cone(c) => {
+            let (rho, z) = local(&c.frame);
+            let (sin, cos) = c.semi_angle.sin_cos();
+            // To the nearer nappe's generator, past the apex too: at most the
+            // distance, which is all that is asked of it.
+            (rho - (c.radius + z * sin / cos).abs()) * cos.abs()
+        }
+        Surface::Sphere(s) => p.distance(s.frame.origin) - s.radius.abs(),
+        Surface::Torus(t) => {
+            let (rho, z) = local(&t.frame);
+            (rho - t.major_radius).hypot(z) - t.minor_radius
+        }
+        _ => return None,
+    })
+}
+
+/// The angle by which directions from a point can differ over a ball of `radius`
+/// about something `far` from it.
+fn seen(radius: Scalar, far: Scalar) -> Scalar {
+    if radius < far {
+        (radius / far).asin()
+    } else {
+        core::f64::consts::PI
+    }
+}
+
+/// The normal of the face `part` near `p`, and how much it may differ from that
+/// at any point of the face within `radius` of `p`; `None` where the face has no
+/// such point.
+fn normal_near(part: &Part<'_>, p: Point3, radius: Scalar) -> Option<(Vec3, Scalar)> {
+    let room = radius * (1.0 + SLACK);
+    if signed_distance(part.surface, p)?.abs() > room {
+        return None;
+    }
+    let frame = match part.surface {
+        Surface::Cylinder(c) => &c.frame,
+        Surface::Cone(c) => &c.frame,
+        Surface::Sphere(s) => &s.frame,
+        Surface::Torus(t) => &t.frame,
+        _ => return None,
+    };
+    let d = p - frame.origin;
+    let z = d.dot(frame.z);
+    let flat = d - frame.z * z;
+    let rho = flat.length();
+    let out = flat.try_normalize().unwrap_or(frame.x);
+    // Off the box along a parameter by more than the ball reaches there.
+    let off = |x: Scalar, (lo, hi): (Scalar, Scalar), turns: bool, room: Scalar| {
+        if turns {
+            let past = (x - 0.5 * (lo + hi) + core::f64::consts::PI).rem_euclid(TAU)
+                - core::f64::consts::PI;
+            past.abs() > 0.5 * (hi - lo) + room
+        } else {
+            x < lo - room || x > hi + room
+        }
+    };
+    let round = seen(radius, rho);
+    let ((foot, turns), size) = (parameters(part.surface, p)?, (part.lo, part.hi));
+    if off(foot.x, (size.0.x, size.1.x), true, round) {
+        return None;
+    }
+    let heights = (size.0.y, size.1.y);
+    let (normal, turn) = match part.surface {
+        Surface::Cylinder(_) => {
+            if off(foot.y, heights, false, room) {
+                return None;
+            }
+            (out, round)
+        }
+        Surface::Cone(c) => {
+            if off(foot.y, heights, false, room) {
+                return None;
+            }
+            let (sin, cos) = c.semi_angle.sin_cos();
+            // A normal leaning by the cone's angle turns less than its radius.
+            (out * cos - frame.z * sin, round)
+        }
+        Surface::Sphere(_) => {
+            let far = d.length();
+            let round = seen(radius, far);
+            if off(foot.y, heights, false, round) {
+                return None;
+            }
+            (d.try_normalize().unwrap_or(frame.z), round)
+        }
+        Surface::Torus(t) => {
+            // The nearest point of the ring moves by its radius times the turn
+            // about the axis, and the way from it by the ball and that.
+            let ring = frame.origin + out * t.major_radius;
+            let moved = t.major_radius * round.min(core::f64::consts::PI);
+            let far = p.distance(ring);
+            let round = seen(radius + moved, far);
+            if off(foot.y, heights, turns, round) {
+                return None;
+            }
+            ((p - ring).try_normalize().unwrap_or(frame.z), round)
+        }
+        _ => return None,
+    };
+    Some((normal, turn))
+}
+
+/// Parts looked at before the search returns what it has.
+const PARTS: usize = 4000;
+
+/// How far below the least angle the search may end, in radians.
+const RESOLUTION: Scalar = 0.04;
+
+/// A lower bound on the angle, at most a right one, at which two curved faces
+/// meet along their section, near it where the search ends by itself; `None`
+/// where they do not meet.
+fn curved_section_angle(a: Part<'_>, b: Part<'_>) -> Option<Scalar> {
+    struct Open<'a> {
+        angle: Scalar,
+        turn: Scalar,
+        order: usize,
+        part: Part<'a>,
+        reading: Reading,
+    }
+    impl PartialEq for Open<'_> {
+        fn eq(&self, other: &Self) -> bool {
+            self.cmp(other).is_eq()
+        }
+    }
+    impl Eq for Open<'_> {}
+    impl PartialOrd for Open<'_> {
+        fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Open<'_> {
+        // The least angle is the greatest, of those the finest; ties by the order
+        // of making.
+        fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+            other
+                .angle
+                .total_cmp(&self.angle)
+                .then(other.turn.total_cmp(&self.turn))
+                .then(other.order.cmp(&self.order))
+        }
+    }
+    let open = |part: Part<'_>, order: usize| {
+        let reading = part.read()?;
+        let (normal, turn) = normal_near(&b, reading.at, reading.radius)?;
+        let between = reading
+            .normal
+            .cross(normal)
+            .length()
+            .atan2(reading.normal.dot(normal).abs());
+        let turn = turn + reading.turn;
+        // The way from the middle to a point of the part leans off its tangent
+        // plane by no more than the part turns, so the distance to the other
+        // surface, whose gradient is its normal, changes no faster than this: a
+        // part running along the other is told from one that meets it.
+        let steepest = (between + turn).min(core::f64::consts::FRAC_PI_2).sin();
+        if signed_distance(b.surface, reading.at)?.abs() > reading.radius * steepest * (1.0 + SLACK)
+        {
+            return None;
+        }
+        Some(((between - turn).max(0.0), turn, order, reading))
+    };
+    let mut heap = std::collections::BinaryHeap::new();
+    let mut parts = vec![a];
+    for looked in 0.. {
+        for part in parts {
+            if let Some((angle, turn, order, reading)) = open(part, heap.len() + looked) {
+                heap.push(Open {
+                    angle,
+                    turn,
+                    order,
+                    part,
+                    reading,
+                });
+            }
+        }
+        let next = heap.pop()?;
+        if next.turn <= RESOLUTION || looked >= PARTS {
+            return Some(next.angle);
+        }
+        parts = next.part.halves(&next.reading).to_vec();
+    }
+    None
+}
+
+/// Samples along each parameter that tell how far two curved faces reach into
+/// each other.
+const DEPTHS: usize = 48;
+
+/// Whether two curved faces only touch, as a plane that only touches one does
+/// ([`shallow_reach`]): over the samples of either that lie beside the other, one
+/// side of it is reached by no more than `reach`. A crossing narrower than the
+/// samples is taken for a touch, and keeps the chord it has.
+fn shallow_curved(a: &Part<'_>, b: &Part<'_>, reach: Scalar) -> bool {
+    let one_side = |a: &Part<'_>, b: &Part<'_>| {
+        let (mut out, mut into) = (0.0_f64, 0.0_f64);
+        let size = b.hi - b.lo;
+        for k in 0..=DEPTHS * (DEPTHS + 2) {
+            let (i, j) = (k % (DEPTHS + 1), k / (DEPTHS + 1));
+            let t = Vec2::new(i as Scalar, j as Scalar) / DEPTHS as Scalar;
+            let at = a.lo + (a.hi - a.lo) * t;
+            let Ok(p) = axiolid_reference::surface::evaluate(a.surface, at.x, at.y) else {
+                continue;
+            };
+            let Some((foot, turns)) = parameters(b.surface, p) else {
+                continue;
+            };
+            let within = |x: Scalar, lo: Scalar, size: Scalar, turns: bool| {
+                let along = if turns {
+                    (x - lo).rem_euclid(TAU)
+                } else {
+                    x - lo
+                };
+                (0.0..=size).contains(&along)
+            };
+            if !within(foot.x, b.lo.x, size.x, true) || !within(foot.y, b.lo.y, size.y, turns) {
+                continue;
+            }
+            if let Some(d) = signed_distance(b.surface, p) {
+                out = out.max(d);
+                into = into.max(-d);
+            }
+        }
+        out.min(into) <= reach
+    };
+    one_side(a, b) && one_side(b, a)
 }
 
 /// `s` as a chord factor: rounded down to a multiple of `1 / GRID`, at
@@ -2309,5 +2667,278 @@ mod tests {
         let root = g.boolean(a, b, BooleanOperator::Union);
         let graph = g.finish(root);
         assert_eq!(factors(&graph, root), Factors::ONE);
+    }
+
+    fn frame_of(origin: Point3, z: Vec3) -> Frame3 {
+        let z = z.normalize();
+        let x = z.any_orthonormal_vector();
+        Frame3 {
+            origin,
+            x,
+            y: z.cross(x),
+            z,
+        }
+    }
+
+    /// The least angle of the two whole surfaces over the boxes, along their
+    /// section: found on the first one, line by line of either parameter, by
+    /// bisection of the distance to the second.
+    fn sampled_angle(a: &Part<'_>, b: &Part<'_>) -> Option<Scalar> {
+        const N: usize = 400;
+        let at = |p: Point2| axiolid_reference::surface::evaluate(a.surface, p.x, p.y).unwrap();
+        let normal = |surface: &Surface, p: Point2| {
+            let (du, dv) = axiolid_reference::surface::partials(surface, p.x, p.y).unwrap();
+            du.cross(dv).normalize()
+        };
+        let mut least: Option<Scalar> = None;
+        let size = a.hi - a.lo;
+        for axis in 0..2 {
+            for i in 0..=N {
+                let along = |t: Scalar| {
+                    let fixed = Scalar::from(i as u32) / N as Scalar;
+                    let t = if axis == 0 {
+                        Vec2::new(t, fixed)
+                    } else {
+                        Vec2::new(fixed, t)
+                    };
+                    a.lo + size * t
+                };
+                let gap = |t: Scalar| signed_distance(b.surface, at(along(t))).unwrap();
+                for j in 0..N {
+                    let (mut lo, mut hi) =
+                        (j as Scalar / N as Scalar, (j + 1) as Scalar / N as Scalar);
+                    if (gap(lo) > 0.0) == (gap(hi) > 0.0) {
+                        continue;
+                    }
+                    let first = gap(lo) > 0.0;
+                    for _ in 0..50 {
+                        let middle = 0.5 * (lo + hi);
+                        if (gap(middle) > 0.0) == first {
+                            lo = middle;
+                        } else {
+                            hi = middle;
+                        }
+                    }
+                    let p = along(lo);
+                    let (q, _) = parameters(b.surface, at(p)).unwrap();
+                    if q.y < b.lo.y || q.y > b.hi.y {
+                        continue;
+                    }
+                    let (n, m) = (normal(a.surface, p), normal(b.surface, q));
+                    let angle = n.cross(m).length().atan2(n.dot(m).abs());
+                    least = Some(least.map_or(angle, |l| l.min(angle)));
+                }
+            }
+        }
+        least
+    }
+
+    /// A turn of a cylinder, two long either way.
+    fn whole(surface: &Surface) -> Part<'_> {
+        Part {
+            surface,
+            lo: Point2::new(0.0, -2.0),
+            hi: Point2::new(TAU, 2.0),
+        }
+    }
+
+    /// Against the sampled section, for every pair of families, at random places
+    /// and sizes: never above the least angle along it, and close below it. No
+    /// section, no angle, but for surfaces a hair from one.
+    #[test]
+    fn curved_faces_meet_at_no_less_than_the_angle_found() {
+        use axiolid_surface::{Cone, Cylinder, Sphere, Torus};
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as Scalar / (1_u64 << 53) as Scalar
+        };
+        let (mut met, mut close, mut missed) = (0, 0, 0);
+        for round in 0..80 {
+            let mut make = |family: usize, near: Vec3| {
+                let mut vector = || Vec3::new(random(), random(), random()) * 2.0 - Vec3::ONE;
+                let frame = frame_of(near + vector() * 0.3, vector());
+                let r = 0.2 + 0.3 * random();
+                let turn = (0.0, TAU);
+                let (surface, v) = match family {
+                    0 => (
+                        Surface::Cylinder(Cylinder { frame, radius: r }),
+                        (-1.0, 1.0),
+                    ),
+                    1 => (
+                        Surface::Cone(Cone {
+                            frame,
+                            radius: r,
+                            semi_angle: 0.3,
+                        }),
+                        (-0.5, 0.8),
+                    ),
+                    2 => (Surface::Sphere(Sphere { frame, radius: r }), (-1.5, 1.5)),
+                    _ => (
+                        Surface::Torus(Torus {
+                            frame,
+                            major_radius: 2.5 * r,
+                            minor_radius: r,
+                        }),
+                        turn,
+                    ),
+                };
+                (surface, Point2::new(turn.0, v.0), Point2::new(turn.1, v.1))
+            };
+            let (sa, la, ha) = make(round % 4, Vec3::ZERO);
+            let (sb, lb, hb) = make(round / 4 % 4, Vec3::X * 0.4);
+            let a = Part {
+                surface: &sa,
+                lo: la,
+                hi: ha,
+            };
+            let b = Part {
+                surface: &sb,
+                lo: lb,
+                hi: hb,
+            };
+            let found = curved_section_angle(a, b);
+            let Some(sampled) = sampled_angle(&a, &b) else {
+                missed += usize::from(found.is_none());
+                continue;
+            };
+            let found = found.unwrap_or_else(|| panic!("{round}: no angle, sampled {sampled}"));
+            assert!(found <= sampled + 1e-9, "{round}: {found} above {sampled}");
+            close += usize::from(found >= sampled - 0.1);
+            met += 1;
+        }
+        // Where the faces pass each other by less than the parts it ends at, the
+        // search takes them for meeting: below the angle, and rare.
+        eprintln!("{met} met, {close} close, {missed} missed");
+        assert!(met > 40 && 10 * close > 9 * met, "{met} {close}");
+        // Closed forms: cylinders of equal radii crossing square touch where both
+        // are farthest from their axes' plane; of unequal ones the least angle is at
+        // the thin one's sides, `acos(r / R)`.
+        let cylinder = |z: Vec3, radius: Scalar| {
+            Surface::Cylinder(Cylinder {
+                frame: frame_of(Point3::ZERO, z),
+                radius,
+            })
+        };
+        let (upright, thin, thick) = (
+            cylinder(Vec3::Z, 0.5),
+            cylinder(Vec3::X, 0.2),
+            cylinder(Vec3::X, 0.5),
+        );
+        let angle = curved_section_angle(whole(&upright), whole(&thin)).unwrap();
+        assert!(
+            (0.4_f64.acos() - RESOLUTION..=0.4_f64.acos()).contains(&angle),
+            "{angle}"
+        );
+        assert!(curved_section_angle(whole(&upright), whole(&thick)).unwrap() < 0.01);
+        // A rod that ends before the post, and the half of the post it passes by.
+        let beyond = Part {
+            lo: Point2::new(0.0, 0.8),
+            ..whole(&thin)
+        };
+        assert_eq!(curved_section_angle(whole(&upright), beyond), None);
+        assert_eq!(curved_section_angle(beyond, whole(&upright)), None);
+        let Surface::Cylinder(post) = &upright else {
+            unreachable!()
+        };
+        let toward = Vec3::X.dot(post.frame.y).atan2(Vec3::X.dot(post.frame.x));
+        let beside = Part {
+            lo: Point2::new(toward + 0.6, -2.0),
+            hi: Point2::new(toward + 2.5, 2.0),
+            ..whole(&upright)
+        };
+        assert_eq!(curved_section_angle(whole(&thin), beside), None);
+    }
+
+    /// A thin rod into a wall so slightly round that only the rod's own normals turn:
+    /// the angle is held to the sampled one all the same, from either side.
+    #[test]
+    fn curved_faces_of_very_different_size_meet_at_their_angle() {
+        use axiolid_surface::Cylinder;
+        let wall = Surface::Cylinder(Cylinder {
+            frame: frame_of(Vec3::X * 50.0, Vec3::Z),
+            radius: 50.0,
+        });
+        let face = Part {
+            surface: &wall,
+            lo: Point2::new(0.0, -2.0),
+            hi: Point2::new(TAU, 2.0),
+        };
+        for lean in [0.2_f64, 0.7, 1.1] {
+            let rod = Surface::Cylinder(Cylinder {
+                frame: frame_of(Point3::ZERO, Vec3::new(lean.cos(), 0.0, lean.sin())),
+                radius: 0.1,
+            });
+            // The wall is a plane to a part in a thousand here, and the rod's
+            // normals lean at most by the lean itself from it.
+            let want = core::f64::consts::FRAC_PI_2 - lean;
+            for angle in [
+                curved_section_angle(whole(&rod), face),
+                curved_section_angle(face, whole(&rod)),
+            ] {
+                let angle = angle.expect("they cross");
+                assert!(angle <= want + 2e-3, "{lean}: {angle} above {want}");
+                assert!(angle >= want - 0.1, "{lean}: {angle} far below {want}");
+            }
+        }
+    }
+
+    /// Both operands take the sine of half the angle: a rod of 0.2 square through a
+    /// post of 0.5 is met at `acos(0.4)` at the least.
+    #[test]
+    fn two_curved_faces_take_half_their_angle() {
+        use axiolid_surface::Cylinder;
+        let face = |z: Vec3, radius: Scalar| Face {
+            shape: Shape::Curved {
+                surface: Surface::Cylinder(Cylinder {
+                    frame: frame_of(Point3::ZERO, z),
+                    radius,
+                }),
+                lo: Point2::new(0.0, -2.0),
+                hi: Point2::new(TAU, 2.0),
+            },
+            ball: None,
+            outward: true,
+        };
+        let (post, rod) = (face(Vec3::Z, 0.5), face(Vec3::X, 0.2));
+        let factor = curved_factor(&[post], &[rod], 1e-6);
+        let half = 0.5 * 0.4_f64.acos();
+        assert!(
+            factor <= half.sin() && factor >= (half - 0.5 * RESOLUTION).sin() - 1.0 / GRID,
+            "{factor} {}",
+            half.sin()
+        );
+    }
+
+    /// Surfaces that only touch, from outside, from inside and along a line, are
+    /// told from ones that cross.
+    #[test]
+    fn curved_faces_that_touch_are_no_section() {
+        use axiolid_surface::Cylinder;
+        let post = Surface::Cylinder(Cylinder {
+            frame: frame_of(Point3::ZERO, Vec3::Z),
+            radius: 0.5,
+        });
+        for (axis, radius, at) in [
+            (Vec3::Z, 0.3, 0.8),
+            (Vec3::Z, 0.3, 0.2),
+            (Vec3::Y, 0.3, 0.8),
+            (Vec3::new(0.0, 1.0, 1.0), 0.3, 0.8),
+        ] {
+            for (into, shallow) in [(0.0, true), (5e-7, true), (0.01, false)] {
+                let into = if at < 0.5 { -into } else { into };
+                let other = Surface::Cylinder(Cylinder {
+                    frame: frame_of(Vec3::X * (at - into), axis),
+                    radius,
+                });
+                assert_eq!(
+                    shallow_curved(&whole(&post), &whole(&other), 1e-6),
+                    shallow,
+                    "{axis:?} {at} {into}"
+                );
+            }
+        }
     }
 }

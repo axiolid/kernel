@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.56 (2026-12-23) |
+| Latest release | 0.3.57 (2026-12-23) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,15 +128,25 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.56 (2026-12-23):
+Latest release, 0.3.57 (2026-12-23):
 
 ### Added
 
-- `DeviationReport::disagreement`: how far from the operands' surfaces the mesh
-  and the exact solid can disagree about a point. It needs no exact result, so
-  booleans the exact compiler refuses and ones with B-spline faces have it too
-  (#513).
-- `DeviationReport::two_sided` for booleans whose exact result has elliptical
-  cylinders, as a round opening extruded obliquely leaves (#514).
+- Faces over swept and ruled surfaces whose edges carry no pcurves are certified
+  where they end at or cross a corner of the swept curve. They were unbounded by
+  name (#498, ADR 0110).
+- Holes that reach a pole of a curved face are cut out of it, where they were
+  refused by name (#501, ADR 0112).
+
+### Fixed
+
+- A face with a pole, a seam and a hole is a manifold: the triangles between two
+  samples of the seam and the pole are gone (#501).
+
+### Changed
+
+- A boolean of two curved operands meshes both by the angle they meet at, so pipe
+  tees and oblique branches keep to the chord budget; they missed it by up to three
+  times and have about twice the triangles now (#505, ADR 0080).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

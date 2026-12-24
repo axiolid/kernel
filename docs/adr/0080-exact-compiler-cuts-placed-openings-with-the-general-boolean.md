@@ -1275,3 +1275,31 @@ search from the mesh to the exact result.
 - **Tests and probe.** `foot.rs` holds the ellipse to a brute-force distance over
   round, long and flat ones; the oblique slab of `tests/boolean_deviation.rs`
   reports both directions; `scripts/probe_foot_mutants.py` has its mutants.
+
+## Amendment 2026-12-23: two curved operands (#505)
+
+#380 meshed a curved operand by the angle it meets the *planes* of the other at. A
+pipe through a pipe kept its chord and missed the budget: crossing cylinders of
+radii 0.5 and 0.2 reported up to 1.5 budgets at a right angle and 2.9 at 35 degrees.
+
+- **The factor.** Where both surfaces are off by a sag `e`, the cut is where the two
+  displaced surfaces meet: up to `e / sin(theta / 2)` from the exact one, `theta`
+  the acute angle between them. Both operands take `sin(theta / 2)`, floored at a
+  quarter as before.
+- **The angle.** The section of two quadrics or tori needs no curve for this. Parts
+  of one face's parameter box are searched, the least possible angle first: a
+  part's normals turn by its size, and the other surface's near it by what a ball of
+  the part's radius spans seen from its axis (or centre, or ring), both in closed
+  form. A part goes when the other face cannot reach it, to second order, so a near
+  miss of almost parallel faces is told from a crossing. The next part's angle bounds
+  the whole section's from below wherever the search stops.
+- **No pair:** faces on one surface (`flush` has them), and faces that reach into
+  each other by no more than the tolerance, which only touch.
+- **Results.** Twenty-four crossings (radii 0.5 against 0.2 and 0.45, square and at 35
+  degrees, centred and off, every operator) are within the budget both ways, at about
+  twice the triangles. An I-beam's hole through its root fillets is such a pair too.
+- **Still at the plain chord:** elliptical cylinders, B-spline surfaces and authored
+  meshes; a contact below the floor (29 degrees between two curved faces) can miss.
+- **Tests and probe.** `section_angle.rs` holds the search to sampled sections of
+  every pair of families; `tests/boolean_deviation.rs` the crossings;
+  `scripts/probe_section_angle_mutants.py`.

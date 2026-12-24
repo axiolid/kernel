@@ -272,6 +272,19 @@ impl<'a> SupportOracle<'a> {
         Some(Self { kind, breaks })
     }
 
+    /// The first break strictly inside the parameter box: its axis (`0` for `u`)
+    /// and its parameter. `None` for a box with no break in it.
+    pub(crate) fn first_break(&self, lo: Point2, hi: Point2) -> Option<(usize, Scalar)> {
+        [(0, lo.x, hi.x), (1, lo.y, hi.y)]
+            .into_iter()
+            .find_map(|(axis, lo, hi)| {
+                let breaks = &self.breaks[axis];
+                let (lo, hi) = (on_break(breaks, lo), on_break(breaks, hi));
+                let inside = breaks.iter().find(|&&b| lo < b && b < hi)?;
+                Some((axis, *inside))
+            })
+    }
+
     /// The bounds over the parameter box, or `None` when it has none.
     pub(crate) fn bounds(&self, u: (Scalar, Scalar), v: (Scalar, Scalar)) -> Option<SurfaceBounds> {
         let snapped = |axis: usize, (lo, hi): (Scalar, Scalar)| {

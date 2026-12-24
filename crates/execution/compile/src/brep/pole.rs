@@ -22,8 +22,10 @@
 //! second half at `u + pi`, not back at `0`); two poles without that, on a
 //! periodic `u`, joined by one seam whose samples the two chains use once
 //! each way, are one full turn; anything else is refused (P2). A row narrower than the
-//! angular tolerance is no row, one wider than a period is invalid (P3), and
-//! a hole reaching a pole is refused (P4) (I3). A row copies the `u` of the
+//! angular tolerance is no row, one wider than a period is invalid (P3). A
+//! hole reaching a pole is a notch in the outer ring's row there and is cut
+//! out of it ([`notch`], #501); one that is none is refused (P4) (I3). A row
+//! copies the `u` of the
 //! ring's one run of samples at one `v` spanning it (a rim), bit for bit,
 //! so the face stays a lattice; otherwise it is uniform, no step above an
 //! eighth of a period or the surface's bend along `u` allows (I4).
@@ -114,6 +116,15 @@ impl UseSamples {
     }
 }
 
+/// One ring's samples and their mesh vertices.
+pub(super) struct Ring {
+    pub(super) uv: Vec<Point2>,
+    pub(super) shared: Vec<u32>,
+    /// A hole that leaves a pole and comes back to it, both ends given and
+    /// nothing between them: [`notch`] cuts it out of the outer ring.
+    pub(super) open_at_pole: bool,
+}
+
 /// The uses between two pole junctions of a ring, in ring order.
 struct Chain {
     uses: Vec<UseSamples>,
@@ -195,8 +206,8 @@ fn sides_refusal() -> GeomError {
 /// runs from the chain's end back to its start; with several, every chain
 /// anchored, the rows run as the pcurves place them; two poles without
 /// that, on a periodic `u`, close only as one full turn; anything else is
-/// refused (P2). A row wider than one period is invalid (P3), and a hole
-/// reaching a pole is refused (P4).
+/// refused (P2). A row wider than one period is invalid (P3). A hole
+/// reaching a pole is left open there, for [`notch`].
 pub(super) fn pole_ring(
     state: &mut CurvedMeshState<'_>,
     ctx: &FaceContext<'_>,
@@ -204,7 +215,7 @@ pub(super) fn pole_ring(
     bound: &mut FaceBound<'_>,
     uses: Vec<UseSamples>,
     outer: bool,
-) -> GeomResult<(Vec<Point2>, Vec<u32>)> {
+) -> GeomResult<Ring> {
     let count = uses.len();
     let junctions: Vec<bool> = (0..count)
         .map(|j| uses[j].at_pole[1] && uses[(j + 1) % count].at_pole[0])
@@ -225,16 +236,12 @@ pub(super) fn pole_ring(
             uv.extend_from_slice(&use_.params[..n]);
             shared.extend_from_slice(&use_.shared[..n]);
         }
-        return Ok((uv, shared));
-    };
-    if !outer {
-        // TODO(#501): a hole whose trim reaches a pole.
-        return Err(GeomError::UnsupportedInput {
-            backend: crate::BACKEND_ID,
-            operation: axiolid_contracts::Operation::Tessellation,
-            input: "a hole of a curved B-rep face whose trim reaches a pole",
+        return Ok(Ring {
+            uv,
+            shared,
+            open_at_pole: false,
         });
-    }
+    };
     // Chains in ring order, starting after the first pole junction.
     let mut chains: Vec<Chain> = Vec::new();
     let mut uses: Vec<Option<UseSamples>> = uses.into_iter().map(Some).collect();
@@ -262,6 +269,32 @@ pub(super) fn pole_ring(
     }
     let k = chains.len();
     let angular = ctx.tolerance.angular();
+    if !outer {
+        // The outer ring's row runs along the pole, not this one's.
+        let [chain] = chains.as_slice() else {
+            return Err(hole_refusal());
+        };
+        if (chain.last().x - chain.first().x).abs() <= angular {
+            return Err(hole_refusal());
+        }
+        let (mut uv, mut shared) = (Vec::new(), Vec::new());
+        for use_ in &chain.uses {
+            let n = use_.params.len() - 1;
+            uv.extend_from_slice(&use_.params[..n]);
+            shared.extend_from_slice(&use_.shared[..n]);
+        }
+        let last = &chain.uses[chain.uses.len() - 1];
+        uv.push(last.last());
+        shared.push(last.shared[last.shared.len() - 1]);
+        if shared[0] != shared[shared.len() - 1] {
+            return Err(two_vertices());
+        }
+        return Ok(Ring {
+            uv,
+            shared,
+            open_at_pole: true,
+        });
+    }
     if k >= 2 && !chains.iter().all(|chain| chain.anchored) {
         // Two poles joined by one seam, its samples used once each way: one
         // full turn. Two distinct edges between the poles leave the side
@@ -291,9 +324,7 @@ pub(super) fn pole_ring(
         let last = &chains[c].uses[chains[c].uses.len() - 1];
         let pole = last.shared[last.shared.len() - 1];
         if chains[(c + 1) % k].uses[0].shared[0] != pole {
-            return Err(GeomError::Degenerate(
-                "a curved ring's uses meet at a pole on two different vertices".to_owned(),
-            ));
+            return Err(two_vertices());
         }
         let du = start.x - end.x;
         if du.abs() <= angular {
@@ -312,7 +343,221 @@ pub(super) fn pole_ring(
         shared.extend(core::iter::repeat_n(pole, row.len()));
         uv.extend(row);
     }
-    Ok((uv, shared))
+    Ok(Ring {
+        uv,
+        shared,
+        open_at_pole: false,
+    })
+}
+
+fn two_vertices() -> GeomError {
+    GeomError::Degenerate(
+        "a curved ring's uses meet at a pole on two different vertices".to_owned(),
+    )
+}
+
+/// P4: a hole that reaches a pole and is no notch of the outer ring's pole row.
+fn hole_refusal() -> GeomError {
+    GeomError::UnsupportedInput {
+        backend: crate::BACKEND_ID,
+        operation: axiolid_contracts::Operation::Tessellation,
+        input: "a hole of a curved B-rep face whose trim reaches a pole its outer trim does not, \
+                reaches it across the outer trim's seam, or runs between two poles",
+    }
+}
+
+/// Flip away the triangles of two samples on one meridian and a point of a pole's
+/// row (#501).
+///
+/// The row's point is the pole, which is on that meridian: such a triangle has
+/// area in the parameters and none on the surface, where its side to the pole
+/// lies along the trim. On a seam the triangle opposite has the same three
+/// vertices, and their sides are used twice each way. The side of the sample
+/// farther from the pole goes, into the triangle beyond it, so the nearer sample
+/// takes its place; the farthest such triangle has something off the meridian
+/// beyond it, and each flip leaves one fewer or moves one along the row. A flip
+/// that would turn a triangle over is not made, and their number is capped: what is
+/// left is bounded as it is.
+pub(super) fn off_meridians(
+    uv: &[Point2],
+    poles: &[bool],
+    indices: &mut [usize],
+    ring_edges: &HashSet<LocalEdgeKey>,
+) {
+    if !poles.contains(&true) {
+        return;
+    }
+    let (lo, hi) = uv
+        .iter()
+        .fold((uv[0].x, uv[0].x), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+    let level = 1e-9 * (hi - lo);
+    let key = |a: usize, b: usize| (a.min(b), a.max(b));
+    let on_ring = |a: usize, b: usize| {
+        let (a, b) = key(a, b);
+        ring_edges.contains(&(a as u32, b as u32))
+    };
+    // A triangle's far sample, near sample and row point.
+    let flat = |t: &[usize]| {
+        (0..3).find_map(|k| {
+            let (p, a, b) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            if !poles[p] || poles[a] || poles[b] || (uv[a].x - uv[b].x).abs() > level {
+                return None;
+            }
+            let height = |i: usize| (uv[i].y - uv[p].y).abs();
+            Some(if height(a) > height(b) {
+                (a, b, p)
+            } else {
+                (b, a, p)
+            })
+        })
+    };
+    let area = |a: usize, b: usize, c: usize| (uv[b] - uv[a]).perp_dot(uv[c] - uv[a]);
+    let mut beside: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (k, t) in indices.as_chunks::<3>().0.iter().enumerate() {
+        for i in 0..3 {
+            beside.entry(key(t[i], t[(i + 1) % 3])).or_default().push(k);
+        }
+    }
+    let mut open: Vec<usize> = (0..indices.len() / 3)
+        .filter(|&k| flat(&indices[3 * k..3 * k + 3]).is_some())
+        .collect();
+    let mut left = 4 * indices.len();
+    while left > 0 {
+        // The farthest first; ties by position.
+        let next = open
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &k)| {
+                let (far, near, p) = flat(&indices[3 * k..3 * k + 3])?;
+                if on_ring(far, p) {
+                    return None;
+                }
+                let other = *beside.get(&key(far, p))?.iter().find(|&&o| o != k)?;
+                let x = *indices[3 * other..3 * other + 3]
+                    .iter()
+                    .find(|&&i| i != far && i != p)?;
+                let turn = area(indices[3 * k], indices[3 * k + 1], indices[3 * k + 2]);
+                let sense = if turn > 0.0 { 1.0 } else { -1.0 };
+                // Walked as the old triangle walks `far -> near -> p`.
+                let walk = area(far, near, p).signum();
+                let holds = walk * area(far, near, x) > 0.0 && walk * area(near, p, x) > 0.0;
+                (holds && turn != 0.0).then_some((
+                    (uv[far].y - uv[p].y).abs(),
+                    at,
+                    (k, other),
+                    (far, near, p, x),
+                    sense == walk,
+                ))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+        let Some((_, at, (k, other), (far, near, p, x), same)) = next else {
+            return;
+        };
+        left -= 1;
+        for (edge, was, is) in [(key(near, p), k, other), (key(far, x), other, k)] {
+            if let Some(list) = beside.get_mut(&edge) {
+                for entry in list.iter_mut().filter(|entry| **entry == was) {
+                    *entry = is;
+                }
+            }
+        }
+        beside.remove(&key(far, p));
+        beside.insert(key(near, x), vec![k, other]);
+        let mut write = |slot: usize, t: [usize; 3]| {
+            let t = if same { t } else { [t[0], t[2], t[1]] };
+            indices[3 * slot..3 * slot + 3].copy_from_slice(&t);
+        };
+        write(k, [far, near, x]);
+        write(other, [near, p, x]);
+        open.swap_remove(at);
+        for slot in [k, other] {
+            if flat(&indices[3 * slot..3 * slot + 3]).is_some() && !open.contains(&slot) {
+                open.push(slot);
+            }
+        }
+    }
+}
+
+/// Cut a hole that reaches a pole out of the outer ring (#501): `chain`, its
+/// samples from the pole round to the pole again, takes the place of the stretch
+/// of the ring's pole row between its ends.
+///
+/// Beyond the pole line there is no surface, so a face with such a hole reaches
+/// the pole itself, on both sides of it, and its outer ring runs along the line
+/// there: the hole is a notch in it, and the face has one ring the less. The
+/// chain is moved by whole periods onto the row and walked the way the row is; a
+/// hole's flag says nothing its place does not. Refused (P4) where no row of the
+/// ring at the same vertex holds both ends.
+pub(super) fn notch(
+    ring: (&mut Vec<Point2>, &mut Vec<u32>),
+    mut chain: (Vec<Point2>, Vec<u32>),
+    period: Option<Scalar>,
+) -> GeomResult<()> {
+    let (uv, shared) = ring;
+    let pole = chain.1[0];
+    let count = uv.len();
+    let on_pole = |i: usize| shared[i % count] == pole;
+    // A ring all at the pole has no area and is refused by the clipper.
+    let Some(off) = (0..count).find(|&i| !on_pole(i)) else {
+        return Err(hole_refusal());
+    };
+    let mut start = off + 1;
+    while start < off + count {
+        if !on_pole(start) {
+            start += 1;
+            continue;
+        }
+        let mut end = start;
+        while end + 1 < off + count && on_pole(end + 1) {
+            end += 1;
+        }
+        let (a, b) = (uv[start % count], uv[end % count]);
+        let (lo, hi) = (a.x.min(b.x), a.x.max(b.x));
+        let slack = 1e-9 * (hi - lo);
+        let ends = |chain: &[Point2]| (chain[0].x, chain[chain.len() - 1].x);
+        let (from, to) = ends(&chain.0);
+        let shift =
+            localized_parameter(0.5 * (lo + hi), 0.5 * (from + to), period) - 0.5 * (from + to);
+        let (first, last) = (from.min(to) + shift, from.max(to) + shift);
+        if hi > lo && first >= lo - slack && last <= hi + slack {
+            for p in &mut chain.0 {
+                p.x += shift;
+            }
+            if (to > from) != (b.x > a.x) {
+                chain.0.reverse();
+                chain.1.reverse();
+            }
+            let n = chain.0.len();
+            (chain.0[0].y, chain.0[n - 1].y) = (a.y, b.y);
+            // The row's samples clear of the notch stay.
+            let row: Vec<Point2> = (start..=end).map(|i| uv[i % count]).collect();
+            let mut out = Vec::with_capacity(count + n);
+            out.extend(row.iter().copied().filter(|p| {
+                if b.x > a.x {
+                    p.x < first - slack
+                } else {
+                    p.x > last + slack
+                }
+            }));
+            let before = out.len();
+            out.append(&mut chain.0);
+            out.extend(row.iter().copied().filter(|p| {
+                if b.x > a.x {
+                    p.x > last + slack
+                } else {
+                    p.x < first - slack
+                }
+            }));
+            let mut indices = vec![pole; out.len()];
+            indices[before..before + n].copy_from_slice(&chain.1);
+            out.extend((end + 1..start + count).map(|i| uv[i % count]));
+            indices.extend((end + 1..start + count).map(|i| shared[i % count]));
+            (*uv, *shared) = (out, indices);
+            return Ok(());
+        }
+        start = end + 1;
+    }
+    Err(hole_refusal())
 }
 
 /// The maximal runs of a ring's samples at one `v`, strictly monotone in

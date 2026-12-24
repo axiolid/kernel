@@ -45,8 +45,9 @@
 //!   on how far the surface image of the span's parameter chord `D` strays
 //!   from the 3D chord: `q(D) / 8` from the surface's interpolation
 //!   coefficients over the chord's box (the one-dimensional case of the
-//!   triangle bound in the parent module's notes), or `|S_u| |D_u| + |S_v|
-//!   |D_v|` where a full-multiplicity knot line crosses it. Every point of
+//!   triangle bound in the parent module's notes). Where a tangent break
+//!   crosses it, a quarter of the tangent's jump there times `|D|` across it is
+//!   added (`Kink`), or it is `|S_u| |D_u| + |S_v| |D_v|`. Every point of
 //!   the exact edge is within `d` of the 3D chord, a triangle edge, and the
 //!   image of the parameter chord within `e` of it. The face's exact domain
 //!   differs from the triangulated one by the lens between the edge's
@@ -58,7 +59,11 @@
 //!   `W <= (d + e) / sigma` where `sigma` bounds the singular values of the
 //!   surface's derivative from below over a box the preimage provably stays
 //!   in (`FaceBound::lens`). The span's term is `d + e + M W^2 / 2`, and the
-//!   report is unbounded by name where `sigma` cannot be shown positive.
+//!   report is unbounded by name where `sigma` cannot be shown positive. A
+//!   box across a tangent break is read on either side of it (#498): the
+//!   difference of two of its points is the mean of the derivatives met on the
+//!   way, so `sigma` is taken over the means of the two sides', which a corner
+//!   leaves clear of zero and a fold does not (`Kink::sigma`).
 //!   Each vertex's distance from the surface at its inverted parameters is
 //!   added by the triangle bound as for any vertex. A new edge is sampled
 //!   until `d + e` fits the budget, where that is cheap.
@@ -93,7 +98,7 @@
 //!   bounded this way only where its ends show it off the poles (their
 //!   distances from them sum to more than its length), so no span is
 //!   bounded across a pole it passes; where `s` cannot be shown positive
-//!   or the box is not smooth (a tangent break of the profile, #498), the
+//!   or the box is not smooth (a tangent break of the profile), the
 //!   face is unbounded by name ("the surface is not certifiably regular
 //!   along an edge into a pole").
 //! - The certified B-spline search proves uniqueness to a coarse parameter
@@ -115,7 +120,7 @@ use super::support::{PoleKind, Support};
 use super::view::Pcurve;
 use crate::surface_relation::RelationInverter;
 use axiolid_contracts::{GeomError, GeomResult};
-use axiolid_core::{Point2, Scalar, Tolerance, Vec3};
+use axiolid_core::{Point2, Scalar, Tolerance, Vec2, Vec3};
 use axiolid_nurbs::{
     CertifiedSurfaceProjectionOptions, PeriodicBSplineSurface, SurfaceInversionCertificate3,
     SurfaceInversionRefusal, MAX_CERTIFIED_SURFACE_PROJECTION_DEPTH,
@@ -597,7 +602,9 @@ impl FaceBound<'_> {
         let bounds = self.oracle.as_ref()?.bounds((lo.x, hi.x), (lo.y, hi.y))?;
         let d = b - a;
         if !bounds.smooth {
-            return Some(bounds.du * d.x.abs() + bounds.dv * d.y.abs());
+            let first = bounds.du * d.x.abs() + bounds.dv * d.y.abs();
+            let kinked = Kink::new(self, lo, hi).map(|kink| kink.stray(d));
+            return Some(kinked.map_or(first, |stray| first.min(stray)));
         }
         let q = |[x, y, z]: [Scalar; 3]| {
             0.125 * (x * d.x * d.x + 2.0 * y * (d.x * d.y).abs() + z * d.y * d.y)
@@ -678,6 +685,8 @@ impl FaceBound<'_> {
     /// so the preimage is within `W = near / sigma` of the chord, a segment
     /// across the lens is at most `2 W` long, and the surface strays from
     /// that segment's chord by `q(2 W) / 8` at most.
+    ///
+    /// A box across a tangent break is read by [`Self::kinked_lens`].
     fn lens(&self, a: Point2, b: Point2, arc: Scalar, near: Scalar) -> Option<Scalar> {
         let oracle = self.oracle.as_ref()?;
         let m = (a + b) * 0.5;
@@ -700,11 +709,8 @@ impl FaceBound<'_> {
             let lo = Point2::new((a.x.min(b.x) - gu).max(u0), (a.y.min(b.y) - gv).max(v0));
             let hi = Point2::new((a.x.max(b.x) + gu).min(u1), (a.y.max(b.y) + gv).min(v1));
             let bounds = oracle.bounds((lo.x, hi.x), (lo.y, hi.y))?;
-            // TODO(#498): a box across a tangent break is never shown
-            // invertible, so a face touching one without pcurves is
-            // unbounded by name; bound each side of the break instead.
             if !bounds.smooth {
-                return None;
+                return self.kinked_lens(a, b, arc, near);
             }
             let (ru, rv) = ((m.x - lo.x).max(hi.x - m.x), (m.y - lo.y).max(hi.y - m.y));
             let du = (bounds.duu * ru + bounds.duv * rv) / alpha;
@@ -725,7 +731,147 @@ impl FaceBound<'_> {
     }
 }
 
+/// A parameter box cut in two by the one tangent break inside it (#498).
+struct Kink {
+    /// The break's axis: `0` for `u`.
+    axis: usize,
+    /// `(S_u, S_v)` at a point of each part, away from the break.
+    tangents: [(Vec3, Vec3); 2],
+    /// How far `S_u` and `S_v` may be from that over the part.
+    varies: [Vec2; 2],
+    /// `[|S_uu|, |S_uv|, |S_vv|]` over both parts.
+    second: [Scalar; 3],
+}
+
+impl Kink {
+    /// `None` where the box has no break, or a part has no smooth bound: one with
+    /// another break in it has none.
+    fn new(bound: &FaceBound<'_>, lo: Point2, hi: Point2) -> Option<Self> {
+        let oracle = bound.oracle.as_ref()?;
+        let (axis, at) = oracle.first_break(lo, hi)?;
+        let (mut below, mut above) = (hi, lo);
+        (below[axis], above[axis]) = (at, at);
+        let mut second = [0.0; 3];
+        let mut part = |lo: Point2, hi: Point2| {
+            let bounds = oracle.bounds((lo.x, hi.x), (lo.y, hi.y))?;
+            if !bounds.smooth {
+                return None;
+            }
+            let (middle, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            let seconds = [bounds.duu, bounds.duv, bounds.dvv];
+            for (worst, value) in second.iter_mut().zip(seconds) {
+                *worst = value.max(*worst);
+            }
+            let varies = Vec2::new(
+                bounds.duu * half.x + bounds.duv * half.y,
+                bounds.duv * half.x + bounds.dvv * half.y,
+            );
+            let tangents = bound.surface.partials(middle.x, middle.y).ok()?;
+            Some((tangents, varies))
+        };
+        let ((t0, v0), (t1, v1)) = (part(lo, below)?, part(above, hi)?);
+        Some(Self {
+            axis,
+            tangents: [t0, t1],
+            varies: [v0, v1],
+            second,
+        })
+    }
+
+    /// How far the image of a segment of the box along `d` strays from its
+    /// chord. Off the break its second derivative is at most `q(d)`; on it its
+    /// first jumps by `|d_axis|` times the jump `J` of the tangent across the
+    /// break, and a jump at the fraction `t` adds `t (1 - t) J |d_axis|`, a
+    /// quarter of it at most.
+    fn stray(&self, d: Vec2) -> Scalar {
+        let [uu, uv, vv] = self.second;
+        let bend = uu * d.x * d.x + 2.0 * uv * (d.x * d.y).abs() + vv * d.y * d.y;
+        let across = |(u, v): (Vec3, Vec3)| if self.axis == 0 { u } else { v };
+        let [low, high] = self.tangents.map(across);
+        let jump = (high - low).length() + self.varies[0][self.axis] + self.varies[1][self.axis];
+        0.125 * bend + 0.25 * jump * d[self.axis].abs()
+    }
+
+    /// The least stretch of the box: `|S(x) - S(y)| >= sigma |x - y|` for any
+    /// two points of it, with the parameters scaled by `scale`.
+    ///
+    /// `S(x) - S(y)` is `x - y` under the mean of the derivatives met along the
+    /// segment between them, and each lies within `varies` of its part's. The
+    /// segment meets each part once, so the mean lies within the larger of those
+    /// of `s D_1 + (1 - s) D_0` for some `s` in `[0, 1]`, and its least singular
+    /// value is no more than that less than the least over `s`. A singular value
+    /// moves no faster than its matrix, so the least over `s` is read from
+    /// samples of it. It stays clear of zero at a square corner (`1 / sqrt 2`) and
+    /// comes to zero where the surface folds back.
+    fn sigma(&self, scale: Vec2) -> Scalar {
+        const SAMPLES: u32 = 64;
+        let [low, high] = self.tangents.map(|(u, v)| (u / scale.x, v / scale.y));
+        let apart = (high.0 - low.0).length().hypot((high.1 - low.1).length());
+        let least = (0..=SAMPLES)
+            .map(|k| {
+                let s = Scalar::from(k) / Scalar::from(SAMPLES);
+                let (u, v) = (low.0.lerp(high.0, s), low.1.lerp(high.1, s));
+                let (a, b, c) = (u.length_squared(), v.length_squared(), u.dot(v));
+                (0.5 * (a + b) - (0.5 * (a - b)).hypot(c)).max(0.0).sqrt()
+            })
+            .fold(Scalar::INFINITY, Scalar::min);
+        let varies = self
+            .varies
+            .map(|varies| (varies / scale).length())
+            .into_iter()
+            .fold(0.0, Scalar::max);
+        least - apart / (2.0 * Scalar::from(SAMPLES)) - varies
+    }
+}
+
 impl FaceBound<'_> {
+    /// [`Self::lens`] over a box that a tangent break cuts in two. The argument
+    /// is the same with [`Kink::sigma`] for `sigma`: it bounds the derivative of
+    /// either part too, so the preimage moves at most `|C'| / sigma` per unit of
+    /// the edge's parameter on both sides, and a segment across the lens strays
+    /// by [`Kink::stray`]. `None` for more than one break in the box, or where the
+    /// surface folds at it.
+    fn kinked_lens(&self, a: Point2, b: Point2, arc: Scalar, near: Scalar) -> Option<Scalar> {
+        let ((u0, u1), (v0, v1)) = self.surface.open_domain();
+        // The slower part's scale, first read beside the chord.
+        let mut reach = Vec2::ZERO;
+        for _ in 0..2 * LENS_ATTEMPTS {
+            let lo = (a.min(b) - reach).max(Point2::new(u0, v0));
+            let hi = (a.max(b) + reach).min(Point2::new(u1, v1));
+            let Some(kink) = Kink::new(self, lo, hi) else {
+                // Too small a box to meet the break, for a start.
+                let (su, sv) = self
+                    .surface
+                    .partials(0.5 * (a.x + b.x), 0.5 * (a.y + b.y))
+                    .ok()?;
+                let grown = 2.0 * arc / Vec2::new(su.length(), sv.length());
+                if !grown.is_finite() || grown.cmple(reach).all() {
+                    return None;
+                }
+                reach = grown;
+                continue;
+            };
+            let [low, high] = kink.tangents;
+            let scale = Vec2::new(
+                low.0.length().min(high.0.length()),
+                low.1.length().min(high.1.length()),
+            );
+            if !(scale.min_element() > 0.0 && scale.is_finite()) {
+                return None;
+            }
+            let sigma = kink.sigma(scale);
+            if sigma.is_nan() || sigma <= 0.0 {
+                return None;
+            }
+            let needed = arc / sigma / scale;
+            if needed.cmple(reach).all() {
+                return Some(kink.stray(2.0 * near / sigma / scale));
+            }
+            reach = 1.25 * needed.max(reach);
+        }
+        None
+    }
+
     /// The trim term of a span from the sample at `at` into a pole at `v =
     /// pole_v`, the end's `u` taken from `at` (#463, ADR 0112):
     /// `span.chord + offset + dvv dv^2 / 8`, `offset` how far the pole
@@ -1407,6 +1553,149 @@ mod tests {
         assert!(fractions.windows(2).all(|w| w[0] < w[1]));
         // No breaks is the plain uniform sampling.
         assert_eq!(piece_fractions(&[], &[4]), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+    }
+
+    /// A profile of two pieces that meet at `u = 0.4` turned by `turn`, the second
+    /// `ratio` times as fast, bulging by `bulge`, swept along `z` and spread by
+    /// `twist` on the way, which itself sags by `sag`.
+    fn cornered(
+        turn: Scalar,
+        ratio: Scalar,
+        (bulge, twist, sag): (Scalar, Scalar, Scalar),
+    ) -> Surface {
+        let (s, c) = turn.sin_cos();
+        let along = Vec3::new(c, s, 0.0) * ratio;
+        let across = Vec3::new(-s, c, 0.0) * bulge;
+        let row = [
+            Vec3::new(-0.4, bulge, 0.0),
+            Vec3::new(-0.2, 0.0, 0.0),
+            Vec3::ZERO,
+            along * 0.3,
+            along * 0.6 + across,
+        ];
+        Surface::BSpline(BSplineSurface {
+            u_degree: 2,
+            v_degree: 2,
+            control_points: row
+                .iter()
+                .map(|&p| {
+                    let top = p * (1.0 + twist) + Vec3::Z;
+                    vec![p, p.lerp(top, 0.5) + Vec3::new(0.3, 1.0, 0.0) * sag, top]
+                })
+                .collect(),
+            u_knots: vec![0.0, 0.4, 1.0],
+            v_knots: vec![0.0, 1.0],
+            u_multiplicities: vec![3, 2, 3],
+            v_multiplicities: vec![3, 3],
+            weights: None,
+            u_closed: false,
+            v_closed: false,
+            self_intersect: None,
+            knot_spec: axiolid_curve::KnotSpec::Unspecified,
+        })
+    }
+
+    /// Over boxes across a corner, at every turn, speed ratio, bulge and twist:
+    /// no two sampled points are nearer than [`Kink::sigma`] says, and no segment
+    /// strays further from its chord than [`Kink::stray`]; and for flat pieces
+    /// both are nearly met.
+    #[test]
+    fn a_corner_s_least_stretch_and_stray_hold_and_are_near() {
+        let at =
+            |surface: &Surface, p: Point2| Support::Surface(surface).evaluate(p.x, p.y).unwrap();
+        let mut positive = 0;
+        for (k, turn) in [0.0, 0.5, 1.5, 2.2, 2.9].into_iter().enumerate() {
+            for (ratio, bulge, twist, sag) in [
+                (1.0, 0.0, 0.0, 0.0),
+                (3.0, 0.0, 0.0, 0.0),
+                (0.2, 0.1, 0.0, 0.0),
+                (1.0, 0.2, 0.4, 0.0),
+                (1.0, 0.0, 0.0, 0.4),
+            ] {
+                let surface = cornered(turn, ratio, (bulge, twist, sag));
+                let bound = FaceBound::new(Support::Surface(&surface));
+                for size in [0.2, 0.02] {
+                    let lo = Point2::new(0.4 - size, 0.3);
+                    let hi = Point2::new(0.4 + 0.7 * size, 0.3 + size);
+                    let kink = Kink::new(&bound, lo, hi).expect("one break");
+                    let [low, high] = kink.tangents;
+                    let scale = Vec2::new(low.0.length().min(high.0.length()), low.1.length());
+                    let sigma = kink.sigma(scale);
+                    let grid: Vec<Point2> = (0..12)
+                        .flat_map(|i| (0..5).map(move |j| (i, j)))
+                        .map(|(i, j)| {
+                            let t = Vec2::new(Scalar::from(i) / 11.0, Scalar::from(j) / 4.0);
+                            lo + (hi - lo) * t
+                        })
+                        .collect();
+                    let (mut least, mut most) = (Scalar::INFINITY, 0.0_f64);
+                    for (i, &p) in grid.iter().enumerate() {
+                        for &q in &grid[i + 1..] {
+                            let d = q - p;
+                            let (sp, sq) = (at(&surface, p), at(&surface, q));
+                            let stretch = (sq - sp).length() / (d * scale).length();
+                            least = least.min(stretch);
+                            let mut stray: Scalar = 0.0;
+                            for t in 1..16 {
+                                let t = Scalar::from(t) / 16.0;
+                                let on = at(&surface, p + d * t);
+                                stray = stray.max((on - sp.lerp(sq, t)).length());
+                            }
+                            let allowed = kink.stray(d);
+                            assert!(
+                                stray <= allowed + 1e-14,
+                                "{turn} {ratio}: {stray} {allowed}"
+                            );
+                            most = most.max(stray / allowed.max(1e-300));
+                        }
+                    }
+                    assert!(
+                        sigma <= least + 1e-12,
+                        "{turn} {ratio} {size}: {sigma} {least}"
+                    );
+                    if bulge == 0.0 && sag == 0.0 && turn > 0.0 && turn < 2.5 {
+                        assert!(sigma > 0.9 * least, "{turn} {ratio}: {sigma} {least}");
+                        assert!(most > 0.9, "{turn} {ratio}: {most}");
+                    }
+                    positive += usize::from(sigma > 0.0 && k < 4);
+                }
+            }
+        }
+        assert!(positive > 25, "{positive}");
+    }
+
+    /// The lens across a corner: none for a surface that folds back there or a
+    /// box with two breaks, nothing for a span on its chord, and for one `near`
+    /// off it the stray of a segment `2 near / sigma` long.
+    #[test]
+    fn the_lens_across_a_corner() {
+        let square = cornered(core::f64::consts::FRAC_PI_2, 1.0, (0.0, 0.0, 0.0));
+        let bound = FaceBound::new(Support::Surface(&square));
+        let (a, b) = (Point2::new(0.4, 0.4), Point2::new(0.4, 0.5));
+        assert_eq!(bound.lens(a, b, 0.1, 0.0), Some(0.0));
+        // The profile's speed is one on both pieces, so the least stretch is that
+        // of the half-way tangent, and the jump `sqrt 2`.
+        let lens = bound.lens(a, b, 0.1, 1e-4).expect("a square corner");
+        let want = 0.25 * 2.0_f64.sqrt() * 2.0 * 1e-4 * 2.0_f64.sqrt();
+        assert!((want..1.05 * want).contains(&lens), "{lens:e} {want:e}");
+        // Beside it, the box reaches past the corner all the same.
+        let beside = Point2::new(-0.01, 0.0);
+        assert!(bound.lens(a + beside, b + beside, 0.1, 1e-4).is_some());
+        let fold = cornered(core::f64::consts::PI, 1.0, (0.0, 0.0, 0.0));
+        let bound = FaceBound::new(Support::Surface(&fold));
+        assert_eq!(bound.lens(a, b, 0.1, 1e-4), None);
+        // Three pieces: a box over both knots reads neither.
+        let Surface::BSpline(mut three) = square else {
+            unreachable!()
+        };
+        three.u_knots = vec![0.0, 0.4, 0.45, 1.0];
+        three.u_multiplicities = vec![3, 2, 2, 3];
+        let up = |y: Scalar| [0.0, 0.5, 1.0].map(|z| Vec3::new(0.0, y, z)).to_vec();
+        three.control_points.extend([up(0.7), up(0.8)]);
+        let three = Surface::BSpline(three);
+        let bound = FaceBound::new(Support::Surface(&three));
+        assert!(Kink::new(&bound, Point2::new(0.38, 0.0), Point2::new(0.5, 1.0)).is_none());
+        assert!(Kink::new(&bound, Point2::new(0.38, 0.0), Point2::new(0.44, 1.0)).is_some());
     }
 
     /// Continuity reads an edge only while each span turns less than a

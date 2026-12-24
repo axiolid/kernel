@@ -135,15 +135,21 @@ pub fn cap_circle(radius: Scalar, anticlockwise: bool) -> Curve2 {
 /// What a compilation returns.
 pub type Compiled = (TriMesh, MeshClosure, DeviationReport);
 
-pub fn compile(mut builder: GeometryGraphBuilder, brep: BRep<NodeId>) -> GeomResult<Compiled> {
+pub fn compile(builder: GeometryGraphBuilder, brep: BRep<NodeId>) -> GeomResult<Compiled> {
+    compile_at(builder, brep, &options())
+}
+
+/// [`compile`] at other options.
+pub fn compile_at(
+    mut builder: GeometryGraphBuilder,
+    brep: BRep<NodeId>,
+    options: &ExecutionOptions,
+) -> GeomResult<Compiled> {
     let root = builder.push(GeometryNode::BRep(brep)).unwrap();
     let graph = builder.finish(vec![root]).unwrap();
     let start = std::time::Instant::now();
-    let compiled = ReferenceMeshCompiler::new(BoolmeshBoolean::new()).compile_mesh_with_deviation(
-        &graph,
-        root,
-        &options(),
-    );
+    let compiled = ReferenceMeshCompiler::new(BoolmeshBoolean::new())
+        .compile_mesh_with_deviation(&graph, root, options);
     LAST_COMPILE.set(start.elapsed());
     let (outcome, report) = compiled?;
     Ok((outcome.mesh, outcome.closure, report))

@@ -318,23 +318,9 @@ fn a_sphere_with_one_seam_closes_at_both_poles() {
             };
             let name = format!("{name}, pcurves {pcurves}");
             let result = pole_solid(support, &sheet);
-            if family == REVOLUTION && !pcurves {
-                // The semicircle's knot at the equator is a tangent break of
-                // the profile, which the seam crosses: no span across it is
-                // bounded (#498), so the seam stays coarse and its spans
-                // into the poles cannot be shown regular. A solid, unbounded
-                // by name.
-                let (mesh, closure, report) = result.unwrap_or_else(|e| panic!("{name}: {e}"));
-                assert_eq!(closure, MeshClosure::Solid, "{name}");
-                assert_watertight(&name, &mesh);
-                assert!(
-                    report.contributions.iter().any(|c| matches!(c.bound,
-                        DeviationBound::Unbounded(reason) if reason.contains("into a pole")
-                            || reason.contains("not certifiably invertible"))),
-                    "{name}: {report:?}"
-                );
-                continue;
-            }
+            // Without pcurves the seam crosses the semicircle's knot at the equator,
+            // a break of the profile's tangent as far as its knots say: its spans
+            // are bounded on either side of it (#498).
             solid(&name, result, family, exact, &samples, pcurves);
         }
     }
@@ -1390,78 +1376,344 @@ fn refusal(result: GeomResult<Compiled>) -> String {
     refused(result).to_string()
 }
 
-/// A hole whose trim reaches a pole (P4): the outer ring is a patch of the
-/// sphere, the hole three edges round the north pole.
-#[test]
-fn a_hole_reaching_a_pole_is_refused() {
+/// The latitude of a pole in the rings below.
+const POLE: Scalar = FRAC_PI_2;
+
+/// One edge of a ring on the sphere: along a meridian or a parallel, or straight
+/// in the parameters.
+type Run = [(Scalar, Scalar); 2];
+
+/// A face of the sphere about the origin with `outer` and `holes` for its rings,
+/// each edge running to the next one's start; every ring that reaches the north
+/// pole does so at one vertex. `flipped` holes are given the other way round, by
+/// their flag. Without `pcurves` the edges carry their circles only.
+fn ringed(outer: &[Run], holes: &[&[Run]], pcurves: bool, flipped: bool) -> GeomResult<Compiled> {
+    let (builder, brep) = ringed_parts(outer, holes, pcurves, (flipped, flipped));
+    compile(builder, brep)
+}
+
+/// [`ringed`]'s parts, the holes' loops run the other way round and their flags
+/// saying so each by itself.
+fn ringed_parts(
+    outer: &[Run],
+    holes: &[&[Run]],
+    pcurves: bool,
+    (turned, flagged): (bool, bool),
+) -> (GeometryGraphBuilder, BRep<NodeId>) {
     let mut builder = GeometryGraphBuilder::new();
     let mut brep: BRep<NodeId> = BRep::default();
     let support = sphere(&mut builder);
-    let mut pc = |points: &[(Scalar, Scalar)]| {
-        builder
-            .push(GeometryNode::Curve2(polyline(points)))
-            .unwrap()
-    };
-    // Each edge's pcurve; the edges run from one pcurve's start to the next.
-    let mut ring = |pcurves: &[[(Scalar, Scalar); 2]]| {
-        let vertices: Vec<_> = pcurves
-            .iter()
-            .map(|&[(u, v), _]| {
-                brep.add_vertex(Vertex {
-                    position: sphere_point(R, u, v),
-                })
-            })
-            .collect();
-        let n = pcurves.len();
-        let edges = (0..n)
-            .map(|i| EdgeUse {
-                edge: brep.add_edge(Edge {
-                    start: vertices[i],
-                    end: vertices[(i + 1) % n],
-                    curve: None,
+    let north = brep.add_vertex(Vertex {
+        position: Point3::new(0.0, 0.0, R),
+    });
+    let mut edges = std::collections::HashMap::new();
+    let mut vertices = std::collections::HashMap::new();
+    let mut ring = |runs: &[Run], reversed: bool| {
+        let mut uses: Vec<EdgeUse<NodeId>> = Vec::new();
+        for &[from, to] in runs {
+            // A seam's two runs are one edge.
+            let key = |(u, v): (Scalar, Scalar)| {
+                (
+                    (u.rem_euclid(TAU) * 1e6).round() as i64,
+                    (v * 1e6).round() as i64,
+                )
+            };
+            let mut vertex = |at: (Scalar, Scalar)| {
+                if at.1 == POLE {
+                    north
+                } else {
+                    *vertices.entry(key(at)).or_insert_with(|| {
+                        brep.add_vertex(Vertex {
+                            position: sphere_point(R, at.0, at.1),
+                        })
+                    })
+                }
+            };
+            let (start, end) = (vertex(from), vertex(to));
+            let curve = (!pcurves).then(|| {
+                if from.0 == to.0 {
+                    let radial = Vec3::new(from.0.cos(), from.0.sin(), 0.0);
+                    // Upward: the arc runs from its start's angle on.
+                    circle_in(Point3::ZERO, radial, Vec3::Z, R)
+                } else {
+                    horizontal_circle(0.0, 0.0, R * from.1.sin(), R * from.1.cos())
+                }
+            });
+            let seam =
+                (from.0 == to.0).then(|| (key((from.0, 0.0)).0, key((0.0, from.1.min(to.1))).1));
+            let forward = from.0 != to.0 && to.0 > from.0 || from.0 == to.0 && to.1 > from.1;
+            let edge = |brep: &mut BRep<NodeId>| {
+                let (start, end) = if forward || pcurves && seam.is_none() {
+                    (start, end)
+                } else {
+                    (end, start)
+                };
+                let curve = curve.map(|c| builder.push(GeometryNode::Curve3(c)).unwrap());
+                brep.add_edge(Edge { start, end, curve })
+            };
+            let id = match seam {
+                Some(seam) => *edges.entry(seam).or_insert_with(|| edge(&mut brep)),
+                None => edge(&mut brep),
+            };
+            let along = forward || pcurves && seam.is_none();
+            uses.push(EdgeUse {
+                edge: id,
+                orientation: if along {
+                    Orientation::Forward
+                } else {
+                    Orientation::Reversed
+                },
+                // In the use's direction, turned with it.
+                pcurve: pcurves.then(|| {
+                    let run = if reversed { [to, from] } else { [from, to] };
+                    builder.push(GeometryNode::Curve2(polyline(&run))).unwrap()
                 }),
-                orientation: Orientation::Forward,
-                pcurve: Some(pc(&pcurves[i])),
-            })
-            .collect();
-        brep.add_loop(Loop { edges })
+            });
+        }
+        if reversed {
+            uses.reverse();
+            for use_ in &mut uses {
+                use_.orientation = match use_.orientation {
+                    Orientation::Forward => Orientation::Reversed,
+                    Orientation::Reversed => Orientation::Forward,
+                };
+            }
+        }
+        brep.add_loop(Loop { edges: uses })
     };
-    let outer = ring(&[
-        [(0.0, 0.2), (3.0, 0.2)],
-        [(3.0, 0.2), (3.0, 1.2)],
-        [(3.0, 1.2), (0.0, 1.2)],
-        [(0.0, 1.2), (0.0, 0.2)],
-    ]);
-    let hole = ring(&[
-        [(1.0, 1.3), (1.0, FRAC_PI_2)],
-        [(2.0, FRAC_PI_2), (2.0, 1.3)],
-        [(2.0, 1.3), (1.0, 1.3)],
-    ]);
+    let mut bounds = vec![FaceBound {
+        loop_id: ring(outer, false),
+        orientation: Orientation::Forward,
+        outer: true,
+    }];
+    for hole in holes {
+        bounds.push(FaceBound {
+            loop_id: ring(hole, turned),
+            orientation: if flagged {
+                Orientation::Reversed
+            } else {
+                Orientation::Forward
+            },
+            outer: false,
+        });
+    }
     let face = brep.add_face(Face {
         surface: Some(support),
-        bounds: vec![
-            FaceBound {
-                loop_id: outer,
-                orientation: Orientation::Forward,
-                outer: true,
-            },
-            FaceBound {
-                loop_id: hole,
-                orientation: Orientation::Forward,
-                outer: false,
-            },
-        ],
+        bounds,
         orientation: Orientation::Forward,
     });
     brep.add_shell(Shell {
         faces: vec![(face, Orientation::Forward)],
         closed: false,
     });
-    let text = refusal(compile(builder, brep));
-    assert!(
-        text.contains("a hole of a curved B-rep face whose trim reaches a pole"),
-        "{text}"
-    );
+    (builder, brep)
+}
+
+/// A wedge of the sphere round the north pole from `u.0` to `u.1` down to the
+/// latitude `v`, as a hole: up one meridian, down the other.
+fn wedge(u: (Scalar, Scalar), v: Scalar) -> [Run; 3] {
+    [
+        [(u.0, v), (u.0, POLE)],
+        [(u.1, POLE), (u.1, v)],
+        [(u.1, v), (u.0, v)],
+    ]
+}
+
+/// Holes that reach the pole the face reaches (#501): one, two and one beside a
+/// plain hole, in a sector and in a full turn with a seam, with and without
+/// pcurves, run either way round. The mesh covers the face, keeps clear of the
+/// holes, and has the area the closed form says.
+#[test]
+fn holes_reaching_a_pole_are_cut_out() {
+    let low = 0.2;
+    let sector = [
+        [(0.0, low), (3.0, low)],
+        [(3.0, low), (3.0, POLE)],
+        [(0.0, POLE), (0.0, low)],
+    ];
+    let turn = [
+        [(0.0, low), (TAU, low)],
+        [(TAU, low), (TAU, POLE)],
+        [(0.0, POLE), (0.0, low)],
+    ];
+    let first = wedge((0.7, 1.3), 0.9);
+    let second = wedge((2.0, 2.6), 0.6);
+    let plain = [
+        [(1.5, 0.4), (1.5, 0.6)],
+        [(1.5, 0.6), (1.9, 0.6)],
+        [(1.9, 0.6), (1.9, 0.4)],
+        [(1.9, 0.4), (1.5, 0.4)],
+    ];
+    let area = |u: Scalar, v: (Scalar, Scalar)| R * R * u * (v.1.sin() - v.0.sin());
+    for (name, outer, wide) in [("sector", &sector, 3.0), ("turn", &turn, TAU)] {
+        for (which, holes) in [
+            ("one", vec![&first[..]]),
+            ("two", vec![&second[..], &first[..]]),
+            ("one and a plain one", vec![&plain[..], &first[..]]),
+            // The seam's two sides must not share a triangle (`off_meridians`).
+            ("a plain one", vec![&plain[..]]),
+        ] {
+            for (pcurves, flipped) in [(true, false), (true, true), (false, false)] {
+                // Finer meshes, and dearer: one case of each kind.
+                if !pcurves && (which == "two" || which.starts_with("one and")) {
+                    continue;
+                }
+                let name = format!("{name}, {which}, pcurves {pcurves}, flipped {flipped}");
+                let inside = |u: Scalar, v: Scalar| {
+                    holes.iter().any(|hole| {
+                        let us = hole.iter().flatten().map(|p| p.0);
+                        let vs = hole.iter().flatten().map(|p| p.1);
+                        let range = |it: &mut dyn Iterator<Item = Scalar>| {
+                            it.fold((9.0_f64, -9.0_f64), |(a, b), x| (a.min(x), b.max(x)))
+                        };
+                        let (u0, u1) = range(&mut us.clone());
+                        let (v0, v1) = range(&mut vs.clone());
+                        u > u0 && u < u1 && v > v0 && v < v1
+                    })
+                };
+                let mut samples = Vec::new();
+                for i in 0..=90 {
+                    for j in 0..=40 {
+                        let u = wide * Scalar::from(i) / 90.0;
+                        let v = low + (POLE - low) * Scalar::from(j) / 40.0;
+                        if !inside(u, v) {
+                            samples.push(sphere_point(R, u, v));
+                        }
+                    }
+                }
+                // The flipped ones are charted a turn further on.
+                let charted: Vec<Vec<Run>> = holes
+                    .iter()
+                    .map(|hole| {
+                        let on = if flipped { TAU } else { 0.0 };
+                        hole.iter()
+                            .map(|run| run.map(|(u, v)| (u + on, v)))
+                            .collect()
+                    })
+                    .collect();
+                let charted: Vec<&[Run]> = charted.iter().map(Vec::as_slice).collect();
+                let result = ringed(outer, &charted, pcurves, flipped);
+                let (_, mesh) = sheet(&name, result, "sphere", &samples, false);
+                let mut cut = 0.0;
+                if which.starts_with("one") || which == "two" {
+                    cut += area(0.6, (0.9, POLE));
+                }
+                if which == "two" {
+                    cut += area(0.6, (0.6, POLE));
+                }
+                if which.contains("plain") {
+                    cut += area(0.4, (0.4, 0.6));
+                }
+                let want = area(wide, (low, POLE)) - cut;
+                let got: Scalar = mesh
+                    .indices
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|t| {
+                        let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                        // Outward, as the face is.
+                        0.5 * (b - a).cross(c - a).dot((a + b + c).normalize())
+                    })
+                    .sum();
+                assert!((got - want).abs() < 0.01 * want, "{name}: {got} {want}");
+            }
+        }
+    }
+}
+
+/// A hole's flag says nothing its place does not: with its loop run against it, the
+/// hole at the pole is cut out as before.
+#[test]
+fn a_hole_at_a_pole_is_placed_and_not_flagged() {
+    let sector = [
+        [(0.0, 0.2), (3.0, 0.2)],
+        [(3.0, 0.2), (3.0, POLE)],
+        [(0.0, POLE), (0.0, 0.2)],
+    ];
+    let hole = wedge((0.7, 1.3), 0.9);
+    let area = |turned: bool| -> Scalar {
+        let (builder, brep) = ringed_parts(&sector, &[&hole], true, (turned, false));
+        let mesh = compile(builder, brep).expect("a face with a notch").0;
+        mesh.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                0.5 * (b - a).cross(c - a).length()
+            })
+            .sum()
+    };
+    assert!((area(false) - area(true)).abs() < 1e-9);
+}
+
+/// A span into the pole that is 0.034 long, as fine as a tolerance of 0.02 lets it
+/// be: its middle would be within that of the pole, and name no `u`. Its sagitta of
+/// 2.9e-4 is within the budget, its term there, five times that, is not: the edges
+/// stop at it, and the face says what it comes to.
+#[test]
+fn an_edge_into_a_pole_is_not_sampled_onto_it() {
+    let sector = [
+        [(0.0, 1.3), (0.5, 1.3)],
+        [(0.5, 1.3), (0.5, POLE)],
+        [(0.0, POLE), (0.0, 1.3)],
+    ];
+    let (builder, brep) = ringed_parts(&sector, &[], false, (false, false));
+    let options =
+        axiolid_contracts::ExecutionOptions::new(axiolid_core::Tolerance::new(2e-2, 1e-9).unwrap())
+            .with_chord_error(5e-4)
+            .unwrap();
+    let (mesh, _, report) = compile_at(builder, brep, &options).expect("a sector to the pole");
+    let bound = report.bound.expect("a certified bound");
+    assert!(bound > 5e-4, "{bound:e}");
+    let mut samples = Vec::new();
+    for i in 0..=40 {
+        for j in 0..=40 {
+            let t = (Scalar::from(i) / 40.0, Scalar::from(j) / 40.0);
+            samples.push(sphere_point(R, 0.5 * t.0, 1.3 + (POLE - 1.3) * t.1));
+        }
+    }
+    let worst = farthest(&mesh, &samples);
+    assert!(worst <= bound * (1.0 + 1e-9), "{worst:e} {bound:e}");
+}
+
+/// A hole at a pole its outer trim stays away from, one across the seam of the
+/// outer trim, and one that leaves and reaches the pole along one meridian (P4).
+#[test]
+fn a_hole_at_a_pole_that_is_no_notch_is_refused() {
+    let refused_at_pole = |name: &str, outer: &[Run], hole: &[Run]| {
+        let text = refusal(ringed(outer, &[hole], true, false));
+        assert!(
+            text.contains("a hole of a curved B-rep face whose trim reaches a pole"),
+            "{name}: {text}"
+        );
+    };
+    let patch = [
+        [(0.0, 0.2), (3.0, 0.2)],
+        [(3.0, 0.2), (3.0, 1.2)],
+        [(3.0, 1.2), (0.0, 1.2)],
+        [(0.0, 1.2), (0.0, 0.2)],
+    ];
+    refused_at_pole("off the pole", &patch, &wedge((1.0, 2.0), 1.3));
+    let turn = [
+        [(0.0, 0.2), (TAU, 0.2)],
+        [(TAU, 0.2), (TAU, POLE)],
+        [(0.0, POLE), (0.0, 0.2)],
+    ];
+    refused_at_pole("across the seam", &turn, &wedge((5.9, 6.6), 1.0));
+    let sector = [
+        [(0.0, 0.2), (3.0, 0.2)],
+        [(3.0, 0.2), (3.0, POLE)],
+        [(0.0, POLE), (0.0, 0.2)],
+    ];
+    refused_at_pole("beside the sector", &sector, &wedge((2.8, 3.4), 1.0));
+    let drop = [
+        [(1.0, POLE), (0.8, 1.0)],
+        [(0.8, 1.0), (1.2, 1.0)],
+        [(1.2, 1.0), (1.0, POLE)],
+    ];
+    refused_at_pole("one meridian", &sector, &drop);
 }
 
 /// A B-spline surface whose top row of control points is one point: its

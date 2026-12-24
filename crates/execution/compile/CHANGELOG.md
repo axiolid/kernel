@@ -9,6 +9,27 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.57] - 2026-12-23
+
+### Added
+
+- Faces over swept and ruled surfaces whose edges carry no pcurves are certified
+  where they end at or cross a corner of the swept curve. They were unbounded by
+  name (#498, ADR 0110).
+- Holes that reach a pole of a curved face are cut out of it, where they were
+  refused by name (#501, ADR 0112).
+
+### Fixed
+
+- A face with a pole, a seam and a hole is a manifold: the triangles between two
+  samples of the seam and the pole are gone (#501).
+
+### Changed
+
+- A boolean of two curved operands meshes both by the angle they meet at, so pipe
+  tees and oblique branches keep to the chord budget; they missed it by up to three
+  times and have about twice the triangles now (#505, ADR 0080).
+
 ## [0.3.56] - 2026-12-23
 
 ### Added
