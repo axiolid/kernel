@@ -18,6 +18,7 @@ mod exact_face;
 #[cfg(feature = "exact")]
 pub mod exact_hausdorff;
 pub mod frechet;
+pub mod geodesic;
 pub mod measure;
 pub mod mesh;
 pub mod mesh_faces;
@@ -54,6 +55,7 @@ pub use frechet::{
     discrete_frechet_distance, discrete_frechet_distance_2d, frechet_at_most, frechet_at_most_2d,
     frechet_distance, frechet_distance_2d, FrechetError,
 };
+pub use geodesic::{geodesics, geodesics_within, GeodesicError, Geodesics};
 pub use measure::Measure;
 pub use mesh::{
     cycle_volume_properties, second_moments, surface_properties, volume_properties,

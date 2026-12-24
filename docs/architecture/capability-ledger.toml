@@ -655,12 +655,11 @@ issue = "mesh-geodesic-param"
 id = "D11"
 area = "mesh"
 name = "geodesics / shortest path on mesh"
-level = "absent"
-summary = "No geodesic-distance or mesh-surface shortest-path algorithm. axiolid-route (F8) computes visibility/shortest path in a 2D polygon plane, not on a 3D mesh surface."
-evidence = []
+level = "implemented"
+summary = "axiolid-measure geodesics: exact shortest distances over a triangle mesh, with boundary or without, from one or several vertices to all, and the path to each, by unfolding triangles (Xin and Wang 2009); limited by a distance or a number of windows on request. 320,000 triangles take about two seconds. Not covered: sources and targets inside triangles or edges, and distances approximating a smooth surface (the heat method)."
+evidence = ["crates/algorithms/query/measure/src/geodesic.rs::geodesics", "crates/algorithms/query/measure/tests/geodesic.rs", "scripts/probe_geodesic_mutants.py"]
 occt = []
 cgal = ["Surface_mesh_shortest_path", "Heat_method_3"]
-issue = "mesh-geodesic-param"
 
 [[capability]]
 id = "D12"

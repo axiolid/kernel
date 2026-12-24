@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `geodesics`: the shortest ways over a triangle mesh from some of its vertices to all others, exact but
+  for rounding, with their paths; `geodesics_within` stops at a distance or a number of windows (#130).
+
 ## [0.3.21] - 2026-12-24
 
 ### Changed
