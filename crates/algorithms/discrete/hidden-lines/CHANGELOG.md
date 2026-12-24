@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `cut_lines` compares the bounds of a mesh declared `not_crossing_itself` with those of the others
+  first, and its triangles with other meshes' only. 742 tubes apart, 190,000 triangles, take 0.9 s and
+  no candidate pair, where they took 8.6 s and 3.1 million (#546).
+
 ## [0.1.8] - 2026-12-23
 
 ### Added

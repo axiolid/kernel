@@ -167,6 +167,21 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
+    /// The box around both.
+    pub(crate) fn union(&self, other: &Self) -> Self {
+        let mut all = *self;
+        for axis in 0..3 {
+            all.lo[axis] = all.lo[axis].min(other.lo[axis]);
+            all.hi[axis] = all.hi[axis].max(other.hi[axis]);
+        }
+        all
+    }
+
+    /// Whether the closed boxes share a point.
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        (0..3).all(|axis| self.lo[axis] <= other.hi[axis] && other.lo[axis] <= self.hi[axis])
+    }
+
     /// The box enclosing `ids`; `ids` is never empty.
     pub(crate) fn of(verts: &[Vert], ids: &[u32]) -> Self {
         let mut lo = [f64::INFINITY; 3];

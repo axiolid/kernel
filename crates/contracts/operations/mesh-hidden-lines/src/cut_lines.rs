@@ -7,8 +7,9 @@
 //! their mesh edge:
 //!
 //! - an **intersection** is the segment two triangles share where their
-//!   surfaces cross. The triangles may belong to one mesh; two that share an
-//!   edge never cross. Where the segment runs along an edge of a triangle, the
+//!   surfaces cross. The triangles may belong to one mesh, unless it is
+//!   declared [`not_crossing_itself`](crate::HiddenLineMesh::not_crossing_itself);
+//!   two that share an edge never cross. Where the segment runs along an edge of a triangle, the
 //!   surface crosses there if the two triangles at that edge leave the other
 //!   surface on opposite sides. Surfaces that only touch, lie on each other
 //!   or end at each other do not cross, and the seam between them is drawn,

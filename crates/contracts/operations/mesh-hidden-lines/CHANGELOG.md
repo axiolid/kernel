@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `HiddenLineMesh::not_crossing_itself` declares that no two triangles of a mesh cross: `cut_lines`
+  then neither examines nor counts pairs within it (#546).
+
 ## [0.1.9] - 2026-12-23
 
 ### Added

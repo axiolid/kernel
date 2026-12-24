@@ -36,7 +36,7 @@ use crate::caps::Cap;
 use crate::decide::decide;
 use crate::edges::{triangle_points, Crease, Tri};
 use crate::recipe::{Constraint, Kind, Lift, ValueSign};
-use crate::view::Vert;
+use crate::view::{Bounds, Vert};
 
 /// Bytes charged for one line: its two exact ends.
 const LINE_SCRATCH_BYTES: usize = 2 * CROSSING_SCRATCH_BYTES;
@@ -291,6 +291,40 @@ impl<'a> Cuts<'a> {
         }
     }
 
+    /// Per mesh that does not cross itself, the boxes of the meshes whose boxes
+    /// meet its own; empty for the others, which are not asked.
+    fn beside(&self) -> Vec<Vec<Bounds>> {
+        let mut out = vec![Vec::new(); self.meshes.len()];
+        if self.meshes.iter().all(|mesh| mesh.may_cross_itself) {
+            return out;
+        }
+        let mut boxes: Vec<(usize, Bounds)> = self
+            .ranges
+            .iter()
+            .enumerate()
+            .filter_map(|(mesh, range)| {
+                let boxes = self.tris[range.clone()].iter().map(|tri| tri.bounds);
+                Some((mesh, boxes.reduce(|all, one| all.union(&one))?))
+            })
+            .collect();
+        boxes.sort_by(|a, b| a.1.lo[0].total_cmp(&b.1.lo[0]).then(a.0.cmp(&b.0)));
+        // Those a line across the image, moving along `U`, is in.
+        let mut open: Vec<(usize, Bounds)> = Vec::new();
+        for (mesh, bounds) in boxes {
+            open.retain(|(_, other)| other.hi[0] >= bounds.lo[0]);
+            for (other, theirs) in open.iter().filter(|(_, other)| other.overlaps(&bounds)) {
+                if !self.meshes[mesh].may_cross_itself {
+                    out[mesh].push(*theirs);
+                }
+                if !self.meshes[*other].may_cross_itself {
+                    out[*other].push(bounds);
+                }
+            }
+            open.push((mesh, bounds));
+        }
+        out
+    }
+
     /// Every crossing of two triangles, in the order of the pairs.
     pub(crate) fn crossings(
         &self,
@@ -301,9 +335,16 @@ impl<'a> Cuts<'a> {
         let first = out.len();
         // The pairs of edges that lie along each other, taken once each.
         let mut edges = BTreeSet::<([u32; 2], [u32; 2])>::new();
+        let beside = self.beside();
         for a in 0..self.tris.len() {
             options.check_cancelled()?;
             let bounds = self.tris[a].bounds;
+            let mesh = self.mesh_of(a);
+            let alone = !self.meshes[mesh].may_cross_itself;
+            // Nothing of another mesh is near, and its own is not asked for.
+            if alone && !beside[mesh].iter().any(|other| other.overlaps(&bounds)) {
+                continue;
+            }
             // Certainly beyond a depth bound: nothing of it is drawn.
             if self.near.is_some_and(|near| bounds.lo[2] > near)
                 || self.far.is_some_and(|far| bounds.hi[2] < far)
@@ -315,7 +356,10 @@ impl<'a> Cuts<'a> {
                 w_lo: bounds.lo[2],
                 w_hi: bounds.hi[2],
             };
-            let found = self.broad.candidates(self.tris, &query);
+            let mut found = self.broad.candidates(self.tris, &query);
+            if alone {
+                found.retain(|b| !self.ranges[mesh].contains(b));
+            }
             *spent.pairs = spent.pairs.saturating_add(found.len());
             if *spent.pairs > spent.max_pairs {
                 return Err(GeomError::BudgetExceeded {
