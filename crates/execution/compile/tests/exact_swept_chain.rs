@@ -131,9 +131,9 @@ fn a_bent_bar_is_exact() {
     }
 }
 
-/// Corners rounded by a fillet radius, open and round a stirrup; without one they are refused.
+/// Corners rounded by a fillet radius, open and round a stirrup; without one they are mitred.
 #[test]
-fn rounded_corners_are_exact() {
+fn corners_are_exact() {
     let points = [
         [0.0, 0.0, 1.0],
         [0.4, 0.0, 1.0],
@@ -151,12 +151,9 @@ fn rounded_corners_are_exact() {
         let long = straight - corners * 2.0 * 0.05 + corners * 0.05 * FRAC_PI_2;
         let bar = sweep(Some(0.05)).expect("a bar");
         assert!((volume(&bar) / (PI * radius * radius * long) - 1.0).abs() < 1e-9);
-        match sweep(None) {
-            Err(GeomError::UnsupportedInput { input, .. }) => {
-                assert!(input.contains("corner"), "{input}")
-            }
-            other => panic!("{other:?}"),
-        }
+        // Mitred without one.
+        let bar = sweep(None).expect("a bar");
+        assert!((volume(&bar) / (PI * radius * radius * straight) - 1.0).abs() < 1e-9);
     }
 }
 
@@ -214,6 +211,62 @@ fn a_bent_bar_is_an_operand() {
                 (got - want).abs() < 1e-9,
                 "{off} {operator:?}: {got} {want}"
             );
+        }
+    }
+}
+
+/// An elbow with a mitre, hollow or not, cut along the plane it lies in has half its volume, and cut by a
+/// block over one leg that leg's: through the ellipse, and clear of it.
+#[test]
+fn a_mitred_elbow_is_cut() {
+    let place = Transform3::from_translation(Vec3::new(-7.0, 4.0, 1.0))
+        * Transform3::from_axis_angle(Vec3::new(2.0, -1.0, 1.0).normalize(), 1.3);
+    for at in [Transform3::IDENTITY, place] {
+        for bore in [None, Some(0.06)] {
+            let inner = bore.unwrap_or(0.0);
+            let disk = PI * (0.01 - inner * inner);
+            let halves = (Vec3::new(0.0, 0.0, 2.0), 1.0 * disk);
+            let leg = (Vec3::new(-1.5, 0.0, 0.0), 0.5 * disk);
+            for (to, want) in [halves, leg] {
+                let solid = exact(|b| {
+                    let points = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+                    let path = polyline(b, &points, false);
+                    let elbow = swept(b, path, 0.1, bore, None);
+                    let left = push(
+                        b,
+                        GeometryNode::Instance(Instance {
+                            source: elbow,
+                            transform: at,
+                        }),
+                    );
+                    let block = Primitive::Block {
+                        x: 4.0,
+                        y: 4.0,
+                        z: 4.0,
+                    };
+                    let block = push(b, GeometryNode::Primitive(block));
+                    let transform = at * Transform3::from_translation(to);
+                    let right = push(
+                        b,
+                        GeometryNode::Instance(Instance {
+                            source: block,
+                            transform,
+                        }),
+                    );
+                    let operator = BooleanOperator::Intersection;
+                    push(
+                        b,
+                        GeometryNode::SolidOperation(SolidOperation::Boolean {
+                            left,
+                            right,
+                            operator,
+                        }),
+                    )
+                })
+                .unwrap_or_else(|e| panic!("{bore:?} {to}: {e}"));
+                let got = volume(&solid);
+                assert!((got - want).abs() < 1e-9, "{bore:?} {to}: {got} {want}");
+            }
         }
     }
 }

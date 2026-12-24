@@ -18,7 +18,7 @@
 //! the profile normal, #275), revolutions,
 //! booleans of sharp rectangle prisms along +z, booleans of placed
 //! extrusions, revolutions and booleans ([`boolean`], #228, #378), clips of those by half-spaces and
-//! intersections of half-spaces ([`clip`], #234, #326), disks swept along segments and arcs that go on smoothly in each other (#122), runs of sections at
+//! intersections of half-spaces ([`clip`], #234, #326), disks swept along chains of segments and arcs (#122), runs of sections at
 //! stations with a closed form (#247: a constant section along a line or a
 //! horizontal circle, a linear taper along a line; `crate::station`), and
 //! instances of any of these under a rigid transform are compiled
@@ -574,7 +574,7 @@ impl<'a> ExactCompilation<'a> {
                         swept_disk_along_arc_exact(&circle, span, *radius, *inner_radius, tolerance)
                     }
                     Err(refused @ GeomError::UnsupportedInput { .. }) => {
-                        // A chain of them that goes on smoothly (#122).
+                        // A chain of them (#122).
                         let path = crate::directrix::exact_pieces(
                             self.graph,
                             *directrix,

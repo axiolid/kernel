@@ -9,10 +9,14 @@
 //! the disk, carried along without turning about the chain, meets the
 //! wall: a line on a cylinder, a circle about its axis on a torus.
 //!
+//! Two segments that meet in a corner are mitred, as the mesh sweeps are
+//! (`crate::pipe`): the plane between them cuts both cylinders in one ellipse,
+//! which they share.
+//!
 //! # What is refused
 //!
-//! A joint that turns, or leaves a gap, by more than the tolerance at the
-//! wall: a corner has no smooth wall, and is not mitred here. A disk that
+//! A gap of more than the tolerance, a corner beside an arc, a chain that
+//! turns back on itself, and mitres that meet within a segment. A disk that
 //! reaches an arc's axis. A loop out of a plane, round which the disk comes
 //! back turned. Whether far parts of the chain run into each other is not
 //! looked at.
@@ -22,7 +26,7 @@ use core::f64::consts::{PI, TAU};
 use axiolid_brep::{Curve2Id, ExactBRep, ExactBRepBuilder};
 use axiolid_contracts::{GeomError, GeomResult, Operation};
 use axiolid_core::{Frame2, Frame3, Interval, Mat3, Point2, Point3, Scalar, Tolerance, Vec2, Vec3};
-use axiolid_curve::{Circle2, Circle3, Curve2, Curve3, Line2, Line3};
+use axiolid_curve::{Circle2, Circle3, Curve2, Curve3, Ellipse3, Line2, Line3, Sinusoid2};
 use axiolid_surface::{Cylinder, Plane, Surface, Torus};
 use axiolid_topology::{
     Edge, EdgeId, EdgeUse, Face, FaceBound, FaceId, LoopId, Orientation, Vertex, VertexId,
@@ -83,18 +87,22 @@ impl Station {
         }
     }
 
-    /// How far a circle of a radius here is from the other's.
-    fn off(&self, other: &Self, radius: Scalar) -> Scalar {
-        let turn = (self.along - other.along)
-            .length()
-            .max((self.aside - other.aside).length());
-        self.centre.distance(other.centre) + radius * turn
+    /// The direction carried on to where the way goes along `next`: turned
+    /// as the way is, and no more.
+    fn carried(&self, next: Vec3) -> Vec3 {
+        let both = self.along + next;
+        let whole = 1.0 + self.along.dot(next);
+        // Turned right round there is no one way to: any will do for a
+        // chain that is refused.
+        if whole <= Scalar::EPSILON {
+            return self.aside;
+        }
+        self.aside - both * (self.aside.dot(next) / whole)
     }
 }
 
 /// A piece with its wall's surface and the disk at its end.
 struct Leg {
-    piece: PathPiece,
     from: Station,
     to: Station,
     /// Of an arc, its axis for a turn to the left, the turn, and the angle
@@ -118,14 +126,13 @@ fn leg(piece: PathPiece, before: Option<&Station>) -> GeomResult<Leg> {
             let along = (end - start).try_normalize().ok_or_else(|| {
                 GeomError::Degenerate("a swept disk's segment has no length".into())
             })?;
-            let aside = before.map_or_else(|| along.any_orthonormal_vector(), |b| b.aside);
+            let aside = before.map_or_else(|| along.any_orthonormal_vector(), |b| b.carried(along));
             let from = Station::squared(start, along, aside);
             let to = Station {
                 centre: end,
                 ..from
             };
             Ok(Leg {
-                piece,
                 from,
                 to,
                 bend: None,
@@ -153,7 +160,7 @@ fn leg(piece: PathPiece, before: Option<&Station>) -> GeomResult<Leg> {
             let turn = angle.abs();
             let out = (start - centre) / radius;
             let along = axis.cross(out);
-            let aside = before.map_or(axis, |b| b.aside);
+            let aside = before.map_or(axis, |b| b.carried(along));
             let from = Station::squared(start, along, aside);
             let round = from.aside.dot(axis).atan2(from.aside.dot(out));
             let by = Mat3::from_axis_angle(axis, turn);
@@ -163,7 +170,6 @@ fn leg(piece: PathPiece, before: Option<&Station>) -> GeomResult<Leg> {
                 aside: by * from.aside,
             };
             Ok(Leg {
-                piece,
                 from,
                 to,
                 bend: Some(Bend {
@@ -180,8 +186,9 @@ fn leg(piece: PathPiece, before: Option<&Station>) -> GeomResult<Leg> {
 }
 
 /// A disk of `radius`, with an optional bore of `inner_radius`, swept along
-/// a chain whose pieces go on smoothly in each other, each starting where
-/// the last ended; round a loop if it is `closed`.
+/// a chain of pieces, each starting where the last ended; round a loop if it
+/// is `closed`. Pieces go on smoothly in each other, or are two segments that
+/// meet in a corner, which is mitred.
 ///
 /// ```
 /// use axiolid_construct::pipe::PathPiece;
@@ -210,8 +217,9 @@ fn leg(piece: PathPiece, before: Option<&Station>) -> GeomResult<Leg> {
 /// # Errors
 ///
 /// Invalid input for an empty chain, radii that make no disk, pieces that
-/// are not finite or have no length; refused by name for corners and gaps, a
-/// disk reaching an arc's axis, and a loop the disk comes back turned from.
+/// are not finite or have no length, and gaps; refused by name for corners
+/// beside an arc, mitres that meet, a disk reaching an arc's axis, and a loop
+/// the disk comes back turned from.
 /// See the [module documentation](self).
 pub fn swept_disk_along_chain_exact(
     pieces: &[PathPiece],
@@ -240,6 +248,8 @@ pub fn swept_disk_along_chain_exact(
     }
 
     let mut legs: Vec<Leg> = Vec::with_capacity(pieces.len());
+    // The mitre plane before each leg, if there is a corner.
+    let mut mitres: Vec<Option<Vec3>> = Vec::with_capacity(pieces.len() + 1);
     let mut moved: Scalar = 0.0;
     for &piece in pieces {
         let next = leg(piece, legs.last().map(|l| &l.to))?;
@@ -248,26 +258,36 @@ pub fn swept_disk_along_chain_exact(
                 return Err(unsupported("swept disk reaching its arc's axis"));
             }
         }
-        if let Some(last) = legs.last() {
-            moved = moved.max(joint(&last.to, &next.from, radius, tolerance)?);
-        }
+        mitres.push(match legs.last() {
+            Some(last) => joint(last, &next, radius, tolerance, &mut moved)?,
+            None => None,
+        });
         legs.push(next);
     }
     if closed {
-        let (first, last) = (&legs[0].from, &legs[legs.len() - 1].to);
-        // The way and the place first: a corner is one however the disk turns.
-        let straight = Station {
-            aside: first.aside,
-            ..*last
-        };
-        joint(&straight, first, radius, tolerance)?;
-        let off = last.off(first, radius);
+        let (first, last) = (&legs[0], &legs[legs.len() - 1]);
+        let mitre = joint(last, first, radius, tolerance, &mut moved)?;
+        let turned = last.to.carried(first.from.along) - first.from.aside;
+        let off = radius * turned.length();
         if off > tolerance.linear() {
             return Err(unsupported(
                 "swept disk round a loop that brings it back turned",
             ));
         }
         moved = moved.max(off);
+        mitres[0] = mitre;
+    }
+    mitres.push(if closed { mitres[0] } else { None });
+    for (k, leg) in legs.iter().enumerate() {
+        // Between the mitres at its ends the shortest line of the wall.
+        let (near, far) = (
+            leg.end(false, mitres[k], radius),
+            leg.end(true, mitres[k + 1], radius),
+        );
+        let rise = (far.cosine - near.cosine).hypot(far.sine - near.sine);
+        if leg.bend.is_none() && far.mean - near.mean - rise <= tolerance.linear() {
+            return Err(unsupported("swept disk whose mitres meet within a segment"));
+        }
     }
 
     let mut walls = Walls {
@@ -278,15 +298,19 @@ pub fn swept_disk_along_chain_exact(
     let mut ends: Vec<[Ring; 2]> = Vec::new();
     for wall in core::iter::once(radius).chain(bore) {
         let outward = wall == radius;
-        let first = walls.ring(&legs[0].from, wall);
+        let first = walls.ring(&legs[0].from, mitres[0], wall);
         let mut ring = first;
         for (k, leg) in legs.iter().enumerate() {
             let next = if closed && k + 1 == legs.len() {
                 first
             } else {
-                walls.ring(&leg.to, wall)
+                walls.ring(&leg.to, mitres[k + 1], wall)
             };
-            walls.wall(leg, wall, outward, [ring, next]);
+            let ends = [
+                leg.end(false, mitres[k], wall),
+                leg.end(true, mitres[k + 1], wall),
+            ];
+            walls.wall(leg, wall, outward, [ring, next], ends);
             ring = next;
         }
         ends.push([first, ring]);
@@ -307,22 +331,61 @@ pub fn swept_disk_along_chain_exact(
     Ok(DiskChain { solid, moved })
 }
 
-/// How far two pieces' circles are apart where they meet, if they go on
-/// smoothly.
-fn joint(a: &Station, b: &Station, radius: Scalar, tolerance: Tolerance) -> GeomResult<Scalar> {
-    if a.centre.distance(b.centre) > tolerance.linear() {
+/// The plane two pieces are mitred in where they meet in a corner, by its
+/// normal along both; none where they go on smoothly, and by how much not
+/// quite is noted.
+fn joint(
+    a: &Leg,
+    b: &Leg,
+    radius: Scalar,
+    tolerance: Tolerance,
+    moved: &mut Scalar,
+) -> GeomResult<Option<Vec3>> {
+    let gap = a.to.centre.distance(b.from.centre);
+    if gap > tolerance.linear() {
         return Err(GeomError::InvalidInput(
             "a swept disk's chain has a gap between two pieces".into(),
         ));
     }
-    let off = a.off(b, radius);
-    if off > tolerance.linear() {
-        return Err(unsupported("exact swept disk along a chain with a corner"));
+    let (one, two) = (a.to.along, b.from.along);
+    let off = gap + radius * (one - two).length();
+    if off <= tolerance.linear() {
+        *moved = moved.max(off);
+        return Ok(None);
     }
-    Ok(off)
+    *moved = moved.max(gap);
+    if a.bend.is_some() || b.bend.is_some() {
+        return Err(unsupported("exact swept disk with a corner beside an arc"));
+    }
+    let both = one + two;
+    if both.length() <= 1e-6 {
+        return Err(unsupported("exact swept disk that turns back on itself"));
+    }
+    Ok(Some(both.normalize()))
 }
 
-/// A circle in two halves: from the carried direction on, and back to it.
+impl Leg {
+    /// How far along the wall ends at each angle round it.
+    fn end(&self, far: bool, mitre: Option<Vec3>, radius: Scalar) -> Sinusoid2 {
+        let at = if far { &self.to } else { &self.from };
+        let mean = match &self.bend {
+            Some(bend) if far => bend.turn,
+            None if far => self.from.centre.distance(self.to.centre),
+            _ => 0.0,
+        };
+        // On the plane: `normal . (w + along v) = 0`, `w` out to the wall.
+        let slope = |normal: Vec3, out: Vec3| -radius * normal.dot(out) / normal.dot(at.along);
+        let frame = at.frame();
+        Sinusoid2 {
+            mean,
+            cosine: mitre.map_or(0.0, |n| slope(n, frame.x)),
+            sine: mitre.map_or(0.0, |n| slope(n, frame.y)),
+        }
+    }
+}
+
+/// A circle, or the ellipse of a mitre, in two halves: from the carried
+/// direction on, and back to it.
 #[derive(Debug, Clone, Copy)]
 struct Ring {
     vertices: [VertexId; 2],
@@ -349,20 +412,43 @@ impl Walls {
         edge
     }
 
-    fn ring(&mut self, at: &Station, radius: Scalar) -> Ring {
-        let points = [at.aside, -at.aside].map(|d| at.centre + d * radius);
+    fn ring(&mut self, at: &Station, mitre: Option<Vec3>, radius: Scalar) -> Ring {
+        let frame = at.frame();
+        // Out to the wall, and along it onto the mitre's plane.
+        let onto = |out: Vec3| match mitre {
+            Some(normal) => out - at.along * (normal.dot(out) / normal.dot(at.along)),
+            None => out,
+        };
+        let points = [frame.x, -frame.x].map(|d| at.centre + onto(d) * radius);
         let vertices = points.map(|position| {
             let topology = self.builder.topology_mut();
             topology.add_vertex(Vertex { position })
         });
-        let circle = Curve3::Circle(Circle3 {
-            frame: at.frame(),
-            radius,
-        });
+        // The ellipse is long where the plane leans, at this angle round.
+        let (curve, from) = match mitre {
+            Some(normal) => {
+                let lean = normal.dot(frame.y).atan2(normal.dot(frame.x));
+                let (sin, cos) = lean.sin_cos();
+                let long = onto(frame.x * cos + frame.y * sin);
+                let (x, y) = (long.normalize(), frame.y * cos - frame.x * sin);
+                let ellipse = Ellipse3 {
+                    frame: Frame3 {
+                        origin: at.centre,
+                        x,
+                        y,
+                        z: x.cross(y),
+                    },
+                    semi_axis_x: radius * long.length(),
+                    semi_axis_y: radius,
+                };
+                (Curve3::Ellipse(ellipse), -lean)
+            }
+            None => (Curve3::Circle(Circle3 { frame, radius }), 0.0),
+        };
         let [a, b] = vertices;
         let halves = [
-            self.edge([a, b], circle.clone(), Interval::new(0.0, PI)),
-            self.edge([b, a], circle, Interval::new(PI, TAU)),
+            self.edge([a, b], curve.clone(), Interval::new(from, from + PI)),
+            self.edge([b, a], curve, Interval::new(from + PI, from + TAU)),
         ];
         Ring {
             vertices,
@@ -371,12 +457,8 @@ impl Walls {
         }
     }
 
-    /// An edge used along a line of the face's parameters, over a span of
-    /// the edge's own.
-    fn on(&mut self, edge: EdgeId, line: Line2, span: Interval, forward: bool) -> Use {
-        self.along(edge, Curve2::Line(line), span, forward)
-    }
-
+    /// An edge used along a curve of the face's parameters, over a span of
+    /// that curve's own.
     fn along(&mut self, edge: EdgeId, pcurve: Curve2, span: Interval, forward: bool) -> Use {
         let pcurve = Some(self.builder.add_curve2(pcurve));
         let (orientation, span) = if forward {
@@ -413,30 +495,31 @@ impl Walls {
     }
 
     /// The wall round one piece, between two rings.
-    fn wall(&mut self, leg: &Leg, radius: Scalar, outward: bool, [near, far]: [Ring; 2]) {
+    fn wall(
+        &mut self,
+        leg: &Leg,
+        radius: Scalar,
+        outward: bool,
+        [near, far]: [Ring; 2],
+        ends: [Sinusoid2; 2],
+    ) {
         // Where the parameters are at an angle round the ring, at either
         // end, and how the edges along the wall run.
-        let (surface, length) = match (&leg.bend, leg.piece) {
-            (Some(bend), _) => (
-                Surface::Torus(Torus {
-                    frame: Frame3 {
-                        origin: bend.centre,
-                        x: bend.out,
-                        y: bend.axis.cross(bend.out),
-                        z: bend.axis,
-                    },
-                    major_radius: bend.radius,
-                    minor_radius: radius,
-                }),
-                bend.turn,
-            ),
-            (None, _) => (
-                Surface::Cylinder(Cylinder {
-                    frame: leg.from.frame(),
-                    radius,
-                }),
-                leg.from.centre.distance(leg.to.centre),
-            ),
+        let surface = match &leg.bend {
+            Some(bend) => Surface::Torus(Torus {
+                frame: Frame3 {
+                    origin: bend.centre,
+                    x: bend.out,
+                    y: bend.axis.cross(bend.out),
+                    z: bend.axis,
+                },
+                major_radius: bend.radius,
+                minor_radius: radius,
+            }),
+            None => Surface::Cylinder(Cylinder {
+                frame: leg.from.frame(),
+                radius,
+            }),
         };
         // A torus has the way first and the ring, the other way round, second.
         let at = |angle: Scalar, way: Scalar| match &leg.bend {
@@ -471,22 +554,30 @@ impl Walls {
         });
         for half in 0..2 {
             let angles = Interval::new(PI * half as Scalar, PI * (half + 1) as Scalar);
-            let across = |way: Scalar| Line2 {
-                origin: at(0.0, way),
-                direction: at(1.0, way) - at(0.0, way),
+            let across = |end: Sinusoid2| match &leg.bend {
+                None if end.cosine != 0.0 || end.sine != 0.0 => Curve2::Sinusoid(end),
+                _ => Curve2::Line(Line2 {
+                    origin: at(0.0, end.mean),
+                    direction: at(1.0, end.mean) - at(0.0, end.mean),
+                }),
             };
             // Edges along the wall run over the turn, or over one.
-            let whole = if leg.bend.is_some() { length } else { 1.0 };
-            let side = |angle: Scalar| Line2 {
-                origin: at(angle, 0.0),
-                direction: (at(angle, length) - at(angle, 0.0)) / whole,
+            let whole = leg.bend.map_or(1.0, |bend| bend.turn);
+            let side = |angle: Scalar| {
+                let way =
+                    |end: Sinusoid2| end.mean + end.cosine * angle.cos() + end.sine * angle.sin();
+                let (from, to) = (at(angle, way(ends[0])), at(angle, way(ends[1])));
+                Curve2::Line(Line2 {
+                    origin: from,
+                    direction: (to - from) / whole,
+                })
             };
             let span = Interval::new(0.0, whole);
             let uses = vec![
-                self.on(near.halves[half], across(0.0), angles, true),
-                self.on(sides[1 - half], side(angles.end), span, true),
-                self.on(far.halves[half], across(length), angles, false),
-                self.on(sides[half], side(angles.start), span, false),
+                self.along(near.halves[half], across(ends[0]), angles, true),
+                self.along(sides[1 - half], side(angles.end), span, true),
+                self.along(far.halves[half], across(ends[1]), angles, false),
+                self.along(sides[half], side(angles.start), span, false),
             ];
             let wall = self.close(uses);
             let facing = if outward {
