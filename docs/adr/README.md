@@ -102,3 +102,4 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0115](./0115-the-side-of-a-graph-face.md) | The side of a graph face, from its flags and its loop |
 | [0116](./0116-node-families-and-where-a-refusal-arose.md) | Node families, side tables and where a refusal arose |
 | [0117](./0117-triangle-meshes-are-cut-in-one-exact-arrangement.md) | Triangle meshes are cut in one exact arrangement |
+| [0118](./0118-tetrahedra-come-from-one-delaunay-triangulation.md) | Tetrahedra come from one exact Delaunay triangulation |

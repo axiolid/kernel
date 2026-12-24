@@ -103,17 +103,17 @@ pub struct Conforming {
     pub winding: Option<Vec<i32>>,
 }
 
-type Edge = [u32; 2];
+pub(crate) type Edge = [u32; 2];
 
-fn edge(a: u32, b: u32) -> Edge {
+pub(crate) fn edge(a: u32, b: u32) -> Edge {
     [a.min(b), a.max(b)]
 }
 
-fn sides([a, b, c]: [u32; 3]) -> [Edge; 3] {
+pub(crate) fn sides([a, b, c]: [u32; 3]) -> [Edge; 3] {
     [edge(a, b), edge(b, c), edge(c, a)]
 }
 
-fn sorted(mut t: [u32; 3]) -> [u32; 3] {
+pub(crate) fn sorted(mut t: [u32; 3]) -> [u32; 3] {
     t.sort_unstable();
     t
 }
@@ -138,14 +138,14 @@ enum Stop {
 }
 
 /// The surface while it is cut.
-struct Surface {
-    triangles: Vec<[u32; 3]>,
+pub(crate) struct Surface {
+    pub(crate) triangles: Vec<[u32; 3]>,
     /// Per triangle its patch.
-    patches: Vec<usize>,
+    pub(crate) patches: Vec<usize>,
     /// Per patch, by its number, the normal of its largest triangle: that of a thin one is no guide.
     normals: Vec<Vec3>,
     /// The triangles at each edge, ascending.
-    at: HashMap<Edge, BTreeSet<u32>>,
+    pub(crate) at: HashMap<Edge, BTreeSet<u32>>,
     /// How far rounding moves a corner off the plane it is meant to be in.
     noise: f64,
 }
@@ -274,7 +274,7 @@ impl Surface {
     }
 
     /// Whether the surface bends at an edge, ends there or branches: any but one inside a patch.
-    fn crease(&self, side: Edge) -> bool {
+    pub(crate) fn crease(&self, side: Edge) -> bool {
         let mut at = self.at[&side].iter().map(|&k| self.patches[k as usize]);
         match (at.next(), at.next(), at.next()) {
             (Some(p), Some(q), None) => p != q,
@@ -428,63 +428,104 @@ pub fn conforming_delaunay(
     triangles: &[[usize; 3]],
     most: usize,
 ) -> Result<Conforming, ConformError> {
-    let mut delaunay = Delaunay3::from_points(points)?;
-    let given = points.len() as u32;
-    let mut corners = Vec::with_capacity(triangles.len());
-    for (triangle, t) in triangles.iter().enumerate() {
-        if t.iter().any(|&k| k >= points.len()) {
-            return Err(ConformError::MissingCorner { triangle });
+    let mut both = Conformer::new(points, triangles)?;
+    let all = both.recover(most)?;
+    Ok(finish(both, points.len(), all))
+}
+
+/// A triangulation and the surface that is to be among its faces.
+pub(crate) struct Conformer {
+    pub(crate) delaunay: Delaunay3,
+    pub(crate) surface: Surface,
+}
+
+impl Conformer {
+    pub(crate) fn new(points: &[Point3], triangles: &[[usize; 3]]) -> Result<Self, ConformError> {
+        let delaunay = Delaunay3::from_points(points)?;
+        let mut corners = Vec::with_capacity(triangles.len());
+        for (triangle, t) in triangles.iter().enumerate() {
+            if t.iter().any(|&k| k >= points.len()) {
+                return Err(ConformError::MissingCorner { triangle });
+            }
+            let [a, b, c] = t.map(|k| delaunay.points()[k]);
+            if collinear(a, b, c) {
+                return Err(ConformError::FlatTriangle { triangle });
+            }
+            corners.push(t.map(|k| delaunay.vertex_of(k) as u32));
         }
-        let [a, b, c] = t.map(|k| delaunay.points()[k]);
-        if collinear(a, b, c) {
-            return Err(ConformError::FlatTriangle { triangle });
-        }
-        corners.push(t.map(|k| delaunay.vertex_of(k) as u32));
+        let mut surface = Surface::new(corners, delaunay.points());
+        let every = surface.at.keys().copied().collect::<BTreeSet<Edge>>();
+        surface.settle(every.into_iter().collect(), delaunay.points());
+        Ok(Conformer { delaunay, surface })
     }
-    let mut surface = Surface::new(corners, delaunay.points());
-    let every = surface.at.keys().copied().collect::<BTreeSet<Edge>>();
-    surface.settle(every.into_iter().collect(), delaunay.points());
-    loop {
-        let all = delaunay.tetrahedra();
-        let mut edges: HashSet<Edge> = HashSet::new();
-        let mut faces: HashSet<[u32; 3]> = HashSet::new();
-        for t in &all.tetrahedra {
-            let [a, b, c, d] = t.map(|k| k as u32);
-            edges.extend([
-                edge(a, b),
-                edge(a, c),
-                edge(a, d),
-                edge(b, c),
-                edge(b, d),
-                edge(c, d),
-            ]);
-            faces.extend([[a, b, c], [a, b, d], [a, c, d], [b, c, d]].map(sorted));
-        }
-        // On a circle through four corners either diagonal will do.
-        for k in 0..surface.triangles.len() {
-            for side in sides(surface.triangles[k]) {
-                if !edges.contains(&side) && !surface.crease(side) {
-                    surface.turn_over(side, delaunay.points(), |other| edges.contains(&other));
+
+    /// Add points until the triangulation has every triangle of the surface; its tetrahedra.
+    pub(crate) fn recover(&mut self, most: usize) -> Result<Tetrahedra, ConformError> {
+        loop {
+            let all = self.delaunay.tetrahedra();
+            let mut edges: HashSet<Edge> = HashSet::new();
+            let mut faces: HashSet<[u32; 3]> = HashSet::new();
+            for t in &all.tetrahedra {
+                let [a, b, c, d] = t.map(|k| k as u32);
+                edges.extend([
+                    edge(a, b),
+                    edge(a, c),
+                    edge(a, d),
+                    edge(b, c),
+                    edge(b, d),
+                    edge(c, d),
+                ]);
+                faces.extend([[a, b, c], [a, b, d], [a, c, d], [b, c, d]].map(sorted));
+            }
+            // On a circle through four corners either diagonal will do.
+            for k in 0..self.surface.triangles.len() {
+                for side in sides(self.surface.triangles[k]) {
+                    if !edges.contains(&side) && !self.surface.crease(side) {
+                        self.surface
+                            .turn_over(side, self.delaunay.points(), |other| {
+                                edges.contains(&other)
+                            });
+                    }
                 }
             }
-        }
-        let mut cuts: Vec<(Edge, usize)> = Vec::new();
-        let mut asked: HashSet<Edge> = HashSet::new();
-        for k in 0..surface.triangles.len() {
-            for side in sides(surface.triangles[k]) {
-                if !edges.contains(&side) && surface.crease(side) && asked.insert(side) {
-                    cuts.push((side, surface.patches[k]));
+            let mut cuts: Vec<(Edge, usize)> = Vec::new();
+            let mut asked: HashSet<Edge> = HashSet::new();
+            for k in 0..self.surface.triangles.len() {
+                for side in sides(self.surface.triangles[k]) {
+                    if !edges.contains(&side) && self.surface.crease(side) && asked.insert(side) {
+                        cuts.push((side, self.surface.patches[k]));
+                    }
                 }
             }
-        }
-        let mut lost: Vec<[u32; 3]> = Vec::new();
-        if cuts.is_empty() {
-            let gone = |t: &&[u32; 3]| !faces.contains(&sorted(**t));
-            lost = surface.triangles.iter().filter(gone).copied().collect();
-            if lost.is_empty() {
-                return Ok(finish(delaunay, given as usize, all, surface));
+            let mut lost: Vec<[u32; 3]> = Vec::new();
+            if cuts.is_empty() {
+                let gone = |t: &&[u32; 3]| !faces.contains(&sorted(**t));
+                lost = self
+                    .surface
+                    .triangles
+                    .iter()
+                    .filter(gone)
+                    .copied()
+                    .collect();
+                if lost.is_empty() {
+                    return Ok(all);
+                }
             }
+            self.add(lost, cuts, asked, most)?;
         }
+    }
+
+    /// Put a point in each of the triangles `lost`, at the middle of its circle or on an edge, and one
+    /// in the middle of each of `cuts`, edges given with a patch each. `asked` has the edges already
+    /// among those; an edge in the way of a triangle's middle joins them.
+    pub(crate) fn add(
+        &mut self,
+        lost: Vec<[u32; 3]>,
+        mut cuts: Vec<(Edge, usize)>,
+        mut asked: HashSet<Edge>,
+        most: usize,
+    ) -> Result<(), ConformError> {
+        let Self { delaunay, surface } = self;
         let refused = |triangle: usize, delaunay: &Delaunay3| ConformError::Unrecovered {
             triangle,
             points: delaunay.points().len(),
@@ -503,7 +544,7 @@ pub fn conforming_delaunay(
             };
             let patch = surface.patches[k as usize];
             if delaunay.points().len() >= most {
-                return Err(refused(patch, &delaunay));
+                return Err(refused(patch, delaunay));
             }
             let middle = centre(t.map(|v| delaunay.points()[v as usize]));
             let stop = if middle.is_finite() {
@@ -536,7 +577,7 @@ pub fn conforming_delaunay(
                 _ => middle,
             };
             let Insertion::Vertex(new) = delaunay.insert(middle)? else {
-                return Err(refused(patch, &delaunay));
+                return Err(refused(patch, delaunay));
             };
             let around = match stop {
                 Stop::Inside(holder) => {
@@ -553,7 +594,7 @@ pub fn conforming_delaunay(
                 continue;
             }
             if delaunay.points().len() >= most {
-                return Err(refused(triangle, &delaunay));
+                return Err(refused(triangle, delaunay));
             }
             let [a, b] = side.map(|v| delaunay.points()[v as usize]);
             let middle = a.midpoint(b);
@@ -561,12 +602,13 @@ pub fn conforming_delaunay(
                 .iter()
                 .any(|&end| delaunay.points()[end as usize] == middle)
             {
-                return Err(refused(triangle, &delaunay));
+                return Err(refused(triangle, delaunay));
             }
             let (Insertion::Vertex(new) | Insertion::Duplicate(new)) = delaunay.insert(middle)?;
             let around = surface.cut(side, new as u32);
             surface.settle(around, delaunay.points());
         }
+        Ok(())
     }
 }
 
@@ -580,14 +622,14 @@ fn longest(t: [u32; 3], points: &[Point3]) -> Edge {
 
 /// The centre of the circle through the corners of a triangle; not finite where they are nearly in a
 /// line.
-fn centre([a, b, c]: [Point3; 3]) -> Point3 {
+pub(crate) fn centre([a, b, c]: [Point3; 3]) -> Point3 {
     let (u, v) = (b - a, c - a);
     let normal = u.cross(v);
     a + (normal.cross(u) * v.length_squared() + v.cross(normal) * u.length_squared())
         / (2.0 * normal.length_squared())
 }
 
-fn finish(delaunay: Delaunay3, given: usize, all: Tetrahedra, surface: Surface) -> Conforming {
+fn finish(Conformer { delaunay, surface }: Conformer, given: usize, all: Tetrahedra) -> Conforming {
     let points = delaunay.points().to_vec();
     let winding = winding(&points, &all, &surface);
     Conforming {
@@ -605,7 +647,7 @@ fn finish(delaunay: Delaunay3, given: usize, all: Tetrahedra, surface: Surface) 
 }
 
 /// How often the surface winds round each tetrahedron, from outside inwards over the faces.
-fn winding(points: &[Point3], all: &Tetrahedra, surface: &Surface) -> Option<Vec<i32>> {
+pub(crate) fn winding(points: &[Point3], all: &Tetrahedra, surface: &Surface) -> Option<Vec<i32>> {
     let mut at: HashMap<[u32; 3], Vec<[u32; 3]>> = HashMap::new();
     for &t in &surface.triangles {
         at.entry(sorted(t)).or_default().push(t);

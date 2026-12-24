@@ -44,6 +44,7 @@
 //! [`conforming_delaunay`] adds points until every triangle of a given
 //! surface is a face of the triangulation or a union of faces, and says of
 //! each tetrahedron how often the surface winds round it.
+//! [`tetrahedral_mesh`] goes on until those inside are small and even enough.
 //!
 //! # Example
 //!
@@ -68,6 +69,7 @@ mod conform;
 mod delaunay;
 mod diagram;
 mod hilbert;
+mod mesh;
 mod power;
 mod regular;
 mod sos;
@@ -79,5 +81,6 @@ pub use delaunay::{
     Delaunay3, Delaunay3Error, Insertion, Tetrahedra, MAX_COORDINATE, MIN_COORDINATE,
 };
 pub use diagram::{CellFace, PowerCell, PowerCell2, PowerDiagram2, PowerDiagram3};
+pub use mesh::{tetrahedral_mesh, MeshError, TetrahedraSize, TetrahedralMesh};
 pub use regular::{Regular3, Regular3Error};
 pub use wrap::{alpha_wrap, AlphaWrap, WrapError};

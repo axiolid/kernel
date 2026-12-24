@@ -73,13 +73,6 @@ effort = "Medium"
 number = 124
 
 [[issue]]
-key = "tet-meshing"
-title = "Tetrahedral volume meshing with quality bounds"
-priority = "Low"
-effort = "High"
-number = 127
-
-[[issue]]
 key = "mesh-hole-subdivision"
 title = "Mesh hole filling with fairing, and subdivision surfaces"
 priority = "Medium"
@@ -879,12 +872,11 @@ cgal = ["Constrained_triangulation_3"]
 id = "E5"
 area = "triangulation"
 name = "volume (tetrahedral) meshing"
-level = "absent"
-summary = "No tet-mesh generator; no TetMesh type exists in representations."
-evidence = []
+level = "implemented"
+summary = "tetrahedral_mesh fills a closed surface, with cavities and nested solids, by Delaunay refinement (Shewchuk 1998, ADR 0118): every tetrahedron's sphere is no larger than a radius and no larger than a multiple of its shortest edge, and no angle between its faces is less than one given, down to a least size at sharp edges; tetrahedra over a bound are listed. The input's corners stay and its faces are only cut. An angle of 15 degrees was reached for every shape tried without sharp edges, which nothing proves. Not covered: sizes that vary over space, input that is a smooth or implicit surface (E6), several materials in one mesh, and remeshing a tetrahedral mesh."
+evidence = ["crates/algorithms/discrete/tetrahedralize/src/mesh.rs::tetrahedral_mesh", "crates/algorithms/discrete/tetrahedralize/tests/mesh.rs", "scripts/probe_tetrahedral_mesh_mutants.py"]
 occt = []
 cgal = ["Mesh_3", "Tetrahedral_remeshing"]
-issue = "tet-meshing"
 
 [[capability]]
 id = "E6"
