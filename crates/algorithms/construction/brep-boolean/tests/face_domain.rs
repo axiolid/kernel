@@ -6,10 +6,12 @@
 //! tried only further away from the domain and read as outside -- a region
 //! of the ring below classified outside the ring, and the boolean dropped it.
 
+use axiolid_brep_boolean::boolean;
+use axiolid_construct::extrude::extrude_profile_exact;
 use axiolid_construct::revolve_exact::revolve_profile_exact;
-use axiolid_core::{Point2, Point3, Tolerance, Vec3};
+use axiolid_core::{BooleanOperator, Point2, Point3, Tolerance, Vec3};
 use axiolid_measure::FaceDomain;
-use axiolid_profile::{Profile, RectangleProfile};
+use axiolid_profile::{CircleProfile, Profile, RectangleProfile};
 use axiolid_surface::Surface;
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -55,4 +57,55 @@ fn a_wall_contains_its_points_at_every_turn_of_the_angle() {
             "angle {u} above"
         );
     }
+}
+
+#[test]
+fn a_wall_is_whole_across_its_seam() {
+    // A joined pin's wall begins at the angle 0, an extruded one's elsewhere.
+    let disc = |radius| {
+        Profile::Circle(CircleProfile {
+            radius,
+            thickness: None,
+        })
+    };
+    let pin = |radius, height| {
+        extrude_profile_exact(&disc(radius), Vec3::Z, height, Tolerance::METRE).expect("a pin")
+    };
+    let step = boolean(
+        &pin(2.0, 1.0),
+        &pin(0.5, 3.0),
+        BooleanOperator::Union,
+        Tolerance::METRE,
+    )
+    .expect("a stepped pin");
+    let mut walls = 0;
+    for body in [step, pin(1.0, 3.0)] {
+        let topology = body.topology();
+        for (index, face) in topology.faces().iter().enumerate() {
+            if !matches!(
+                &body.surfaces()[face.surface.unwrap().index()],
+                Surface::Cylinder(_)
+            ) {
+                continue;
+            }
+            walls += 1;
+            let id = topology.face_id_at(index).unwrap();
+            let domain = FaceDomain::new(&body, id, Tolerance::METRE)
+                .unwrap()
+                .expect("classifiable");
+            let (lo, hi) = domain.bounds();
+            for turns in -2..=2 {
+                let joint = lo.x + f64::from(turns) * TAU;
+                for off in [
+                    -1e-8, -1e-12, -1e-15, -4e-16, -1.4e-16, 0.0, 1.4e-16, 4e-16, 1e-15, 1e-8,
+                ] {
+                    let at = |v| domain.contains(Point2::new(joint + off, v)).unwrap();
+                    let inside = at(0.5 * (lo.y + hi.y));
+                    assert_eq!(inside, Some(true), "{index}, {turns} turns, off by {off}");
+                    assert_eq!(at(hi.y + 0.1), Some(false), "{index}, above, off by {off}");
+                }
+            }
+        }
+    }
+    assert_eq!(walls, 3);
 }

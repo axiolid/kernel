@@ -798,6 +798,32 @@ impl<'a> Domain<'a> {
             return Ok(Some(false));
         }
         let q = self.swap(p);
+        let answer = self.count(q)?;
+        // A domain that goes all the way round begins where it ends, but for
+        // rounding: beside that joint, moving the point by whole periods can
+        // leave it before the one and past the other. The joint is no
+        // boundary, so the points on both sides of it answer.
+        let (Some(period), false) = (self.period, answer == Some(true)) else {
+            return Ok(answer);
+        };
+        let (lo, hi) = {
+            let (a, b) = (self.swap(self.min), self.swap(self.max));
+            (a.x.min(b.x), a.x.max(b.x))
+        };
+        let slack = self.slack.at(hi.abs().max(lo.abs()), hi - lo);
+        let off = (q.x - lo) - ((q.x - lo) / period).round() * period;
+        if hi - lo < period - slack || off.abs() > slack {
+            return Ok(answer);
+        }
+        let sides = [-2.0, 2.0].map(|by| self.count(Point2::new(q.x + by * slack, q.y)));
+        let [before, after] = sides;
+        let (before, after) = (before?, after?);
+        Ok(if before == after { before } else { None })
+    }
+
+    /// [`Self::contains`] by the crossings of one ray, for a (possibly
+    /// swapped) point within the domain's box.
+    fn count(&self, q: Point2) -> Result<Option<bool>, ExactMeasureError> {
         let mut total: i64 = 0;
         for shift in self.shifts(q.x, q.x) {
             for arc in &self.arcs {

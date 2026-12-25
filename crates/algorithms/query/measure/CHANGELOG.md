@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- `FaceDomain::contains` answered `Some(false)` for a point within rounding of the seam of a face that
+  goes all the way round, as the wall of a pin does (#570).
+
 ## [0.3.22] - 2026-12-24
 
 ### Added
