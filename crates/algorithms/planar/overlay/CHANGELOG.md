@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `arrange_curves`: the arrangement of any segments and circular arcs in the plane, its vertices, edges and faces decided
+  exactly, touching and overlapping curves included, with the input curves each edge comes from, `locate` for a point
+  and the area of a face (#157).
+
 ## [0.4.11] - 2026-12-25
 
 ### Added
