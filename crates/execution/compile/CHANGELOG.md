@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.69] - 2026-12-25
+
 ### Changed
 
 - The deviation of a boolean's mesh is found from the closed-form distance of its triangles to the exact surfaces wherever

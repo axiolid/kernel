@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-25
+
 ### Changed
 
 - `boolean_agreement` takes a box where the result has an operand's own triangles, and no other operand matters, as
