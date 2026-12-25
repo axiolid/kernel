@@ -453,3 +453,84 @@ fn a_hole_corner_just_inside_a_slanted_outer_edge_is_inside() {
     }
     assert!(rounded_wrong > 0, "no hole defeats the rounded ray test");
 }
+
+/// The strip of #578, 0.12 um across and 13 um long, a few metres out.
+const STRIP: [(f64, f64); 4] = [
+    (3.4763695128884926, 3.3098117014876998),
+    (3.476369685753703, 3.3098117014876998),
+    (3.4763605578366685, 3.3098212626992236),
+    (3.476360183511012, 3.3098212626992236),
+];
+
+#[test]
+fn a_strip_wider_than_the_tolerance_is_no_intersection() {
+    let ring = poly(&STRIP).outer;
+    let fan = |r: &Ring| {
+        let o = r.points[0];
+        let two = |w: &[Point2]| (w[0] - o).perp_dot(w[1] - o);
+        0.5 * r.points[1..].windows(2).map(two).sum::<f64>()
+    };
+    for t in [1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7] {
+        let out = union_soup(
+            std::slice::from_ref(&ring),
+            Tolerance::new(t, 1e-9).unwrap(),
+        )
+        .unwrap_or_else(|e| panic!("{t:e}: {e:?}"));
+        assert_eq!(out.len(), 1, "{t:e}");
+        assert!(
+            (fan(&out[0].outer) / fan(&ring) - 1.0).abs() < 1e-9,
+            "{t:e}"
+        );
+    }
+    // Its long sides nearer than the tolerance: refused as before.
+    let t = Tolerance::new(1.5e-7, 1e-9).unwrap();
+    assert_eq!(union_soup(&[ring], t), Err(OverlayError::SelfIntersection));
+}
+
+#[test]
+fn a_union_of_thin_strips_is_a_valid_region() {
+    // Skew strips round a curved wall, 0.2 to 18 um wide, end to end, as
+    // the plan shadows of its upright faces are (#578).
+    let t = Tolerance::new(1e-7, 1e-9).unwrap();
+    let at = |k: usize| {
+        let turn = k as f64 * 0.01;
+        Point2::new(3.0 + 2.0 * turn.cos(), 3.0 + 2.0 * turn.sin())
+    };
+    let strips: Vec<Ring> = (0..252)
+        .map(|k| {
+            let (a, b) = (at(k), at(k + 1));
+            let width = 2e-7 * 90f64.powf(k as f64 / 251.0);
+            let shift = Vec2::new(-(b - a).y, (b - a).x).normalize() * width;
+            Ring {
+                points: vec![a, b, b + shift, a + shift * 1.5],
+            }
+        })
+        .collect();
+    let out = union_soup(&strips, t).expect("every strip is wide enough");
+    assert!(!out.is_empty());
+    Region::new(out, t).expect("the union is a valid region");
+}
+
+#[test]
+fn a_corner_within_the_tolerance_of_a_long_edge_touches_it() {
+    // A notch whose tip comes within `gap` of a base 100 m long. The rule
+    // took the gap times the base's length for the distance (#578).
+    let notched = |gap: f64| {
+        poly(&[
+            (0.0, 0.0),
+            (100.0, 0.0),
+            (100.0, 10.0),
+            (60.0, 10.0),
+            (50.0, gap),
+            (40.0, 10.0),
+            (0.0, 10.0),
+        ])
+        .outer
+    };
+    let t = Tolerance::new(1e-6, 1e-9).unwrap();
+    assert_eq!(
+        union_soup(&[notched(0.9e-6)], t),
+        Err(OverlayError::SelfIntersection)
+    );
+    assert_eq!(union_soup(&[notched(1.1e-6)], t).map(|p| p.len()), Ok(1));
+}

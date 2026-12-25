@@ -18,46 +18,74 @@ use axiolid_core::Point2;
 use axiolid_exact::{certify, Arith, SignExpr};
 use axiolid_guarantees::Sign;
 
-/// The sign of `(b - a) x (c - a) - offset`, exactly.
+/// The sign of `(b - a) x (c - a)`, exactly.
 struct Cross {
     a: Point2,
     b: Point2,
     c: Point2,
-    offset: f64,
+}
+
+/// `b - a`, and `(b - a) x (c - a)`.
+fn cross_in<T: Arith>(a: Point2, b: Point2, c: Point2) -> ([T; 2], T) {
+    let f = T::from_f64;
+    let (ux, uy) = (f(b.x).sub(&f(a.x)), f(b.y).sub(&f(a.y)));
+    let (vx, vy) = (f(c.x).sub(&f(a.x)), f(c.y).sub(&f(a.y)));
+    let cross = ux.mul(&vy).sub(&uy.mul(&vx));
+    ([ux, uy], cross)
 }
 
 impl SignExpr for Cross {
     fn sign_in<T: Arith>(&self) -> Option<Sign> {
-        let f = T::from_f64;
-        let (ux, uy) = (f(self.b.x).sub(&f(self.a.x)), f(self.b.y).sub(&f(self.a.y)));
-        let (vx, vy) = (f(self.c.x).sub(&f(self.a.x)), f(self.c.y).sub(&f(self.a.y)));
-        ux.mul(&vy).sub(&uy.mul(&vx)).sub(&f(self.offset)).sign()
+        cross_in::<T>(self.a, self.b, self.c).1.sign()
     }
 }
 
-fn cross_sign(a: Point2, b: Point2, c: Point2, offset: f64) -> Sign {
-    // Finite points never make the exact tier refuse.
-    certify(&Cross { a, b, c, offset }).unwrap_or(Sign::Zero)
+/// The sign of how much farther than `reach` the point `c` lies from the line
+/// `a`-`b`: of `((b - a) x (c - a))^2 - reach^2 |b - a|^2`, exactly.
+struct Beyond {
+    a: Point2,
+    b: Point2,
+    c: Point2,
+    reach: f64,
+}
+
+impl SignExpr for Beyond {
+    fn sign_in<T: Arith>(&self) -> Option<Sign> {
+        let ([ux, uy], cross) = cross_in::<T>(self.a, self.b, self.c);
+        let reach = T::from_f64(self.reach);
+        let (rx, ry) = (reach.mul(&ux), reach.mul(&uy));
+        cross.mul(&cross).sub(&rx.mul(&rx).add(&ry.mul(&ry))).sign()
+    }
 }
 
 /// Which side of the directed line `a -> b` the point `c` lies on,
 /// exactly (#272): `Positive` to the left.
 pub(crate) fn side(a: Point2, b: Point2, c: Point2) -> Sign {
-    cross_sign(a, b, c, 0.0)
+    // Finite points never make the exact tier refuse.
+    certify(&Cross { a, b, c }).unwrap_or(Sign::Zero)
 }
 
 /// Whether `p` lies on the segment `a`-`b` within `epsilon`: the
 /// validation contract's notion of touching, which settling shares.
 ///
-/// `|(b - a) x (p - a)| <= epsilon` and `p` inside the segment's box
-/// widened by `epsilon`, both decided exactly (#272), so the answer does
-/// not depend on where the segment lies. A point exactly on the line
+/// `p` no farther than `epsilon` from the line through the segment, and inside
+/// the segment's box widened by `epsilon`, both decided exactly (#272), so the
+/// answer does not depend on where the segment lies. The distance, not the
+/// cross product: that is the distance times the segment's length, and read
+/// as a distance it took the sides of a strip 13 um long for touching from
+/// far beyond the tolerance (#578). A point exactly on the line
 /// through the segment touches it only inside its extent: two collinear
 /// edges of a U-shape or a comb share a line without touching.
 pub(crate) fn on_segment(a: Point2, b: Point2, p: Point2, epsilon: f64) -> bool {
     within_extent(a, b, p, epsilon)
-        && cross_sign(a, b, p, epsilon) != Sign::Positive
-        && cross_sign(a, b, p, -epsilon) != Sign::Negative
+        && certify(&Beyond {
+            a,
+            b,
+            c: p,
+            reach: epsilon,
+        })
+        .unwrap_or(Sign::Zero)
+            != Sign::Positive
 }
 
 /// Whether `a`-`b` and `c`-`d` cross at one point inside both, exactly:
@@ -155,11 +183,12 @@ mod tests {
         ux * vy - uy * vx
     }
 
-    /// The oracle: whether `p` is within `cross_units` (a cross product, in
-    /// grid units squared) of segment `a`-`b`'s line and inside its box
-    /// widened by `box_units`.
-    fn on_i(a: I, b: I, p: I, cross_units: i128, box_units: i64) -> bool {
-        cross_i(a, b, p).abs() <= cross_units
+    /// The oracle: whether `p` is within `box_units` of segment `a`-`b`'s line
+    /// and inside its box widened by as much.
+    fn on_i(a: I, b: I, p: I, box_units: i64) -> bool {
+        let (ux, uy) = (i128::from(b.0 - a.0), i128::from(b.1 - a.1));
+        let reach = i128::from(box_units);
+        cross_i(a, b, p).pow(2) <= reach * reach * (ux * ux + uy * uy)
             && p.0 >= a.0.min(b.0) - box_units
             && p.0 <= a.0.max(b.0) + box_units
             && p.1 >= a.1.min(b.1) - box_units
@@ -171,11 +200,11 @@ mod tests {
             && cross_i(c, d, a).signum() * cross_i(c, d, b).signum() < 0
     }
 
-    fn meet_i(a: I, b: I, c: I, d: I, cross_units: i128, box_units: i64) -> bool {
-        on_i(c, d, a, cross_units, box_units)
-            || on_i(c, d, b, cross_units, box_units)
-            || on_i(a, b, c, cross_units, box_units)
-            || on_i(a, b, d, cross_units, box_units)
+    fn meet_i(a: I, b: I, c: I, d: I, box_units: i64) -> bool {
+        on_i(c, d, a, box_units)
+            || on_i(c, d, b, box_units)
+            || on_i(a, b, c, box_units)
+            || on_i(a, b, d, box_units)
             || proper_i(a, b, c, d)
     }
 
@@ -245,9 +274,7 @@ mod tests {
         for (a, b, c, d) in cases() {
             for eps_units in [0i64, 1, 16] {
                 let epsilon = eps_units as f64 / SCALE;
-                // `|cross| <= epsilon` in grid units squared.
-                let cross_units = i128::from(eps_units) << 24;
-                let want = meet_i(a, b, c, d, cross_units, eps_units);
+                let want = meet_i(a, b, c, d, eps_units);
                 meeting += usize::from(want);
                 for offset in OFFSETS {
                     let (pa, pb) = (point(a, offset), point(b, offset));
@@ -390,12 +417,11 @@ mod tests {
     }
 
     #[test]
-    fn the_tolerance_on_the_cross_product_is_exact() {
-        // `h` is `r` grid units squared of cross product off the line of
-        // a long segment, half way along it; the tolerance is one such
-        // unit. The rounded cross product of such a point is mostly
-        // rounding residue.
-        let unit = 1.0 / (SCALE * SCALE);
+    fn the_tolerance_on_the_distance_is_exact() {
+        // `h` is `r` grid units squared of cross product off the line of a
+        // long segment, half way along it, so `r / |(p, q)|` grid units away.
+        // The tolerance is a few ulps over or under one such step. The
+        // rounded cross product of such a point is mostly rounding residue.
         let mut rng = Lcg(0x272);
         let (mut tried, mut rounded_wrong) = (0, 0);
         while tried < 300 {
@@ -406,27 +432,47 @@ mod tests {
             tried += 1;
             let (x0, y0) = unit_step(p, q);
             let (a, b) = ((-p, -q), (p, q));
+            let step = 1.0 / (p as f64).hypot(q as f64) / SCALE;
+            let (over, under) = (step * (1.0 + 1e-15), step * (1.0 - 1e-15));
             for r in -3i64..=3 {
                 let h = (r * x0, r * y0);
                 assert_eq!(cross_i(a, b, h), 2 * i128::from(r));
-                let near = cross_i(a, b, h).abs() <= 2;
                 let (pa, pb, ph) = (
                     point(a, (0.0, 0.0)),
                     point(b, (0.0, 0.0)),
                     point(h, (0.0, 0.0)),
                 );
-                assert_eq!(
-                    on_segment(pa, pb, ph, 2.0 * unit),
-                    near,
-                    "{a:?} {b:?} {h:?}"
-                );
-                let rounded = (pb - pa).perp_dot(ph - pa).abs() <= 2.0 * unit;
-                rounded_wrong += usize::from(rounded != near);
+                assert_eq!(on_segment(pa, pb, ph, over), r.abs() <= 1, "{a:?} {h:?}");
+                assert_eq!(on_segment(pa, pb, ph, under), r == 0, "{a:?} {h:?}");
+                let rounded = (pb - pa).perp_dot(ph - pa).abs() <= over * (pb - pa).length();
+                rounded_wrong += usize::from(rounded != (r.abs() <= 1));
             }
         }
         assert!(
             rounded_wrong > 0,
             "no point defeats the rounded cross product"
         );
+    }
+
+    #[test]
+    fn touching_is_a_distance_whatever_the_edges_length() {
+        // A point beside the middle of an edge from 1 um to 1 km long (#578).
+        for length in [1e-6, 1e-3, 1.0, 1e3] {
+            let (a, b) = (
+                Point2::new(0.0, 0.0),
+                Point2::new(0.6 * length, 0.8 * length),
+            );
+            let beside = |by: f64| Point2::new(0.3 * length - 0.8 * by, 0.4 * length + 0.6 * by);
+            for epsilon in [1e-9, 1e-7] {
+                assert!(
+                    on_segment(a, b, beside(0.99 * epsilon), epsilon),
+                    "{length}"
+                );
+                assert!(
+                    !on_segment(a, b, beside(1.01 * epsilon), epsilon),
+                    "{length}"
+                );
+            }
+        }
     }
 }
