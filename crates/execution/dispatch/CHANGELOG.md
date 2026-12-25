@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- Views cut by several clip planes go to providers that take as many, and caps are checked against the plane they
+  name (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
+
 ## [0.3.18] - 2026-12-24
 
 ### Added

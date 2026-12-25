@@ -17,7 +17,7 @@ caret rule for `0.x` versions.
   triangles cross and where the near plane cuts a solid (#474).
 - `exact_hidden_lines` re-exports `axiolid-exact-hidden-lines` under the `exact-hidden-lines` feature, which no bundle
   includes: hidden lines of exact B-reps and their smooth contours (#475, ADR 0123).
-- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+- Visible faces in perspective (#387), and drawings and visible faces cut by clip planes (#476, #566), each claim verified
   before its first use.
 
 ### Changed

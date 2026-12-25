@@ -180,7 +180,7 @@ pub(crate) fn validate_view(
         angular_tolerance,
         &format!("{label} view frame"),
     )?;
-    if let Some(clip) = &view.clip {
+    for clip in view.clip_planes() {
         if !(clip.point.is_finite() && clip.normal.is_finite() && clip.normal != Vec3::ZERO) {
             return Err(invalid(format!(
                 "{label} clip plane needs a finite point and a finite normal that is not zero"

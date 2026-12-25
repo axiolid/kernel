@@ -44,8 +44,8 @@ pub(crate) struct Scene<'a> {
     pub region: Option<Aabb2>,
     /// The solids the near plane cuts.
     pub caps: &'a [Cap],
-    /// The view's clip plane.
-    pub clip: Option<&'a Clip>,
+    /// The view's clip planes.
+    pub clips: &'a [Clip],
     /// The broad phase over `tris`.
     pub broad: &'a Broad,
     /// Whether a triangle seen edge-on occludes through the depth range it
@@ -60,10 +60,10 @@ pub(crate) struct Scene<'a> {
 }
 
 impl Scene<'_> {
-    /// The clip plane where it is seen from the removed side: only there can a
-    /// point in front of a kept one be removed.
-    fn facing_clip(&self) -> Option<&Clip> {
-        self.clip.filter(|clip| clip.faces_viewer)
+    /// The clip planes seen from the removed side: only there can a point in
+    /// front of a kept one be removed.
+    pub(crate) fn facing_clips(&self) -> impl Iterator<Item = &Clip> {
+        self.clips.iter().filter(|clip| clip.faces_viewer)
     }
 
     /// A constraint of this scene's view.
@@ -203,7 +203,7 @@ fn resolve_with(
         }
     }
 
-    if let Some(clip) = scene.facing_clip().filter(|_| !fully_hidden) {
+    for clip in scene.facing_clips().filter(|_| !fully_hidden) {
         for span in hidden_by_clip_caps(solver, scene, edge, clip, kept, pairs, max_pairs)? {
             solver.insert(&mut hidden, span)?;
         }
@@ -382,7 +382,7 @@ pub(crate) fn kept_constraints(scene: &Scene<'_>) -> Vec<Constraint> {
     if let Some(far) = scene.far {
         out.push(scene.constraint(Kind::AboveFar(far), false));
     }
-    if let Some(clip) = scene.clip {
+    for clip in scene.clips {
         out.push(scene.constraint(Kind::Clip { plane: clip.plane }, false));
     }
     if let Some(region) = scene.region {
@@ -466,23 +466,25 @@ fn facing(
     kept_by_clip(solver, scene, tri, span)
 }
 
-/// The part of `span` over which the clip plane keeps the point of a triangle.
+/// The part of `span` over which the clip planes keep the point of a triangle.
 fn kept_by_clip(
     solver: &mut Solver<'_>,
     scene: &Scene<'_>,
     tri: &Tri,
     span: Span,
 ) -> GeomResult<Option<Span>> {
-    let Some(clip) = scene.facing_clip() else {
-        return Ok(Some(span));
-    };
     let clockwise = tri.sigma == Ordering::Less;
-    let kind = Kind::ClipAt {
-        plane: clip.plane,
-        t: tri.v,
-        neg: clockwise != scene.perspective,
-    };
-    solver.clip(span, &scene.constraint(kind, false))
+    let mut kept = Some(span);
+    for clip in scene.facing_clips() {
+        let Some(span) = kept else { break };
+        let kind = Kind::ClipAt {
+            plane: clip.plane,
+            t: tri.v,
+            neg: clockwise != scene.perspective,
+        };
+        kept = solver.clip(span, &scene.constraint(kind, false))?;
+    }
+    Ok(kept)
 }
 
 /// The part of `kept` that a see-through triangle of nonzero image area is
@@ -581,8 +583,11 @@ fn edge_on(
     let eye_inside = scene.perspective && eye_in_triangle(verts, tri, &mut solver.escalations)?;
     let mut in_front: Vec<Span> = Vec::new();
     let mut reaches_kept: Vec<Span> = Vec::new();
-    let clip = scene.facing_clip();
-    let mut reaches_clip: Vec<Span> = Vec::new();
+    // Per clip plane that can remove a part of the fibre.
+    let mut reaches_clips: Vec<(u32, Vec<Span>)> = scene
+        .facing_clips()
+        .map(|clip| (clip.plane, Vec::new()))
+        .collect();
     for (from, to) in [(v0, v1), (v1, v2), (v2, v0)] {
         let mut point_image = true;
         for axis in 0..2 {
@@ -623,24 +628,24 @@ fn edge_on(
                 solver.insert(&mut reaches_kept, span)?;
             }
         }
-        if let Some(clip) = clip {
-            let plane = clip.plane;
+        for (plane, reaches) in &mut reaches_clips {
+            let plane = *plane;
             let kept = scene.constraint(Kind::SegmentKept { plane, from, to }, false);
             if let Some(span) = solver.clip(within, &kept)? {
-                solver.insert(&mut reaches_clip, span)?;
+                solver.insert(reaches, span)?;
             }
         }
     }
-    // Both planes bound the fibre towards the viewer. On a line it is enough
+    // Every plane bounds the fibre towards the viewer. On a line it is enough
     // that the ranges meet in pairs: in front of the point, on the triangle,
-    // and on the kept side of each plane.
+    // and on the kept side of each plane; those of two planes always do.
     if let Some(near) = scene.near {
         let both = solver.intersect(&in_front, &reaches_kept)?;
         in_front = solver.clip_all(both, &scene.constraint(Kind::BelowNear(near), true))?;
     }
-    if let Some(clip) = clip {
-        let both = solver.intersect(&in_front, &reaches_clip)?;
-        let behind = scene.constraint(Kind::Clip { plane: clip.plane }, true);
+    for (plane, reaches) in reaches_clips {
+        let both = solver.intersect(&in_front, &reaches)?;
+        let behind = scene.constraint(Kind::Clip { plane }, true);
         in_front = solver.clip_all(both, &behind)?;
     }
     Ok(in_front)
@@ -733,7 +738,7 @@ mod tests {
             far: None,
             region: None,
             caps: &[],
-            clip: None,
+            clips: &[],
             broad: &broad,
             edge_on_occludes,
             perspective: false,
@@ -856,7 +861,7 @@ mod tests {
             far: None,
             region: None,
             caps: &[],
-            clip: None,
+            clips: &[],
             broad: &broad,
             edge_on_occludes: true,
             perspective: false,

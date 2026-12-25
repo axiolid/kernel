@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `View::with_clips`, `View::clip_planes` and `MAX_CLIP_PLANES`: a view cut by up to eight planes at once.
+  `max_clip_planes` on both provider traits says how many a provider takes; the default is what it said before.
+  `FaceSource::FurtherClipCap` and `CutLineSource::FurtherClipCap` name caps in planes after the first (#566).
+
+### Changed
+
+- `View::with_clip` takes the place of all planes set before.
+- `ClipConformanceSuite` draws between two planes where a provider claims two or more.
+
 ## [0.1.13] - 2026-12-25
 
 ### Added

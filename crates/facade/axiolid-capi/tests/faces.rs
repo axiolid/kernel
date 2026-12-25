@@ -1183,7 +1183,7 @@ fn the_documented_layout_is_stable() {
 fn a_clip_plane_leaves_a_cap() {
     let context = context();
     let call = Call::new(vec![entry(cube(context), 7, SOLID)]);
-    let run = |clip: *const AxiolidClipPlane| {
+    let run = |clips: *const AxiolidClipPlane, clip_count: usize| {
         let mut result = AxiolidResultHandle::INVALID;
         let status = unsafe {
             axiolid_v0_4_visible_faces_clipped(
@@ -1191,7 +1191,8 @@ fn a_clip_plane_leaves_a_cap() {
                 call.meshes.as_ptr(),
                 call.meshes.len(),
                 &call.view,
-                clip,
+                clips,
+                clip_count,
                 null(),
                 &call.limits,
                 call.tolerance,
@@ -1200,7 +1201,7 @@ fn a_clip_plane_leaves_a_cap() {
         };
         (status, result)
     };
-    let (status, plain) = run(null());
+    let (status, plain) = run(null(), 0);
     assert_eq!(status, AxiolidStatus::Ok);
     assert_eq!(evidence(context, plain).cap_regions, 0);
     // The far top corner of the cube is cut off along x.
@@ -1208,7 +1209,7 @@ fn a_clip_plane_leaves_a_cap() {
         point: [1.0, 0.0, 2.0],
         normal: [1.0, 0.0, 1.0],
     };
-    let (status, cut) = run(&clip);
+    let (status, cut) = run(&clip, 1);
     assert_eq!(status, AxiolidStatus::Ok);
     let evidence = evidence(context, cut);
     assert_eq!((evidence.regions, evidence.cap_regions), (2, 1));
@@ -1225,7 +1226,24 @@ fn a_clip_plane_leaves_a_cap() {
         normal: [f64::NAN; 3],
         ..clip
     };
-    assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
+    assert_eq!(run(&wild, 1).0, AxiolidStatus::InvalidArgument);
+
+    // The far corner along y is cut off too: a second cap, named by its plane.
+    let other = AxiolidClipPlane {
+        point: [0.0, 1.0, 2.0],
+        normal: [0.0, 1.0, 1.0],
+    };
+    let (status, both) = run([clip, other].as_ptr(), 2);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let caps: Vec<_> = read_tables(context, both)
+        .regions
+        .iter()
+        .filter(|r| r.source == AxiolidFaceSource::ClipCap)
+        .map(|r| r.group)
+        .collect();
+    assert_eq!(caps, [0, 1]);
+    assert_eq!(run(null(), 1).0, AxiolidStatus::NullPointer);
+    assert_eq!(run([clip; 9].as_ptr(), 9).0, AxiolidStatus::InvalidArgument);
 }
 
 /// The cube seen from an eye 4 above its top corner shows its top only, a

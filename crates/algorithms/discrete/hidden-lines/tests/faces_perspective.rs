@@ -14,7 +14,7 @@ use axiolid_core::{Aabb2, Point2, Point3, Vec3};
 use axiolid_hidden_lines::{ScalarVisibleFaces, ScanVisibleFaces, UnprunedVisibleFaces};
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::{
-    FaceGroup, FaceSource, HiddenLineMesh, MeshId, MeshRole, View, VisibleFaceOutcome,
+    ClipPlane, FaceGroup, FaceSource, HiddenLineMesh, MeshId, MeshRole, View, VisibleFaceOutcome,
     VisibleRegion,
 };
 use common::topology::assert_valid_topology;
@@ -51,12 +51,12 @@ fn hit([a, b, c]: &[Vec3; 3], ray: Vec3) -> Result<Option<f64>, ()> {
 fn seen(
     meshes: &[Seen],
     (near, far): (f64, Option<f64>),
-    clip: Option<(Vec3, f64)>,
+    clips: &[(Vec3, f64, FaceSource)],
     ray: Vec3,
 ) -> Result<Vec<(usize, FaceSource)>, ()> {
     let (mut first, mut source) = (-near, FaceSource::Cap);
     let mut last = far.map_or(f64::INFINITY, |far| -far);
-    if let Some((normal, distance)) = clip {
+    for &(normal, distance, cap) in clips {
         let slope = normal.dot(ray);
         if slope.abs() < 1e-6 || distance.abs() < EPS {
             return Err(());
@@ -67,9 +67,10 @@ fn seen(
         }
         // Kept where `t * slope <= distance`.
         if slope > 0.0 {
+            // Behind the eye: nothing in front of it is kept.
             last = last.min(at);
         } else if at > first {
-            (first, source) = (at, FaceSource::ClipCap);
+            (first, source) = (at, cap);
         }
     }
     if first >= last {
@@ -155,8 +156,8 @@ fn direction(rng: &mut Lcg) -> Vec3 {
 fn regions_agree_with_rays_from_the_eye() {
     let mut rng = Lcg(387);
     let (mut checked, mut covered, mut unsure, mut tied) = (0, 0, 0, 0);
-    let (mut caps, mut clip_caps, mut inside) = (0, 0, 0);
-    for case in 0..240_u64 {
+    let (mut caps, mut clip_caps, mut further, mut inside) = (0, 0, 0, 0);
+    for case in 0..320_u64 {
         let boxes = scene(case % 20);
         let role = |i: usize| {
             if i == 0 && case % 3 == 0 {
@@ -182,13 +183,24 @@ fn regions_agree_with_rays_from_the_eye() {
         if let Some(far) = far {
             view = view.with_far(far);
         }
-        let clip = (case % 4 >= 2).then(|| {
-            let point = Point3::splat(1.2) + direction(&mut rng) * 0.4;
-            (point, direction(&mut rng))
-        });
-        if let Some((point, normal)) = clip {
-            view = view.with_clip(point, normal);
-        }
+        // None, one, or in the last cases up to five planes about the middle.
+        let count = match case {
+            0..240 => usize::from(case % 4 >= 2),
+            _ => 2 + case as usize % 4,
+        };
+        let planes: Vec<ClipPlane> = (0..count)
+            .map(|_| {
+                if count == 1 {
+                    let point = Point3::splat(1.2) + direction(&mut rng) * 0.4;
+                    let normal = direction(&mut rng);
+                    return ClipPlane { point, normal };
+                }
+                let normal = direction(&mut rng);
+                let point = Point3::splat(1.2) + normal * (0.2 + 0.4 * unit(&mut rng).abs());
+                ClipPlane { point, normal }
+            })
+            .collect();
+        view = view.with_clips(&planes).expect("few enough");
         // The image is cropped: among the boxes it reaches far out.
         let half = if among { 2.0 } else { 0.4 };
         let region = Aabb2 {
@@ -223,12 +235,23 @@ fn regions_agree_with_rays_from_the_eye() {
                     .collect(),
             })
             .collect();
-        let clip = clip.map(|(point, normal)| (to_view(normal), normal.dot(point - eye)));
+        let clips: Vec<(Vec3, f64, FaceSource)> = (0..)
+            .zip(&planes)
+            .map(|(k, clip)| {
+                let cap = match k {
+                    0 => FaceSource::ClipCap,
+                    k => FaceSource::FurtherClipCap(k),
+                };
+                (to_view(clip.normal), clip.normal.dot(clip.point - eye), cap)
+            })
+            .collect();
+        let of_further = |r: &&VisibleRegion| matches!(r.source, FaceSource::FurtherClipCap(_));
+        further += outcome.regions.iter().filter(of_further).count();
         for i in 0..40 {
             for j in 0..40 {
                 let along = |i: i32, off: f64| half * ((f64::from(i) + off) / 20.0 - 1.0);
                 let q = Point2::new(along(i, 0.4142), along(j, 0.732));
-                let expected = seen(&meshes, (near, far), clip, Vec3::new(q.x, q.y, -1.0));
+                let expected = seen(&meshes, (near, far), &clips, Vec3::new(q.x, q.y, -1.0));
                 let Some(expected) = expected.ok().filter(|_| !beside_an_edge(&outcome, q)) else {
                     unsure += 1;
                     continue;
@@ -247,9 +270,9 @@ fn regions_agree_with_rays_from_the_eye() {
             }
         }
     }
-    println!("{checked} checked, {covered} covered, {tied} tied, {unsure} unsure; caps {caps}, in clip planes {clip_caps}; {inside} among the boxes");
+    println!("{checked} checked, {covered} covered, {tied} tied, {unsure} unsure; caps {caps}, in clip planes {clip_caps} and {further}; {inside} among the boxes");
     assert!(unsure * 1000 < checked && covered * 6 > checked && tied > 1000);
-    assert!(caps > 60 && clip_caps > 60);
+    assert!(caps > 60 && clip_caps > 60 && further > 60);
 }
 
 fn areas(meshes: &[HiddenLineMesh<'_>], view: View) -> [f64; 3] {

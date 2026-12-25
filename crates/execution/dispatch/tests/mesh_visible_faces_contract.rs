@@ -19,9 +19,9 @@ use axiolid_core::{Aabb2, Frame3, Point2, Point3, Tolerance, Vec3};
 use axiolid_dispatch::MeshVisibleFacesRegistry;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::{
-    BehindSurface, FaceGroup, FaceSource, HiddenLineError, HiddenLineMesh, MeshId, MeshRole,
-    MeshVisibleFaces, Occlusion, View, ViewProjection, VisibleFaceEvidence, VisibleFaceLimits,
-    VisibleFaceOutcome, VisibleFaceRequest, VisibleRegion,
+    BehindSurface, ClipPlane, FaceGroup, FaceSource, HiddenLineError, HiddenLineMesh, MeshId,
+    MeshRole, MeshVisibleFaces, Occlusion, View, ViewProjection, VisibleFaceEvidence,
+    VisibleFaceLimits, VisibleFaceOutcome, VisibleFaceRequest, VisibleRegion,
 };
 
 fn cube() -> TriMesh {
@@ -101,6 +101,7 @@ struct Recorder {
     behaviour: Behaviour,
     perspective: bool,
     see_through: bool,
+    clip_planes: usize,
 }
 
 impl Recorder {
@@ -112,6 +113,7 @@ impl Recorder {
             behaviour,
             perspective: false,
             see_through: false,
+            clip_planes: 0,
         }
     }
 
@@ -169,6 +171,14 @@ fn base_outcome(request: &VisibleFaceRequest<'_>) -> VisibleFaceOutcome {
 impl MeshVisibleFaces for Recorder {
     fn supports_projection(&self, projection: ViewProjection) -> bool {
         projection == ViewProjection::Orthographic || self.perspective
+    }
+
+    fn supports_clip(&self) -> bool {
+        self.clip_planes > 0
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        self.clip_planes
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
@@ -729,6 +739,48 @@ fn a_cap_in_a_clip_plane_the_view_has_not_is_refused() {
         },
         "cap in no plane",
     );
+}
+
+/// Caps name their clip plane by its position; there is none past the last.
+#[test]
+fn a_cap_in_a_further_clip_plane_needs_that_plane() {
+    let a = cube();
+    let meshes = [mesh(1, MeshRole::Solid, &a)];
+    let plane = |x: f64| ClipPlane {
+        point: Point3::new(x, 0.0, 0.0),
+        normal: Vec3::X,
+    };
+    let two = view().with_clips(&[plane(0.5), plane(0.6)]).expect("two");
+    let request = VisibleFaceRequest::new(&meshes, two, limits());
+    fn cap_in<const PLANE: u32>(
+        _: &VisibleFaceRequest<'_>,
+        o: &mut VisibleFaceOutcome,
+    ) -> Result<(), HiddenLineError> {
+        o.regions[0].source = FaceSource::FurtherClipCap(PLANE);
+        o.regions[0].triangles.clear();
+        o.evidence.cap_regions = 1;
+        Ok(())
+    }
+    let calls = counter();
+    // Drawn by a provider that takes two planes, not by one that takes one.
+    for (planes, drawn) in [(2, true), (1, false), (0, false)] {
+        let mut registry = MeshVisibleFacesRegistry::new();
+        let mut recorder = Recorder::new("faces", &calls, cap_in::<1>);
+        recorder.clip_planes = planes;
+        registry.register(0, recorder);
+        let result = registry.visible_faces(&request, &options());
+        assert_eq!(result.is_ok(), drawn, "{planes}: {result:?}");
+    }
+    for behaviour in [cap_in::<0> as Behaviour, cap_in::<2>] {
+        let mut registry = MeshVisibleFacesRegistry::new();
+        let mut recorder = Recorder::new("faces", &calls, behaviour);
+        recorder.clip_planes = 2;
+        registry.register(0, recorder);
+        let error = registry
+            .visible_faces(&request, &options())
+            .expect_err("no such plane");
+        assert!(error.to_string().contains("cap region"), "{error}");
+    }
 }
 
 #[test]

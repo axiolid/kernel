@@ -213,7 +213,7 @@ impl MeshVisibleFacesRegistry {
             let descriptor = entry.provider.descriptor();
             if matches_device(options.device(), descriptor.id, descriptor.target)
                 && entry.provider.supports_projection(request.view.projection)
-                && (request.view.clip.is_none() || entry.provider.supports_clip())
+                && request.view.clip_planes().count() <= entry.provider.max_clip_planes()
                 && (!see_through || entry.provider.supports_occlusion(Occlusion::SeeThrough))
             {
                 has_matching_provider = true;
@@ -241,7 +241,7 @@ impl MeshVisibleFacesRegistry {
             let descriptor = entry.provider.descriptor();
             if !matches_device(options.device(), descriptor.id, descriptor.target)
                 || !entry.provider.supports_projection(request.view.projection)
-                || (request.view.clip.is_some() && !entry.provider.supports_clip())
+                || request.view.clip_planes().count() > entry.provider.max_clip_planes()
                 || (see_through && !entry.provider.supports_occlusion(Occlusion::SeeThrough))
                 || !scratch_fits(
                     entry.provider.scratch_requirement(),
@@ -426,7 +426,7 @@ fn behind_order(
 }
 
 fn is_cap(source: FaceSource) -> bool {
-    matches!(source, FaceSource::Cap | FaceSource::ClipCap)
+    !matches!(source, FaceSource::Group(_))
 }
 
 /// Whether the view has the plane that would leave the cap `source` of `mesh`.
@@ -437,6 +437,9 @@ fn may_cap(
 ) -> bool {
     let plane = match source {
         FaceSource::ClipCap => request.view.clip.is_some(),
+        FaceSource::FurtherClipCap(plane) => {
+            plane > 0 && (plane as usize) < request.view.clip_planes().count()
+        }
         _ => request.view.near.is_some(),
     };
     plane && mesh.role == MeshRole::Solid
@@ -564,7 +567,7 @@ fn validate_outcome(
                     return Err(violation("region triangle is not in the region's group"));
                 }
             }
-            FaceSource::Cap | FaceSource::ClipCap => {
+            FaceSource::Cap | FaceSource::ClipCap | FaceSource::FurtherClipCap(_) => {
                 if !may_cap(request, entry, region.source) {
                     return Err(violation(
                         "cap region of a mesh that is not a solid cut by its plane",

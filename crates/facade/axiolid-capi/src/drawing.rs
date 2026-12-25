@@ -11,8 +11,8 @@ use axiolid::application::{ApplicationError, ApplicationErrorSource};
 use axiolid::contracts::{ExecutionOptions, GeomError};
 use axiolid::core::{Aabb2, Frame3, Point2, Vec3};
 use axiolid::mesh_hidden_lines::{
-    EdgeKind, EdgeSelection, FaceGroup, HiddenLineLimits, HiddenLineMesh, HiddenLineRequest,
-    MeshId, MeshRole, View, Visibility,
+    ClipPlane, EdgeKind, EdgeSelection, FaceGroup, HiddenLineLimits, HiddenLineMesh,
+    HiddenLineRequest, MeshId, MeshRole, View, Visibility, MAX_CLIP_PLANES,
 };
 
 use super::*;
@@ -277,18 +277,39 @@ pub(crate) fn read_view(view: &AxiolidView) -> Result<View, Refusal> {
     Ok(result)
 }
 
-/// The view, cut by `clip` where there is one.
+/// The clip planes of a call; more than a view takes are refused unread.
+///
+/// # Safety
+/// `clips` must point to `count` readable planes unless `count` is zero.
+pub(crate) unsafe fn clip_planes<'a>(
+    clips: *const AxiolidClipPlane,
+    count: usize,
+) -> Result<&'a [AxiolidClipPlane], Refusal> {
+    match count {
+        0 => Ok(&[]),
+        // SAFETY: the caller promises `count` readable planes.
+        1..=MAX_CLIP_PLANES => Ok(unsafe { std::slice::from_raw_parts(clips, count) }),
+        _ => Err(Refusal::invalid("a view is cut by at most 8 clip planes")),
+    }
+}
+
+/// The view, cut by every one of `clips`.
 pub(crate) fn read_clipped_view(
     view: &AxiolidView,
-    clip: Option<&AxiolidClipPlane>,
+    clips: &[AxiolidClipPlane],
 ) -> Result<View, Refusal> {
     let view = read_view(view)?;
-    let Some(clip) = clip else {
-        return Ok(view);
-    };
-    finite(&clip.point, "clip plane must be finite")?;
-    finite(&clip.normal, "clip plane must be finite")?;
-    Ok(view.with_clip(vec3(clip.point), vec3(clip.normal)))
+    let mut planes = Vec::with_capacity(clips.len());
+    for clip in clips {
+        finite(&clip.point, "clip plane must be finite")?;
+        finite(&clip.normal, "clip plane must be finite")?;
+        planes.push(ClipPlane {
+            point: vec3(clip.point),
+            normal: vec3(clip.normal),
+        });
+    }
+    view.with_clips(&planes)
+        .map_err(|_| Refusal::invalid("a view is cut by at most 8 clip planes"))
 }
 
 fn read_edges(edges: &AxiolidEdgeSelection) -> Result<EdgeSelection, Refusal> {
@@ -529,6 +550,7 @@ pub unsafe extern "C" fn axiolid_v0_4_hidden_lines(
             mesh_count,
             view,
             std::ptr::null(),
+            0,
             edges,
             region,
             limits,
@@ -538,8 +560,9 @@ pub unsafe extern "C" fn axiolid_v0_4_hidden_lines(
     }
 }
 
-/// [`axiolid_v0_4_hidden_lines`] of a view cut by a plane that lies any way,
-/// besides the view's depth range. A null `clip` cuts nothing.
+/// [`axiolid_v0_4_hidden_lines`] of a view cut by planes that lie any way,
+/// besides the view's depth range: it keeps what every one of `clip_count`
+/// planes keeps, at most 8. With a count of zero `clips` may be null.
 /// # Safety
 /// Every non-null pointer must be aligned and valid for the documented read or write extent.
 #[no_mangle]
@@ -548,7 +571,8 @@ pub unsafe extern "C" fn axiolid_v0_4_hidden_lines_clipped(
     meshes: *const AxiolidViewMesh,
     mesh_count: usize,
     view: *const AxiolidView,
-    clip: *const AxiolidClipPlane,
+    clips: *const AxiolidClipPlane,
+    clip_count: usize,
     edges: *const AxiolidEdgeSelection,
     region: *const AxiolidImageBox,
     limits: *const AxiolidHiddenLineLimits,
@@ -562,7 +586,8 @@ pub unsafe extern "C" fn axiolid_v0_4_hidden_lines_clipped(
             meshes,
             mesh_count,
             view,
-            clip,
+            clips,
+            clip_count,
             edges,
             region,
             limits,
@@ -580,7 +605,8 @@ unsafe fn draw(
     meshes: *const AxiolidViewMesh,
     mesh_count: usize,
     view: *const AxiolidView,
-    clip: *const AxiolidClipPlane,
+    clips: *const AxiolidClipPlane,
+    clip_count: usize,
     edges: *const AxiolidEdgeSelection,
     region: *const AxiolidImageBox,
     limits: *const AxiolidHiddenLineLimits,
@@ -593,6 +619,7 @@ unsafe fn draw(
             || edges.is_null()
             || limits.is_null()
             || (mesh_count != 0 && meshes.is_null())
+            || (clip_count != 0 && clips.is_null())
         {
             return AxiolidStatus::NullPointer;
         }
@@ -607,8 +634,9 @@ unsafe fn draw(
         let (view, edges, limits) = unsafe { (view.read(), edges.read(), limits.read()) };
         // SAFETY: a null region is no crop; otherwise the caller promises readable POD storage.
         let region = unsafe { region.as_ref() };
-        // SAFETY: a null clip plane is none; otherwise the caller promises readable POD storage.
-        let clip = unsafe { clip.as_ref() };
+        // SAFETY: a non-null pointer was validated for a non-zero count; the caller promises a
+        // readable array of `clip_count` planes for this call.
+        let clips = unsafe { clip_planes(clips, clip_count) };
         // SAFETY: a non-null pointer was validated for a non-zero count; the caller promises a
         // readable array of `mesh_count` entries for this call.
         let entries = match unsafe { mesh_entries(meshes, mesh_count) } {
@@ -624,7 +652,7 @@ unsafe fn draw(
             );
         };
         let decoded = (|| {
-            let view = read_clipped_view(&view, clip)?;
+            let view = read_clipped_view(&view, clips?)?;
             let edges = read_edges(&edges)?;
             let region = region.map(read_region).transpose()?;
             let meshes = entries

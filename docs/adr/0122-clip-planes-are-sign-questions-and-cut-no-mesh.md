@@ -39,7 +39,6 @@ vertices before anything is decided, and would give edges and faces that no inpu
 - Visible faces compare depths with the plane as with a triangle's, and list its caps as `FaceSource::ClipCap`. A
   plane seen edge-on is a line of the image, like a side of the crop box. The shared edges of caps join the
   arrangement there.
-- Several planes at once are left for #566.
 
 ## Alternatives considered
 
@@ -47,3 +46,22 @@ vertices before anything is decided, and would give edges and faces that no inpu
   which edge of the input a line is, and it costs a boolean per view.
 - **A synthetic triangle for each cap.** A cap is no triangle's shape, and its corners would be rational
   points that no occluder may be.
+
+## Amendment, 2026-12-25: several planes (#566)
+
+**A view is cut by up to eight planes** (`View::with_clips`, `MAX_CLIP_PLANES`): a point is kept where every
+plane keeps it. `View::clip` stays the first of them, so what is written for one plane reads on.
+
+- **Nothing new is asked but one sign.** Each plane that faces the viewer bounds what lies in front of a kept point
+  from one side, so conditions on a line of sight still hold together when they hold in pairs. A cap counts where every
+  other plane keeps it: the sign of one plane's value at the point of another over the image (`Kind::ClipOn`), affine
+  in the image as the rest.
+- **Any two planes may share an edge of caps**, and each pair is searched as the near depth and the clip plane were.
+- **Caps name their plane** by its position in the view: `ClipCap` for the first, `FurtherClipCap` for the others, in
+  new variants of non-exhaustive enums. A plane that repeats an earlier one is left out.
+- **A provider says how many it takes** (`max_clip_planes`, by default one where it `supports_clip`), and a registry
+  passes over one that takes fewer. The conformance suite draws two planes where two are claimed.
+- **The C functions of version 0.4.1 take a list of planes.** They had not been published with one.
+
+A fixed number keeps `View` a plain value that is copied into every outcome. Eight are a section box and two more; a
+request that needs others can cut its meshes, or ask for the limit to grow.

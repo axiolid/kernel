@@ -96,11 +96,18 @@ pub enum CutLineSource {
         /// The triangle cut.
         triangle: SourceTriangle,
     },
-    /// The near plane and the clip plane meet inside a solid: the edge its two
-    /// caps share, which is on no triangle.
+    /// Two of the planes that cut the view meet inside a solid, the near plane
+    /// or clip planes: the edge its two caps share, which is on no triangle.
     CapEdge {
         /// The solid.
         mesh: MeshId,
+    },
+    /// As [`ClipCap`](Self::ClipCap), by a clip plane after the first (#566).
+    FurtherClipCap {
+        /// Its position in [`View::clip_planes`], 1 or more.
+        plane: u32,
+        /// The triangle cut.
+        triangle: SourceTriangle,
     },
 }
 

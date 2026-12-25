@@ -110,11 +110,11 @@ pub(crate) struct Faces<'a> {
     pub perspective: bool,
     pub near: Option<f64>,
     pub far: Option<f64>,
-    /// The clip plane.
-    pub clip: Option<&'a Clip>,
-    /// It as a depth over the image; `None` as well when it is seen edge-on,
-    /// which is a form of `crop`.
-    pub clip_depth: Option<Plane>,
+    /// The clip planes.
+    pub clips: &'a [Clip],
+    /// Each as a depth over the image; `None` when it is seen edge-on, which is
+    /// a form of `crop`.
+    pub clip_depths: Vec<Option<Plane>>,
     pub region: Option<Aabb2>,
     /// Per triangle: wholly beyond a depth bound or outside the crop.
     pub removed: Vec<bool>,
@@ -196,8 +196,8 @@ impl<'a> Faces<'a> {
             perspective: prepared.perspective,
             near,
             far,
-            clip: prepared.clip.as_ref(),
-            clip_depth: None,
+            clips: &prepared.clips,
+            clip_depths: Vec::with_capacity(prepared.clips.len()),
             region,
             removed: Vec::with_capacity(tris.len()),
             planes: Vec::with_capacity(tris.len()),
@@ -217,12 +217,13 @@ impl<'a> Faces<'a> {
                 .to_vec()
             }),
         };
-        if let Some(clip) = faces.clip {
+        for clip in faces.clips {
             let row = &verts[clip.plane as usize];
-            match Plane::of_clip(row, faces.perspective) {
-                Some(plane) => faces.clip_depth = Some(plane),
-                None => faces.crop.push(Form::of_clip(row, faces.perspective)),
+            let depth = Plane::of_clip(row, faces.perspective);
+            if depth.is_none() {
+                faces.crop.push(Form::of_clip(row, faces.perspective));
             }
+            faces.clip_depths.push(depth);
         }
         let bounds = kept_constraints(&faces.scene());
         for (t, tri) in tris.iter().enumerate() {
@@ -256,7 +257,7 @@ impl<'a> Faces<'a> {
             broad: self.broad,
             edge_on_occludes: false,
             count_see_through: false,
-            clip: self.clip,
+            clips: self.clips,
             perspective: self.perspective,
         }
     }

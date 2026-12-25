@@ -161,6 +161,19 @@ impl Vert {
         }
     }
 
+    /// Whether two rows of [`clip_plane`](Self::clip_plane) are one plane with
+    /// one side kept: one is the other times a positive number.
+    pub(crate) fn same_plane(&self, other: &Self) -> bool {
+        let (a, b) = (
+            self.exact.each_ref().map(Enclosed::value),
+            other.exact.each_ref().map(Enclosed::value),
+        );
+        let zero = |x: &Dyadic| x.sign() == Some(Sign::Zero);
+        let along = (0..4).all(|i| (i + 1..4).all(|j| zero(&a[i].mul(b[j]).sub(&a[j].mul(b[i])))));
+        // The normals are not zero, so one of their coordinates tells the way.
+        along && (0..3).any(|k| a[k].mul(b[k]).sign() == Some(Sign::Positive))
+    }
+
     /// Whether the clip plane in this row is seen from its removed side. Only
     /// then can what lies in front of a kept point be removed.
     pub(crate) fn faces_viewer(&self, perspective: bool) -> bool {

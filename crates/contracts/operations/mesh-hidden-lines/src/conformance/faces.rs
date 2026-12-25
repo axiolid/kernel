@@ -534,7 +534,7 @@ pub(super) fn check_shape(
                 }
             }
             // No scene of this suite has a clip plane.
-            FaceSource::ClipCap => {
+            FaceSource::ClipCap | FaceSource::FurtherClipCap(_) => {
                 caps += 1;
                 detail.get_or_insert("cap in a clip plane the view has not".into());
             }

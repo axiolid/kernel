@@ -37,7 +37,8 @@ pub enum AxiolidFaceSource {
     Group = 1,
     /// The cap of a solid cut by the near plane; `group` is 0.
     Cap = 2,
-    /// The cap of a solid cut by the clip plane; `group` is 0.
+    /// The cap of a solid cut by a clip plane; `group` is the plane's position
+    /// in the list, from 0.
     ClipCap = 3,
     Unknown = 255,
 }
@@ -56,7 +57,8 @@ pub struct AxiolidVisibleRegion {
     pub first_triangle: usize,
     /// Frontmost triangles of the region; zero for a cap.
     pub triangle_count: usize,
-    /// The face group when `source` is `Group`, otherwise 0.
+    /// The face group when `source` is `Group`, the plane's position when it is
+    /// `ClipCap`, otherwise 0.
     pub group: u32,
     pub source: AxiolidFaceSource,
 }
@@ -109,6 +111,7 @@ fn face_source(value: FaceSource) -> (AxiolidFaceSource, u32) {
         FaceSource::Group(group) => (AxiolidFaceSource::Group, group.0),
         FaceSource::Cap => (AxiolidFaceSource::Cap, 0),
         FaceSource::ClipCap => (AxiolidFaceSource::ClipCap, 0),
+        FaceSource::FurtherClipCap(plane) => (AxiolidFaceSource::ClipCap, plane),
         _ => (AxiolidFaceSource::Unknown, 0),
     }
 }
@@ -154,6 +157,7 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces(
             mesh_count,
             view,
             std::ptr::null(),
+            0,
             region,
             limits,
             tolerance_value,
@@ -162,8 +166,9 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces(
     }
 }
 
-/// [`axiolid_v0_4_visible_faces`] of a view cut by a plane that lies any way,
-/// besides the view's depth range. A null `clip` cuts nothing.
+/// [`axiolid_v0_4_visible_faces`] of a view cut by planes that lie any way,
+/// besides the view's depth range: it keeps what every one of `clip_count`
+/// planes keeps, at most 8. With a count of zero `clips` may be null.
 /// # Safety
 /// Every non-null pointer must be aligned and valid for the documented read or write extent.
 #[no_mangle]
@@ -172,7 +177,8 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces_clipped(
     meshes: *const AxiolidViewMesh,
     mesh_count: usize,
     view: *const AxiolidView,
-    clip: *const AxiolidClipPlane,
+    clips: *const AxiolidClipPlane,
+    clip_count: usize,
     region: *const AxiolidImageBox,
     limits: *const AxiolidVisibleFaceLimits,
     tolerance_value: AxiolidTolerance,
@@ -185,7 +191,8 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces_clipped(
             meshes,
             mesh_count,
             view,
-            clip,
+            clips,
+            clip_count,
             region,
             limits,
             tolerance_value,
@@ -202,7 +209,8 @@ unsafe fn find(
     meshes: *const AxiolidViewMesh,
     mesh_count: usize,
     view: *const AxiolidView,
-    clip: *const AxiolidClipPlane,
+    clips: *const AxiolidClipPlane,
+    clip_count: usize,
     region: *const AxiolidImageBox,
     limits: *const AxiolidVisibleFaceLimits,
     tolerance_value: AxiolidTolerance,
@@ -214,6 +222,7 @@ unsafe fn find(
             || view.is_null()
             || limits.is_null()
             || (mesh_count != 0 && meshes.is_null())
+            || (clip_count != 0 && clips.is_null())
         {
             return AxiolidStatus::NullPointer;
         }
@@ -228,8 +237,9 @@ unsafe fn find(
         let (view, limits) = unsafe { (view.read(), limits.read()) };
         // SAFETY: a null region is no crop; otherwise the caller promises readable POD storage.
         let region = unsafe { region.as_ref() };
-        // SAFETY: a null clip plane is none; otherwise the caller promises readable POD storage.
-        let clip = unsafe { clip.as_ref() };
+        // SAFETY: a non-null pointer was validated for a non-zero count; the caller promises a
+        // readable array of `clip_count` planes for this call.
+        let clips = unsafe { clip_planes(clips, clip_count) };
         // SAFETY: a non-null pointer was validated for a non-zero count; the caller promises a
         // readable array of `mesh_count` entries for this call.
         let entries = match unsafe { mesh_entries(meshes, mesh_count) } {
@@ -245,7 +255,7 @@ unsafe fn find(
             );
         };
         let decoded = (|| {
-            let view = read_clipped_view(&view, clip)?;
+            let view = read_clipped_view(&view, clips?)?;
             let region = region.map(read_region).transpose()?;
             let meshes = entries
                 .iter()

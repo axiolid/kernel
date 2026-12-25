@@ -1,4 +1,4 @@
-//! Cuts by a plane lying any way (#476).
+//! Cuts by planes lying any way (#476), one or several at once (#566).
 //!
 //! A clip plane parallel to the image cuts as the near depth does, so the two
 //! drawings are the same to the bit. For planes lying any way, every piece is
@@ -15,8 +15,9 @@ use axiolid_hidden_lines::ScalarVisibleFaces;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::conformance::clip::ClipConformanceSuite;
 use axiolid_mesh_hidden_lines_contract::{
-    CutLineSelection, CutLineSource, EdgeSelection, HiddenLineMesh, HiddenLineRequest,
-    MeshHiddenLines, MeshId, MeshRole, Occlusion, View, ViewProjection, Visibility,
+    ClipPlane, CutLineSelection, CutLineSource, EdgeSelection, FaceSource, HiddenLineMesh,
+    HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, Occlusion, View, ViewProjection,
+    Visibility,
 };
 use common::{box_mesh, draw, looking_along, plan_frame, scalar, scene, solids, Lcg, LIMITS};
 
@@ -131,8 +132,10 @@ impl Rays<'_> {
     fn kept(&self, p: Point3) -> f64 {
         let depth = (p - self.view.frame.origin).dot(self.view.frame.z);
         let near = self.view.near.map_or(f64::INFINITY, |near| near - depth);
-        let clip = self.view.clip.expect("a clip plane");
-        near.min((clip.point - p).dot(clip.normal.normalize()))
+        let clips = self.view.clip_planes();
+        clips.fold(near, |least, clip| {
+            least.min((clip.point - p).dot(clip.normal.normalize()))
+        })
     }
 
     /// Whether `p` is hidden; `None` where the ray comes too near an edge.
@@ -181,16 +184,12 @@ impl Rays<'_> {
             }
         }
         // Where a plane ends the kept side, which is linear along the ray.
-        let clip = self.view.clip.expect("a clip plane");
-        for (point, normal) in [
-            (Some(clip.point), clip.normal.normalize()),
-            (
-                self.view.near.map(|near| frame.origin + frame.z * near),
-                frame.z,
-            ),
-        ] {
+        let clips = self.view.clip_planes();
+        let near = self.view.near.map(|near| frame.origin + frame.z * near);
+        let planes = clips.map(|clip| (clip.point, clip.normal.normalize()));
+        for (point, normal) in planes.chain(near.map(|point| (point, frame.z))) {
             let lean = normal.dot(way);
-            if let Some(point) = point.filter(|_| lean.abs() > 1e-9) {
+            if lean.abs() > 1e-9 {
                 stops.push(normal.dot(point - p) / lean);
             }
         }
@@ -248,21 +247,41 @@ fn lift(view: &View, [a, b]: [Point3; 2], at: Point2) -> Point3 {
 fn slanted_cuts_agree_with_rays() {
     let mut rng = Lcg(1476);
     let (mut checked, mut unsure, mut hidden, mut on_caps, mut facing) = (0, 0, 0, 0, 0);
-    for seed in 0..240 {
-        let meshes = scene(seed);
+    let (mut shared, mut further) = (0, 0);
+    for seed in 0..480 {
+        let meshes = scene(seed % 240);
         let entries = solids(&meshes);
         let mut view = view(&mut rng, seed % 2 == 1);
         if seed % 3 == 0 && seed % 2 == 0 {
             view = view.with_near(0.3 * unit(&mut rng));
         }
-        let at = Point3::splat(1.0) + 0.5 * direction(&mut rng);
-        let view = view.with_clip(at, direction(&mut rng));
-        let clip = view.clip.expect("a clip plane");
-        let towards = match view.projection {
+        // One plane, and then two to six about the middle: a box now and then.
+        let count = if seed < 240 { 1 } else { 2 + seed as usize % 5 };
+        let turned = looking_along(direction(&mut rng).normalize(), Point3::ZERO);
+        let clips: Vec<ClipPlane> = (0..count)
+            .map(|k| {
+                if count == 1 {
+                    let point = Point3::splat(1.0) + 0.5 * direction(&mut rng);
+                    let normal = direction(&mut rng);
+                    return ClipPlane { point, normal };
+                }
+                let normal = if count == 6 {
+                    let side = [turned.x, turned.y, turned.z][k / 2];
+                    side * if k % 2 == 0 { 1.0 } else { -1.0 }
+                } else {
+                    direction(&mut rng)
+                };
+                let out = 0.3 + 0.4 * unit(&mut rng).abs();
+                let point = Point3::splat(1.1) + normal.normalize() * out;
+                ClipPlane { point, normal }
+            })
+            .collect();
+        let view = view.with_clips(&clips).expect("few enough");
+        let faces_viewer = |clip: &ClipPlane| match view.projection {
             ViewProjection::Perspective => (view.frame.origin - clip.point).dot(clip.normal),
             _ => view.frame.z.dot(clip.normal),
-        };
-        facing += usize::from(towards > 0.0);
+        } > 0.0;
+        facing += usize::from(count == 1 && faces_viewer(&clips[0]));
         let rays = Rays {
             meshes: &meshes,
             view,
@@ -324,9 +343,17 @@ fn slanted_cuts_agree_with_rays() {
             .cut_lines(&request, selection, &options())
             .expect("cut lines");
         for line in &cut.lines {
-            let CutLineSource::ClipCap { triangle } = line.source else {
-                continue;
+            let (plane, triangle) = match line.source {
+                CutLineSource::ClipCap { triangle } => (0, triangle),
+                CutLineSource::FurtherClipCap { plane, triangle } => (plane as usize, triangle),
+                CutLineSource::CapEdge { .. } => {
+                    shared += usize::from(count > 1);
+                    continue;
+                }
+                _ => continue,
             };
+            further += usize::from(plane > 0);
+            let clip = clips[plane];
             // Where the plane cuts the triangle.
             let mesh = &meshes[triangle.mesh.0 as usize - 1];
             let t = &mesh.indices[3 * triangle.triangle as usize..][..3];
@@ -345,10 +372,140 @@ fn slanted_cuts_agree_with_rays() {
         }
     }
     println!(
-        "Z checked {checked} unsure {unsure} hidden {hidden} outlines {on_caps} facing {facing}"
+        "checked {checked} unsure {unsure} hidden {hidden} outlines {on_caps} facing {facing} \
+         further {further} shared {shared}"
     );
     assert!(checked > 10_000 && hidden > 2_000 && on_caps > 1_000);
     assert!(unsure * 20 < checked && (60..180).contains(&facing));
+    assert!(further > 500 && shared > 100, "{further} {shared}");
+}
+
+/// Over the lines in which two of several planes meet, the length inside each
+/// solid and on the kept side of the others is what is listed.
+#[test]
+fn edges_shared_by_caps_of_several_planes_are_whole() {
+    let mut rng = Lcg(566);
+    let (mut total, mut with_near) = (0.0, 0);
+    for seed in 0..160 {
+        let meshes = scene(seed);
+        let entries = solids(&meshes);
+        let mut view = view(&mut rng, false);
+        if seed % 2 == 0 {
+            view = view.with_near(0.3 * unit(&mut rng));
+        }
+        let clips: Vec<ClipPlane> = (0..2 + seed as usize % 3)
+            .map(|_| {
+                let normal = direction(&mut rng);
+                let point = Point3::splat(1.1) + normal.normalize() * 0.4 * unit(&mut rng).abs();
+                ClipPlane { point, normal }
+            })
+            .collect();
+        let view = view.with_clips(&clips).expect("few enough");
+        let rays = Rays {
+            meshes: &meshes,
+            view,
+        };
+        let frame = view.frame;
+        let mut planes: Vec<(Point3, Vec3)> = clips
+            .iter()
+            .map(|c| (c.point, c.normal.normalize()))
+            .collect();
+        planes.extend(view.near.map(|n| (frame.origin + frame.z * n, frame.z)));
+        let mut want = 0.0;
+        for (i, &(p, m)) in planes.iter().enumerate() {
+            for &(q, n) in &planes[i + 1..] {
+                let along = m.cross(n);
+                // In the first plane, square to the line, to the second.
+                let to = m.cross(along);
+                let start = p + to * (n.dot(q - p) / n.dot(to));
+                let along = along.normalize();
+                let middle = (Point3::splat(1.2) - start).dot(along);
+                let steps = 6000;
+                let step = 8.0 / f64::from(steps);
+                for k in 0..steps {
+                    let at = start + along * (middle - 4.0 + (f64::from(k) + 0.5) * step);
+                    // The boxes are convex, and wound outwards.
+                    let inside = |mesh: &TriMesh| {
+                        mesh.triangles().all(|t| {
+                            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                            (b - a).cross(c - a).dot(at - a) < 0.0
+                        })
+                    };
+                    if rays.kept(at) > -1e-9 {
+                        let solids = meshes.iter().filter(|mesh| inside(mesh)).count();
+                        want +=
+                            solids as f64 * step * (along - frame.z * along.dot(frame.z)).length();
+                    }
+                }
+            }
+        }
+        let request = HiddenLineRequest::new(&entries, view, EdgeSelection::new(None), LIMITS);
+        let cut = scalar()
+            .cut_lines(&request, CutLineSelection::all(), &options())
+            .expect("cut lines");
+        let edges = cut
+            .lines
+            .iter()
+            .filter(|l| matches!(l.source, CutLineSource::CapEdge { .. }));
+        let got: f64 = edges.map(|l| l.start.distance(l.end)).sum();
+        assert!((got - want).abs() < 0.03, "scene {seed}: {got}, not {want}");
+        total += got;
+        with_near += usize::from(view.near.is_some() && got > 0.0);
+    }
+    assert!(total > 50.0 && with_near > 20, "{total} {with_near}");
+}
+
+/// A plane given twice is one plane, and of several the order names the caps.
+#[test]
+fn planes_are_named_by_their_position() {
+    let cube = box_mesh([0.0; 3], [2.0; 3]);
+    let entries = solids(std::slice::from_ref(&cube));
+    let plane = |x: f64, normal: Vec3| ClipPlane {
+        point: Point3::new(x, 0.0, 0.0),
+        normal,
+    };
+    let (right, left) = (Vec3::new(1.0, 0.0, 1.0), Vec3::new(-1.0, 0.0, 1.0));
+    // The second is the first by another point and a longer normal.
+    let again = ClipPlane {
+        point: Point3::new(0.0, 5.0, 3.0),
+        normal: right * 2.5,
+    };
+    let planes = [plane(3.0, right), again, plane(-0.5, left)];
+    let view = View::new(plan_frame()).with_clips(&planes).expect("three");
+    let request = HiddenLineRequest::new(&entries, view, EdgeSelection::new(None), LIMITS);
+    let cut = scalar()
+        .cut_lines(&request, CutLineSelection::all(), &options())
+        .expect("cut lines");
+    let mut names: Vec<Option<u32>> = cut
+        .lines
+        .iter()
+        .map(|line| match line.source {
+            CutLineSource::ClipCap { .. } => Some(0),
+            CutLineSource::FurtherClipCap { plane, .. } => Some(plane),
+            CutLineSource::CapEdge { .. } => None,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    names.dedup();
+    assert_eq!(names, [Some(0), Some(2), None]);
+    let faces = common::try_faces(&ScalarVisibleFaces::new(), &entries, view, None);
+    let sources: Vec<FaceSource> = faces
+        .expect("faces")
+        .regions
+        .iter()
+        .map(|r| r.source)
+        .collect();
+    assert_eq!(
+        sources,
+        [FaceSource::ClipCap, FaceSource::FurtherClipCap(2)]
+    );
+    // Kept on both sides of one plane is the plane itself, and no volume.
+    let back = plane(3.0, -right);
+    let view = View::new(plan_frame())
+        .with_clips(&[planes[0], back])
+        .expect("two");
+    let outcome = draw(&scalar(), &entries, view);
+    assert!(outcome.segments.is_empty(), "{:?}", outcome.segments);
 }
 
 /// The edges the caps of `mesh` in the depth `near` and in a clip plane share,
