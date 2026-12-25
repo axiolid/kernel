@@ -328,3 +328,37 @@ fn lines_meet_a_quarter_pipe_as_they_meet_its_cylinder() {
         Some(Vec::new())
     );
 }
+
+/// Where patches meet a line is in two of them, or four.
+#[test]
+fn a_line_through_the_border_of_patches_meets_the_surface_once() {
+    let place = |i: usize, j: usize| Point3::new(i as f64, j as f64, 0.1 * (i * j) as f64);
+    let quilt = BSplineSurface {
+        u_degree: 1,
+        v_degree: 1,
+        control_points: (0..3)
+            .map(|i| (0..3).map(|j| place(i, j)).collect())
+            .collect(),
+        u_knots: vec![0.0, 1.0, 2.0],
+        u_multiplicities: vec![2, 1, 2],
+        v_knots: vec![0.0, 1.0, 2.0],
+        v_multiplicities: vec![2, 1, 2],
+        weights: None,
+        u_closed: false,
+        v_closed: false,
+        knot_spec: KnotSpec::Unspecified,
+        self_intersect: None,
+    };
+    let rays = SurfaceRays::new(&quilt).expect("a surface");
+    let d = Vec3::new(0.3, -0.2, -1.0).normalize();
+    for at in [
+        place(1, 1),
+        Point3::new(1.0, 0.4, 0.04),
+        Point3::new(1.6, 1.0, 0.16),
+        place(0, 0),
+    ] {
+        let hits = rays.hits(at - d * 2.0, d, GRAIN).expect("an end");
+        assert_eq!(hits.len(), 1, "{at}: {hits:?}");
+        assert!((hits[0].from - 2.0).abs() < 1e-12, "{at}: {hits:?}");
+    }
+}

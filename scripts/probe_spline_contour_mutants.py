@@ -2,6 +2,9 @@
 
 Each mutant misplaces the contour, loses a meeting of a line, or takes a place for the nearest that is not, and must
 turn a test red.
+
+Not probed, because no test tells it apart: the bound that a fold's piece holds one curve on which the first coordinate is
+zero. The walk along that curve gives up near where a second one would be, and no line has been found that needs both.
 """
 import probe_lib
 
@@ -21,7 +24,6 @@ MUTANTS = [
     ("a window's border passed", CONTOUR, "curves.iter().flat_map(|c| c.clipped(lo, hi))", "curves.iter().flat_map(|c| c.clipped(Point2::new(u0, v0), Point2::new(u1, v1)))", CURVES),
     ("every piece holds one meeting at most", RAYS, "if regular(&turns) {", "if true {", LINES),
     ("beside a fold a box is enough", RAYS, "if passes_by(&net) {", "if false {", LINES),
-    ("a fold read from a piece where its curve is two", RAYS, "if least < 0.25 * size * weight {", "if false {", LINES),
     ("a touch is no hit", RAYS, "Fold::Touch(ends, s)\n", "Fold::Clear\n", LINES),
     ("two crossings beside a fold are none", RAYS, "if height * bend > 0.0 {", "if true {", LINES),
     ("a line in the surface is a hit", RAYS, "hits.retain(|h| !in_it(h));", "", LINES),

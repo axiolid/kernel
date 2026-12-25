@@ -80,7 +80,11 @@ fn contours_are_where_the_sight_grazes_and_none_is_missing() {
     let dome = |x: f64, y: f64| 3.0 - 0.6 * ((x - 2.0).powi(2) + (y - 2.0).powi(2));
     let bell = |x: f64, y: f64| 2.0 * (-1.5 * ((x - 2.1).powi(2) + (y - 1.9).powi(2))).exp();
     let uneven = |i: usize, j: usize| 1.0 + 0.3 * ((i + 2 * j) % 3) as f64;
+    let mut askew = sheet((3, 2), (8, 7), bumps, None);
+    askew.u_knots = vec![0.0, 0.3, 1.9, 2.2, 3.5, 4.0];
+    askew.v_knots = vec![0.0, 1.7, 2.1, 2.3, 3.9, 4.0];
     let sheets = [
+        ("bumps with uneven knots", askew),
         ("bumps", sheet((3, 3), (8, 9), bumps, None)),
         ("bell", sheet((3, 3), (10, 10), bell, None)),
         ("quadratic bumps", sheet((2, 3), (7, 7), bumps, None)),
