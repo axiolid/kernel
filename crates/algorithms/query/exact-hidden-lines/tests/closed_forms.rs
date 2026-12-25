@@ -243,6 +243,38 @@ fn a_drawing_is_the_same_far_from_the_origin() {
     close("seen", length(&b, SHARP, true), length(&a, SHARP, true));
 }
 
+/// A contour grazes its own surface, and there rounding counts by its root.
+#[test]
+fn contours_far_from_the_origin_do_not_hide_themselves() {
+    type Make = fn() -> Solid;
+    let solids: [(&str, Make); 4] = [
+        ("ball", || ball(1.5)),
+        ("pin", || pin(1.0, 2.0)),
+        ("ring", || ring(2.0, 0.5)),
+        ("cone", || cone(1.0, 2.0)),
+    ];
+    for (name, make) in solids {
+        for k in 0..12 {
+            let a = 0.3 + f64::from(k);
+            let toward = Vec3::new(a.cos(), a.sin(), 0.9);
+            let near = draw(&[make()], toward);
+            let far = draw(&[make().at(450_000.3, 5_600_000.7, 120.1)], toward);
+            for (kind, visible) in [
+                (SHARP, true),
+                (SHARP, false),
+                (OUTLINE, true),
+                (OUTLINE, false),
+            ] {
+                let (got, want) = (length(&far, kind, visible), length(&near, kind, visible));
+                assert!(
+                    (got - want).abs() < 1e-2,
+                    "{name} {k} {kind:?} {visible}: {got}, not {want}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn how_faces_are_turned_does_not_matter() {
     let solid = pin(1.0, 2.0);
