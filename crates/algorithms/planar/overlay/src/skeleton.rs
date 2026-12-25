@@ -1,10 +1,16 @@
-//! The straight skeleton of a polygon, the roof over it, and offsets with sharp corners (#134).
+//! The straight skeleton of a polygon, the roof over it, and offsets with sharp corners (#134, #572).
 //!
 //! The polygon's edges move inwards, all as fast, and stay straight; their corners move along the lines
 //! that halve the angles (Aichholzer, Aurenhammer, Alberts and Gärtner, "A novel type of skeleton for
 //! polygons", 1995). Something happens when an edge has shrunk to nothing, or a hollow corner meets an
 //! edge. What the corners draw until all is gone is the skeleton. With time for height, each edge sweeps
 //! a flat face at 45 degrees: a hipped roof.
+//!
+//! Edges may move at unlike speeds, as under roofs of several pitches, or stand still, as under a gable
+//! (Biedl, Held, Huber, Kaaser and Palfrader, "Weighted straight skeletons in the plane", 2015). None moves
+//! outwards, so the outline only ever loses ground: where parts of it meet in a point they part there, each
+//! wedge of what is inside with a corner of its own, and no choice is left. The one case that has none, two
+//! neighbours on one line with unlike speeds, is refused.
 //!
 //! Buildings are full of things that happen at once. So nothing is told of one event by itself: at the
 //! time of the next, the outline is taken as it lies there, corners in one place are made one, edges are
@@ -19,12 +25,15 @@ use axiolid_core::{Point2, Scalar, Vec2};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skeleton {
     /// Where corners start, meet and end: the polygon's own first, ring by ring, with a height of zero.
-    /// The height is the distance from the edges on either side.
+    /// The height is the distance from the edges on either side, or for a
+    /// [`weighted_straight_skeleton`] the time: that distance over the edge's speed.
     pub nodes: Vec<(Point2, Scalar)>,
     /// The lines between them.
     pub arcs: Vec<SkeletonArc>,
     /// For each edge of the polygon, ring by ring and by its first corner, the nodes round what it
-    /// sweeps, counter-clockwise. Together they cover the polygon once.
+    /// sweeps, counter-clockwise. Together they cover the polygon once. An edge that stands still sweeps
+    /// nothing: its nodes all lie on its line, and with their heights they are the outline of the upright
+    /// gable over it, counter-clockwise seen from outside.
     pub faces: Vec<Vec<usize>>,
 }
 
@@ -59,6 +68,29 @@ pub enum SkeletonError {
     },
     /// Corners and edges came so near each other that rounding would tell what happens.
     Undecided,
+    /// A speed is missing, not finite, or less than zero; or there is one more than edges.
+    InvalidSpeed {
+        /// The edge, counted over all rings.
+        edge: usize,
+    },
+    /// All edges stand still.
+    Still,
+    /// Two edges of unlike speed on one line are or come next to each other: how the corner between them
+    /// moves is anyone's choice.
+    Unlike {
+        /// The edges, counted over all rings.
+        edges: [usize; 2],
+    },
+    /// What is left lies between edges that stand still, so nothing covers it.
+    Open {
+        /// One of the edges round it.
+        edge: usize,
+    },
+    /// An edge sweeps parts that do not hang together, or one with a hole.
+    Divided {
+        /// The edge.
+        edge: usize,
+    },
 }
 
 impl fmt::Display for SkeletonError {
@@ -67,6 +99,13 @@ impl fmt::Display for SkeletonError {
             Self::InvalidRing { ring } => write!(f, "ring {ring} is no polygon"),
             Self::Crossing { edges: [a, b] } => write!(f, "edges {a} and {b} cross or touch"),
             Self::Misplaced { ring } => write!(f, "hole {ring} is not in the polygon"),
+            Self::InvalidSpeed { edge } => write!(f, "edge {edge} has no speed of zero or more"),
+            Self::Still => f.write_str("no edge moves"),
+            Self::Unlike { edges: [a, b] } => {
+                write!(f, "edges {a} and {b} of unlike speed meet on one line")
+            }
+            Self::Open { edge } => write!(f, "the part at edge {edge} is closed by no moving edge"),
+            Self::Divided { edge } => write!(f, "what edge {edge} sweeps is not one simple part"),
             Self::Undecided => f.write_str("what happens next cannot be told but for rounding"),
         }
     }
@@ -100,9 +139,60 @@ pub fn straight_skeleton(
     outer: &[Point2],
     holes: &[Vec<Point2>],
 ) -> Result<Skeleton, SkeletonError> {
-    let mut front = Front::new(outer, holes, false)?;
+    let mut front = Front::new(outer, holes, None, false)?;
     front.run(Scalar::INFINITY)?;
     front.skeleton()
+}
+
+/// The straight skeleton inside a polygon whose edges move at speeds of their own: a roof with a pitch or a
+/// gable for each edge (#572).
+///
+/// `speeds` tells for each edge, ring by ring and by its first corner, how far it moves inwards in a unit of
+/// time, which is the height of a node. A roof that rises by `m` in one has the speed `1 / m`, and a gable
+/// zero. All alike and one, it is [`straight_skeleton`].
+///
+/// ```
+/// use axiolid_core::Point2;
+/// use axiolid_overlay::weighted_straight_skeleton;
+///
+/// let house = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)].map(|(x, y)| Point2::new(x, y));
+/// // Three up in four along, between gables on the short sides.
+/// let (roof, gable) = (4.0 / 3.0, 0.0);
+/// let house = weighted_straight_skeleton(&house, &[], &[roof, gable, roof, gable])?;
+/// let ridge = &house.nodes[4..];
+/// assert!(ridge.iter().all(|(_, height)| (height - 3.0).abs() < 1e-12));
+/// assert!((ridge[0].0.distance(ridge[1].0) - 10.0).abs() < 1e-12);
+/// # Ok::<(), axiolid_overlay::SkeletonError>(())
+/// ```
+///
+/// Where an edge that stands still and a moving one meet in a hollow corner, the moving one goes on along the
+/// other's line: the upright wall over the gable goes on into the house.
+///
+/// # Errors
+///
+/// As [`straight_skeleton`], and for speeds that are none, edges of unlike speed next to each other on one
+/// line, now or later, parts no moving edge closes, and edges that sweep more than one part.
+pub fn weighted_straight_skeleton(
+    outer: &[Point2],
+    holes: &[Vec<Point2>],
+    speeds: &[Scalar],
+) -> Result<Skeleton, SkeletonError> {
+    let count = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
+    let bad = speeds.iter().position(|s| !(s.is_finite() && *s >= 0.0));
+    if let Some(edge) = bad.or((speeds.len() != count).then_some(speeds.len().min(count))) {
+        return Err(SkeletonError::InvalidSpeed { edge });
+    }
+    let fastest = speeds.iter().copied().fold(0.0, Scalar::max);
+    if fastest == 0.0 {
+        return Err(SkeletonError::Still);
+    }
+    // At one for the fastest, distances and times are of a size.
+    let even: Vec<Scalar> = speeds.iter().map(|s| s / fastest).collect();
+    let mut front = Front::new(outer, holes, Some(&even), false)?;
+    front.run(Scalar::INFINITY)?;
+    let mut skeleton = front.skeleton()?;
+    skeleton.nodes.iter_mut().for_each(|n| n.1 /= fastest);
+    Ok(skeleton)
 }
 
 /// The polygon with its edges moved inwards by a distance, or outwards for less than nothing, corners
@@ -123,7 +213,7 @@ pub fn mitred_offset(
         return Err(SkeletonError::InvalidRing { ring: 0 });
     }
     let out = inwards < 0.0;
-    let mut front = Front::new(outer, holes, out)?;
+    let mut front = Front::new(outer, holes, None, out)?;
     front.run(inwards.abs())?;
     let mut rings: Vec<Vec<Point2>> = front
         .loops
@@ -137,11 +227,12 @@ pub fn mitred_offset(
     Ok(rings)
 }
 
-/// An edge of the polygon: `inward . p = off + time` is where it is.
+/// An edge of the polygon: `inward . p = off + speed * time` is where it is.
 #[derive(Debug, Clone, Copy)]
 struct Line {
     inward: Vec2,
     off: Scalar,
+    speed: Scalar,
 }
 
 /// A corner on its way.
@@ -184,7 +275,12 @@ fn area(ring: &[Point2]) -> Scalar {
 }
 
 impl Front {
-    fn new(outer: &[Point2], holes: &[Vec<Point2>], out: bool) -> Result<Self, SkeletonError> {
+    fn new(
+        outer: &[Point2],
+        holes: &[Vec<Point2>],
+        speeds: Option<&[Scalar]>,
+        out: bool,
+    ) -> Result<Self, SkeletonError> {
         let mut front = Self {
             lines: Vec::new(),
             corners: Vec::new(),
@@ -229,9 +325,11 @@ impl Front {
                 }
                 let left = along.perp().normalize();
                 let inward = if forward { left } else { -left };
+                let speed = speeds.map_or(1.0, |s| s[front.lines.len()]);
                 front.lines.push(Line {
                     inward,
                     off: inward.dot(a.midpoint(b)),
+                    speed,
                 });
                 front.around.push(vec![if forward {
                     [first + k, first + (k + 1) % count]
@@ -247,7 +345,7 @@ impl Front {
                 } else {
                     [after, before]
                 };
-                around.push(front.corner(first + k, edges));
+                around.push(front.corner(first + k, edges)?);
             }
             if !forward {
                 around.reverse();
@@ -296,14 +394,16 @@ impl Front {
     }
 
     /// A corner that starts at a node now, between two edges.
-    fn corner(&mut self, node: usize, edges: [usize; 2]) -> usize {
+    fn corner(&mut self, node: usize, edges: [usize; 2]) -> Result<usize, SkeletonError> {
         let [one, two] = edges.map(|e| self.lines[e]);
         let turn = one.inward.perp_dot(two.inward);
-        // Both edges come on by one: `inward . speed = 1` for each.
+        // Both edges come on by their own: `inward . speed` is that.
         let speed = if turn.abs() > 1e-12 {
-            (two.inward - one.inward).perp() * (-1.0 / turn)
+            (two.inward * one.speed - one.inward * two.speed).perp() * (-1.0 / turn)
+        } else if (one.speed - two.speed).abs() <= 1e-12 {
+            one.inward * one.speed
         } else {
-            one.inward
+            return Err(SkeletonError::Unlike { edges });
         };
         self.corners.push(Corner {
             node,
@@ -312,7 +412,7 @@ impl Front {
             speed,
             edges,
         });
-        self.corners.len() - 1
+        Ok(self.corners.len() - 1)
     }
 
     fn at(&self, corner: usize) -> Point2 {
@@ -340,12 +440,22 @@ impl Front {
                 return Ok(());
             }
             if !next.is_finite() {
-                return Err(SkeletonError::Undecided);
+                return Err(self.left_open().unwrap_or(SkeletonError::Undecided));
             }
             self.time = next;
             self.settle()?;
         }
         Err(SkeletonError::Undecided)
+    }
+
+    /// What is left between edges that all stand still.
+    fn left_open(&self) -> Option<SkeletonError> {
+        let edge = |&c: &usize| self.corners[c].edges[1];
+        let still = |ring: &&Vec<usize>| ring.iter().all(|c| self.lines[edge(c)].speed == 0.0);
+        let ring = self.loops.iter().find(still)?;
+        Some(SkeletonError::Open {
+            edge: edge(ring.first()?),
+        })
     }
 
     /// When an edge next shrinks to nothing or a hollow corner meets an edge.
@@ -370,8 +480,8 @@ impl Front {
             let (p, speed) = (self.at(v), self.corners[v].speed);
             for &(a, b, edge) in sides.iter().filter(|s| s.0 != v && s.1 != v) {
                 let line = self.lines[edge];
-                let gap = line.inward.dot(p) - line.off - self.time;
-                let closes = 1.0 - line.inward.dot(speed);
+                let gap = line.inward.dot(p) - line.off - line.speed * self.time;
+                let closes = line.speed - line.inward.dot(speed);
                 // From behind it is no meeting: the edge is met on the side it moves to.
                 if closes <= 1e-14 || gap < -self.near {
                     continue;
@@ -503,7 +613,7 @@ impl Front {
                 if node[p] == usize::MAX {
                     corners.push(old[p]);
                 } else if before.edge != after.edge {
-                    corners.push(self.corner(node[p], [before.edge, after.edge]));
+                    corners.push(self.corner(node[p], [before.edge, after.edge])?);
                 }
             }
             if corners.len() < 2 {
@@ -534,12 +644,13 @@ impl Front {
 
     fn skeleton(self) -> Result<Skeleton, SkeletonError> {
         let mut faces = Vec::with_capacity(self.around.len());
-        for around in &self.around {
+        for (edge, around) in self.around.iter().enumerate() {
             let pieces: Vec<Piece> = around.iter().map(|&ends| Piece { ends, edge: 0 }).collect();
+            // At a gable's nodes, all in a line, one piece ends and one starts, so there is no angle to tell.
             let mut all = rings(&pieces, |n| self.nodes[n].0).ok_or(SkeletonError::Undecided)?;
             // One ring, from the edge itself on.
             let (Some(mut ring), None) = (all.pop(), all.pop()) else {
-                return Err(SkeletonError::Undecided);
+                return Err(SkeletonError::Divided { edge });
             };
             let start = ring
                 .iter()

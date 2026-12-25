@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-overlay"
-version = "0.4.10"
+version = "0.4.11"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
