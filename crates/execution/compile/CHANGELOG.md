@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A run of sections at stations, solid or sheet, that meets itself far away is refused as invalid input: more than a turn on
+  the flat, a ramp that does not clear itself in a turn, a later leg through an earlier one. The mesh compiler
+  built such bodies with walls through each other (#407).
+
 ## [0.3.69] - 2026-12-25
 
 ### Changed

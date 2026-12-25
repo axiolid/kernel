@@ -31,6 +31,7 @@ axiolid-reference.workspace = true
 axiolid-surface.workspace = true
 axiolid-nurbs.workspace = true
 axiolid-inspect.workspace = true
+axiolid-heal.workspace = true
 
 [dev-dependencies]
 # The measurement oracle. `volume_properties` audits closed-two-manifoldness
@@ -39,7 +40,6 @@ axiolid-inspect.workspace = true
 # divergence sum that would happily integrate a broken mesh. `exact`
 # measures and certifies distances on the exact compiler's B-reps.
 axiolid-measure = { workspace = true, features = ["exact"] }
-axiolid-heal.workspace = true
 axiolid-mesh-boolean-boolmesh.workspace = true
 axiolid-brep-audit.workspace = true
 axiolid-mesh-section-contract.workspace = true

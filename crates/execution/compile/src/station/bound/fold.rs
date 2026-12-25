@@ -96,7 +96,7 @@
 //!
 //! The condition is local: the section planes advance at every station
 //! distance. A run that meets itself far away (a loop of the basis, two legs
-//! of a spiral) is not detected here (#407).
+//! of a spiral) is refused by its mesh (`station::meeting`, #407).
 
 mod rate;
 mod turned;

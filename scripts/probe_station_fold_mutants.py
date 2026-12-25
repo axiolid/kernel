@@ -24,6 +24,9 @@ reported certified (a sheet along the offset of a cubic, whose spans across
 the knot the conservative bound cannot clear). Each must turn
 `compile/tests/station_fold_sheet.rs` red.
 
+A run that meets itself far away (#407 part 2) is refused by its mesh, the
+solid and the sheets each: `station_meeting.rs`.
+
 Not probed, because no test can tell them apart:
 
 - the `within` flag of a sheet (`fold.is_ok()`): refinement does not change
@@ -60,6 +63,7 @@ UNIT = ["-p", "axiolid-evaluate", "--all-features", "--lib", "frame_bound"]
 FOLD_TEST = ["-p", "axiolid-mesh-compile", "--all-features", "--test", "station_fold"]
 SHEET = ["-p", "axiolid-mesh-compile", "--all-features", "--test", "station_fold_sheet"]
 TURNED = ["-p", "axiolid-mesh-compile", "--all-features", "--test", "station_fold_turned"]
+MEET_TEST = ["-p", "axiolid-mesh-compile", "--all-features", "--test", "station_meeting"]
 BOUND_TEST = ["-p", "axiolid-mesh-compile", "--all-features", "--test", "station_bound"]
 
 SHEET_CHECK = (COMPILE_STATION,
@@ -132,6 +136,11 @@ MUTANTS = [
     ("a sheet's undecided fold is reported certified", COMPILE_STATION,
      "    let bound = settle(&law, Ok(0.0), fold, &samples, &rows)?;\n",
      "    let bound = settle(&law, Ok(0.0), Ok(()), &samples, &rows)?;\n", [SHEET]),
+    # Runs that meet themselves far away.
+    ("a solid run may meet itself", COMPILE_STATION,
+     "    meeting::refuse_meeting(&mesh, rows[0].len(), &samples)?;\n", "", [MEET_TEST]),
+    ("a sheet may meet itself", COMPILE_STATION,
+     "    meeting::refuse_meeting(&mesh, count, &samples)?;\n", "", [MEET_TEST]),
 ]
 
 probe_lib.main(MUTANTS, root=ROOT, timeout=TIMEOUT, baseline=False)

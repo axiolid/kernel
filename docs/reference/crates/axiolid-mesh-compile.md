@@ -113,6 +113,7 @@ owns graph traversal and dispatch; the construction algorithms themselves
 - [`axiolid-curve`](./axiolid-curve)
 - [`axiolid-exact-compile-contract`](./axiolid-exact-compile-contract)
 - [`axiolid-guarantees`](./axiolid-guarantees)
+- [`axiolid-heal`](./axiolid-heal)
 - [`axiolid-inspect`](./axiolid-inspect)
 - [`axiolid-mesh`](./axiolid-mesh)
 - [`axiolid-mesh-boolean-contract`](./axiolid-mesh-boolean-contract)
