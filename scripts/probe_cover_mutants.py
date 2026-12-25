@@ -11,7 +11,7 @@ C = "crates/execution/compile/src/certify/cover.rs"
 F = "crates/execution/compile/src/deviation/boolean/foot.rs"
 B = "crates/execution/compile/src/deviation/boolean.rs"
 A = "crates/algorithms/query/inspect/src/agreement.rs"
-COVER = ["-p", "axiolid-mesh-compile", "--lib", "deviation::boolean"]
+COVER = ["-p", "axiolid-mesh-compile", "--lib", "--", "certify", "deviation::boolean"]
 AGREE = ["-p", "axiolid-inspect"]
 
 MUTANTS = [

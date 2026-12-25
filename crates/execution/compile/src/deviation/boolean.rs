@@ -1684,6 +1684,53 @@ mod tests {
         }
     }
 
+    /// Where many short chords of a curved trim meet a cell, the one piece still holds
+    /// all of the domain there, and leaves out most of what is beyond the trim.
+    #[test]
+    fn a_cell_beside_many_chords_is_clipped_by_a_half_plane() {
+        let ring = |radius: Scalar, turn: Scalar| -> Vec<Point2> {
+            (0..240)
+                .map(|k| {
+                    let angle = turn * Scalar::from(k) * core::f64::consts::TAU / 240.0;
+                    Point2::new(radius * angle.cos(), radius * angle.sin())
+                })
+                .collect()
+        };
+        // Outwards the domain is round, about the hole it is hollow.
+        let rings = [ring(2.0, 1.0), ring(1.0, -1.0)];
+        let slack = 1e-3;
+        let domain = Domain::from_rings(&rings, slack, 0.0, 4.0, false);
+        let (mut clipped, mut beyond, mut left) = (0, 0, 0);
+        for i in -22..22 {
+            for j in -22..22 {
+                let (x0, y0) = (Scalar::from(i) * 0.1, Scalar::from(j) * 0.1);
+                let (x, y) = ((x0, x0 + 0.1), (y0, y0 + 0.1));
+                if domain.coverage(x, y) != Coverage::Boundary {
+                    continue;
+                }
+                let Some(pieces) = domain.clip(x, y) else {
+                    continue;
+                };
+                clipped += 1;
+                for s in 0..=20 {
+                    for t in 0..=20 {
+                        let step = Vec2::new(s.into(), t.into()) / 200.0;
+                        let p = Point2::new(x0, y0) + step;
+                        let held = pieces.iter().any(|piece| in_piece(p, piece, 1e-12));
+                        if domain.inside(p) || to_polygon(p, &domain) <= slack {
+                            assert!(held, "{p} of the cell at {x0} {y0}");
+                        } else {
+                            beyond += 1;
+                            left += usize::from(!held);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(clipped > 80, "{clipped}");
+        assert!(left * 10 > beyond * 7, "{left} of {beyond}");
+    }
+
     /// A plane's slack is the chord bound its flattening reached (#314):
     /// every point of a curved trim lies within it of the polygon, and a
     /// face with straight trims only has a slack at rounding.

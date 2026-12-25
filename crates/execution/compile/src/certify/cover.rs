@@ -311,3 +311,118 @@ fn clip(polygon: &[Point3], at: Point3, way: Vec3, level: Scalar) -> Vec<Point3>
     }
     kept
 }
+
+#[cfg(test)]
+mod tests {
+    use axiolid_mesh::TriMesh;
+
+    use super::*;
+
+    const ENOUGH: Scalar = 0.01;
+
+    fn p(x: Scalar, y: Scalar, z: Scalar) -> Point3 {
+        Point3::new(x, y, z)
+    }
+
+    /// The bound over the square of half side `half` about `(x, 0)` in the plane
+    /// `z = 0`, taken for the surface, and the furthest any of its points is from
+    /// the mesh.
+    fn over_plane(mesh: &TriMesh, x: Scalar, half: Scalar) -> (Option<Scalar>, Scalar) {
+        let index = TriangleIndex::with_flatness(mesh, 0.0, ENOUGH).unwrap();
+        let at = |i: Scalar, j: Scalar| p(x + half * i, half * j, 0.0);
+        let square = vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)];
+        let candidates: Vec<usize> = (0..index.triangles.len()).collect();
+        let cell = Around {
+            patch: 0,
+            centre: at(0.0, 0.0),
+            normal: Vec3::Z,
+            reach: 2.0 * half,
+            stray: 0.0,
+            pieces: &[square],
+            candidates: &candidates,
+        };
+        let bound = index.cover.bound(&index, &cell, |t| {
+            Some(Over {
+                distance: t.iter().map(|q| q.z.abs()).fold(0.0, Scalar::max),
+                forward: (t[1] - t[0]).cross(t[2] - t[0]).z > 0.0,
+                bend: 1e-6,
+            })
+        });
+        let mut most: Scalar = 0.0;
+        for i in -20..=20 {
+            for j in -20..=20 {
+                let q = at(Scalar::from(i) / 20.0, Scalar::from(j) / 20.0);
+                most = most.max(index.nearest(q));
+            }
+        }
+        (bound, most)
+    }
+
+    /// Two triangles over `x0..x1`, `y` from -9 to 9, at a height per side.
+    fn sheet([x0, x1]: [Scalar; 2], [z0, z1]: [Scalar; 2]) -> TriMesh {
+        let corners = vec![
+            p(x0, -9.0, z0),
+            p(x1, -9.0, z1),
+            p(x1, 9.0, z1),
+            p(x0, 9.0, z0),
+        ];
+        TriMesh::new(corners, vec![0, 1, 2, 0, 2, 3])
+    }
+
+    #[test]
+    fn a_cell_under_triangles_is_bounded_by_the_furthest_of_them() {
+        let (bound, most) = over_plane(&sheet([-9.0, 9.0], [0.004, 0.004]), 0.0, 0.5);
+        assert_eq!((bound, most), (Some(0.004), 0.004));
+        // Beside the triangle nearest the centre is one further off.
+        let mut mesh = sheet([-9.0, 0.1], [0.0, 0.0]);
+        mesh.positions
+            .extend([p(9.0, -9.0, 0.009), p(9.0, 9.0, 0.009)]);
+        mesh.indices.extend([1, 4, 5, 1, 5, 2]);
+        let (bound, most) = over_plane(&mesh, 0.0, 0.5);
+        assert!(
+            most > 0.0 && bound.is_some_and(|b| b >= most),
+            "{bound:?} {most}"
+        );
+        assert_eq!(bound, Some(0.009));
+        // Further than what is worth having is no bound.
+        let far = sheet([-9.0, 9.0], [0.011, 0.011]);
+        assert_eq!(over_plane(&far, 0.0, 0.5).0, None);
+    }
+
+    #[test]
+    fn a_cell_past_the_rim_is_bounded_by_what_lies_past_it() {
+        for past in [0.001, 0.008, 0.2, 0.9] {
+            let (bound, most) = over_plane(&sheet([-9.0, 0.5 - past], [0.0; 2]), 0.0, 0.5);
+            assert!((most - past).abs() < 1e-12);
+            match bound {
+                Some(bound) => assert!(bound >= most && past < ENOUGH, "{past}: {bound}"),
+                None => assert!(past > 0.9 * ENOUGH, "{past}"),
+            }
+        }
+    }
+
+    /// Triangles that fold back at `x = 0` share its edge, run opposite ways, and
+    /// cover nothing past it.
+    #[test]
+    fn a_fold_is_a_rim() {
+        let mut mesh = sheet([-9.0, 0.0], [0.0; 2]);
+        mesh.positions
+            .extend([p(-9.0, -9.0, 0.002), p(-9.0, 9.0, 0.002)]);
+        mesh.indices.extend([1, 4, 5, 1, 5, 2]);
+        let (bound, most) = over_plane(&mesh, 0.2, 0.5);
+        assert!(most > 0.6);
+        assert_eq!(bound, None);
+    }
+
+    /// A band narrower than the strips along its rims: neither rim sees the other,
+    /// and nothing but the band is covered.
+    #[test]
+    fn a_band_covers_no_more_than_itself() {
+        for width in [0.1, 0.5, 0.9, 2.0, 5.0] {
+            let half = 0.5 * width * ENOUGH;
+            let (bound, most) = over_plane(&sheet([-half, half], [0.0; 2]), 0.0, 0.3);
+            assert!(most > 0.2);
+            assert_eq!(bound, None, "{width}");
+        }
+    }
+}
