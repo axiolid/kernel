@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- Sections and parts at stations along a chain in the plane, as a rail alignment with cubic transitions, carry a certified
+  deviation, and their folds are decided. They were unbounded by name (#394).
+
 ## [0.3.70] - 2026-12-25
 
 ### Fixed

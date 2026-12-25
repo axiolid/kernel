@@ -2261,6 +2261,23 @@ run of sections, a placement or a fold along them stayed unbounded by name.
   canted one over a chain are certified and the exact solids stay within their bounds.
 - **Probe.** `scripts/probe_tabled_frames_mutants.py`.
 
+## Amendment 2026-12-25: frames along a chain in the plane are certified (#394)
+
+- **As the elevated curve of no height over it.** Such a curve has the chain's
+  points, frames and measure, and its frames are read through a certified table
+  since #522. So a chain in the plane needs no reader of its own, and its
+  cubic transitions are bounded with it.
+- **A jump inside a piece** of the curvature law is read from the side asked,
+  within a rounding step of it. It was read from the left whichever side was
+  named, which no consumer met, since none reads a curvature there.
+- **Still not bounded:** an offset beside a chain, and a chain whose start frame
+  is stretched or skewed.
+- **Evidence.** `tests/station_frame_law_chain.rs`: a straight, a cubic, an arc
+  and a law with two jumps against Runge and Kutta's rule; in
+  `axiolid-mesh-compile` a deck along a straight, a cubic and an arc stays
+  within its bound of the exact solid.
+- **Probe.** `scripts/probe_tabled_frames_mutants.py`.
+
 ## Amendment 2026-12-25: a run may not meet itself far away (#407 part 2)
 
 The fold check is local, so a run more than once round on the flat, a ramp that

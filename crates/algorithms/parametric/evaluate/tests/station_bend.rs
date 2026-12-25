@@ -228,7 +228,7 @@ fn a_gradient_curve_over_a_clothoid_bends_in_the_plan_and_the_profile() {
 }
 
 #[test]
-fn frames_read_by_quadrature_have_a_bend_and_chains_none() {
+fn frames_read_by_quadrature_have_a_bend_and_so_have_chains() {
     let ellipse = Curve2::Ellipse(Ellipse2 {
         frame: Frame2 {
             origin: Point2::new(30.0, 0.0),
@@ -268,7 +268,7 @@ fn frames_read_by_quadrature_have_a_bend_and_chains_none() {
     for (name, curve, bent) in [
         ("ellipse", StationCurve::Two(&ellipse), true),
         ("b-spline", StationCurve::Three(&spline), true),
-        ("chain", StationCurve::Two(&chain), false),
+        ("chain", StationCurve::Two(&chain), true),
     ] {
         let law = FrameLaw::atomic(curve, None, TOLERANCE).unwrap();
         for reading in [FrameReading::Section, FrameReading::Plan] {

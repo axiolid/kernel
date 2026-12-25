@@ -31,9 +31,9 @@
 //! closed form, and since #361 on an intrinsic plan (a clothoid, or lines,
 //! arcs and transitions in one piecewise law), alone or under an elevation
 //! -- and, since #396, a banked curve over it with the roll bounded from the
-//! cant law -- and [`DeviationBound::Unbounded`] by name elsewhere (a frame on a
-//! chain, on a banked curve over one or on an intrinsic space
-//! curve with torsion or tilted, an offset beside an intrinsic curve or a
+//! cant law, along a chain of such pieces and of cubic transitions too (#522,
+//! #394) -- and [`DeviationBound::Unbounded`] by name elsewhere (a frame on an
+//! intrinsic space curve with torsion or tilted, an offset beside an intrinsic curve or a
 //! chain, different curved profiles that do not pair). A cell beside a
 //! mitre is bounded (#335) against the exact mitred solid, see
 //! [seams](#seams-263).

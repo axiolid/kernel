@@ -14,7 +14,7 @@
 //! forms, its headings and the profiles' heights and grades in closed
 //! form, and the frames built here as the section frames are defined.
 //! Frames whose error is not certified (an ellipse, a B-spline, an offset,
-//! a chain, a curve over a stretched chain, a basis itself placed
+//! a stretched chain, a curve over one, a basis itself placed
 //! inexactly) report their placement unbounded by name.
 
 use axiolid_contracts::ExecutionOptions;
@@ -854,8 +854,13 @@ fn unbounded_cases() -> Vec<(&'static str, Base, Scalar)> {
         self_intersect: None,
         knot_spec: KnotSpec::Unspecified,
     });
+    let twice = Frame2 {
+        x: 2.0 * frame().x,
+        y: 2.0 * frame().y,
+        ..frame()
+    };
     let chain = Curve2::Chain(Chain2::new(
-        frame(),
+        twice,
         vec![ChainPiece2::Intrinsic {
             curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
             length: 60.0,
@@ -879,7 +884,7 @@ fn unbounded_cases() -> Vec<(&'static str, Base, Scalar)> {
         ("ellipse", Base::Two(ellipse), 10.0),
         ("b-spline", Base::Three(spline), 10.0),
         ("over a stretched chain", Base::Three(stretched), 10.0),
-        ("chain", Base::Two(chain), 10.0),
+        ("a stretched chain", Base::Two(chain), 10.0),
     ]
 }
 

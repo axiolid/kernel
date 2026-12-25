@@ -777,16 +777,15 @@ fn unbounded_reason(graph: &GeometryGraph, root: NodeId) -> &'static str {
 }
 
 #[test]
-fn a_chain_frame_and_a_curved_taper_are_unbounded_by_name() {
+fn a_stretched_chain_and_a_curved_taper_are_unbounded_by_name() {
     let mut b = GeometryGraphBuilder::new();
-    // A chain by itself: under an elevation its frame is certified (#522), in the
-    // plane it is not (TODO(#394)).
+    // A chain whose start frame is stretched does not run by its arc length.
     let clothoid = b
         .push_value(Curve2::Chain(Chain2::new(
             Frame2 {
                 origin: Point2::ZERO,
-                x: Vec2::X,
-                y: Vec2::Y,
+                x: 2.0 * Vec2::X,
+                y: 2.0 * Vec2::Y,
             },
             vec![ChainPiece2::Intrinsic {
                 curvature: CurvatureLaw::clothoid(0.0, 1.0 / 300.0, 60.0),
@@ -879,7 +878,7 @@ fn a_chain_frame_and_a_curved_taper_are_unbounded_by_name() {
         .unwrap();
     let reason = unbounded_reason(&graph, along_clothoid);
     assert!(reason.contains("certified derivative bounds"), "{reason}");
-    assert!(reason.contains("a chain itself"), "{reason}");
+    assert!(reason.contains("stretched or skewed frame"), "{reason}");
     let reason = unbounded_reason(&graph, curved_taper);
     assert!(reason.contains("curved profiles"), "{reason}");
     // The exact compiler refuses that taper by name too.

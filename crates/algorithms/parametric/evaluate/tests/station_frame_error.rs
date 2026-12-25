@@ -14,9 +14,9 @@ use std::f64::consts::{PI, TAU};
 
 use axiolid_core::{Frame2, Frame3, Point2, Point3, Scalar, Transform3, Vec2, Vec3};
 use axiolid_curve::{
-    BSplineCurve, BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2, Circle2,
-    Circle3, CurvatureLaw, Curve2, Curve3, Elevated3, ElevationLaw, Ellipse2, Intrinsic2, KnotSpec,
-    Line2, OffsetLaw, Polyline2, SeamSide,
+    BSplineCurve, BankConvention, Banked3, CantLaw, CantPiece, Circle2, Circle3, CurvatureLaw,
+    Curve2, Curve3, Elevated3, ElevationLaw, Ellipse2, Intrinsic2, KnotSpec, Line2, OffsetLaw,
+    Polyline2, SeamSide,
 };
 use axiolid_evaluate::arc_parameter::ARC_LENGTH_TOLERANCE;
 use axiolid_evaluate::station::{
@@ -845,17 +845,9 @@ fn spline3() -> Curve3 {
 fn what_is_not_certified_is_not_charged() {
     let ellipse = ellipse();
     let spline = spline3();
-    let chain = Curve2::Chain(Chain2::new(
-        frame(),
-        vec![ChainPiece2::Intrinsic {
-            curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
-            length: 60.0,
-        }],
-    ));
-    let cases: [(&str, StationCurve<'_>); 3] = [
+    let cases: [(&str, StationCurve<'_>); 2] = [
         ("ellipse", StationCurve::Two(&ellipse)),
         ("b-spline", StationCurve::Three(&spline)),
-        ("chain", StationCurve::Two(&chain)),
     ];
     for (name, curve) in cases {
         let law = FrameLaw::atomic(curve, None, TOLERANCE).unwrap();
