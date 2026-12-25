@@ -7,7 +7,7 @@
 //! 1. `prepare` (shared with hidden lines) audits the meshes and builds the
 //!    exact view-space vertices, triangles with their image orientation, and
 //!    the cut solids. A triangle is *removed* when, decided exactly, it lies
-//!    wholly beyond `near`, wholly beyond `far`, or its image misses the crop
+//!    wholly beyond `near`, `far` or the clip plane, or its image misses the crop
 //!    box; a removed triangle stays in the broad phase because cap parity
 //!    counts the triangles beyond `near`.
 //! 2. `segments` and `intersect` give the arrangement's input: the visible
@@ -35,6 +35,14 @@
 //!    the edges of all rings together (`axiolid_exact_arrangement::snap_round`,
 //!    ADR 0100), nets each source's boundary on the snapped fragments and
 //!    traces it again into rings, which are certified.
+//!
+//! A clip plane (ADR 0122) is one more surface to compare depths with: a
+//! triangle is kept behind it where the plane is seen from its removed side, in
+//! front of it otherwise, and the caps in it lie at its depth. A plane along the
+//! way the view looks keeps one side of a line in the image, as a side of the
+//! crop box does. Where it meets the near or the far plane inside a solid, a
+//! cap ends on no triangle, and that line joins the arrangement
+//! (`Cuts::cap_edges`).
 //!
 //! No tolerance enters any decision. Where no edge passes through the
 //! rounding cell of another vertex, every vertex is an exact point rounded
@@ -71,7 +79,7 @@ use crate::decide::decide;
 use crate::edges::{occlusion_flags, Tri};
 use crate::groups::resolve_groups;
 use crate::occlusion::{kept_constraints, Scene};
-use crate::prepare::Prepared;
+use crate::prepare::{Clip, Prepared};
 use crate::recipe::{Constraint, ValueSign};
 use crate::view::Vert;
 use label::Stacks;
@@ -93,6 +101,11 @@ pub(crate) struct Faces<'a> {
     pub broad: &'a Broad,
     pub near: Option<f64>,
     pub far: Option<f64>,
+    /// The clip plane.
+    pub clip: Option<&'a Clip>,
+    /// It as a depth over the image; `None` as well when it is seen edge-on,
+    /// which is a form of `crop`.
+    pub clip_depth: Option<Plane>,
     pub region: Option<Aabb2>,
     /// Per triangle: wholly beyond a depth bound or outside the crop.
     pub removed: Vec<bool>,
@@ -108,7 +121,8 @@ pub(crate) struct Faces<'a> {
     pub ids: Vec<MeshId>,
     /// Per mesh: its first triangle in the scene's triangle list.
     pub firsts: Vec<usize>,
-    /// The forms that are negative outside the crop box.
+    /// The forms that are negative outside the crop box, or beyond a clip
+    /// plane seen edge-on.
     pub crop: Vec<Form>,
 }
 
@@ -172,6 +186,8 @@ impl<'a> Faces<'a> {
             broad,
             near,
             far,
+            clip: prepared.clip.as_ref(),
+            clip_depth: None,
             region,
             removed: Vec::with_capacity(tris.len()),
             planes: Vec::with_capacity(tris.len()),
@@ -191,6 +207,13 @@ impl<'a> Faces<'a> {
                 .to_vec()
             }),
         };
+        if let Some(clip) = faces.clip {
+            let row = &verts[clip.plane as usize];
+            match Plane::of_clip(row) {
+                Some(plane) => faces.clip_depth = Some(plane),
+                None => faces.crop.push(Form::of_clip(row)),
+            }
+        }
         let bounds = kept_constraints(&faces.scene());
         for (t, tri) in tris.iter().enumerate() {
             if t % 1024 == 0 {
@@ -220,8 +243,8 @@ impl<'a> Faces<'a> {
             broad: self.broad,
             edge_on_occludes: false,
             count_see_through: false,
-            // Refused before this (`require_plain`).
-            clip: None,
+            clip: self.clip,
+            // Refused before this (`require_parallel`).
             perspective: false,
         }
     }

@@ -613,3 +613,107 @@ fn far_from_origin_rings_drop_and_report_as_near_the_origin() {
         assert_eq!(far.result.polygons[0].outer.points, shifted);
     }
 }
+
+/// Small rings used as given (#564).
+mod small {
+    use super::*;
+
+    fn keeping() -> OverlayOptions {
+        OverlayOptions::new().keeping_small_rings()
+    }
+
+    fn ring(points: &[(f64, f64)]) -> Ring {
+        Ring {
+            points: points.iter().map(|&(x, y)| Point2::new(x, y)).collect(),
+        }
+    }
+
+    fn millimetre() -> Tolerance {
+        Tolerance::new(1e-3, 1e-9).expect("a tolerance")
+    }
+
+    /// A square of 10 mm cut into strips of half a millimetre, each refused
+    /// alone.
+    fn strips() -> Vec<Ring> {
+        (0..20)
+            .map(|k| {
+                let (x0, x1) = (f64::from(k) * 5e-4, f64::from(k + 1) * 5e-4);
+                ring(&[(x0, 0.0), (x1, 0.0), (x1, 1e-2), (x0, 1e-2)])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn strips_narrower_than_the_tolerance_make_a_square() {
+        let strips = strips();
+        assert_eq!(
+            union_soup(&strips, millimetre()),
+            Err(OverlayError::RepeatedVertex)
+        );
+        let union = union_soup_with(&strips, millimetre(), keeping()).expect("a union");
+        assert!(union.dropped.is_empty());
+        let area = axiolid_overlay::total_area(&union.polygons);
+        // To the tolerance along its two sides.
+        assert!((area - 1e-4).abs() <= 2.0 * 1e-2 * 1e-3, "{area}");
+        // What comes out is valid.
+        for polygon in &union.polygons {
+            union_soup(std::slice::from_ref(&polygon.outer), millimetre()).expect("valid");
+        }
+    }
+
+    #[test]
+    fn small_operands_and_holes_are_used_as_given() {
+        let frame = axiolid_core::Frame2 {
+            origin: Point2::new(0.0, 0.0),
+            x: axiolid_core::Vec2::X,
+            y: axiolid_core::Vec2::Y,
+        };
+        let polygons = |polygons| OverlayInput { frame, polygons };
+        let outer = ring(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+        // Clockwise, half a millimetre wide.
+        let slot = ring(&[(0.2, 0.2), (0.2, 0.8), (0.2005, 0.8), (0.2005, 0.2)]);
+        let subject = polygons(vec![Polygon {
+            outer,
+            holes: vec![slot],
+        }]);
+        let run = |subject: &OverlayInput, options| {
+            let none = polygons(Vec::new());
+            let (union, fill) = (OverlayOperation::Union, FillRule::NonZero);
+            overlay_with(subject, &none, union, fill, millimetre(), options)
+        };
+        let refused = run(&subject, OverlayOptions::new());
+        assert_eq!(refused, Err(OverlayError::RepeatedVertex));
+        assert!(run(&subject, keeping())
+            .expect("an overlay")
+            .dropped
+            .is_empty());
+        // A hole beside its outer ring is still one fault.
+        let mut beside = subject.clone();
+        for p in &mut beside.polygons[0].holes[0].points {
+            p.x += 5.0;
+        }
+        assert_eq!(run(&beside, keeping()), Err(OverlayError::HoleOutsideOuter));
+    }
+
+    #[test]
+    fn what_is_no_ring_at_any_size_is_refused() {
+        for (bad, error) in [
+            (
+                vec![(0.0, 0.0), (0.0, 0.0), (1e-4, 1e-4)],
+                OverlayError::RepeatedVertex,
+            ),
+            (vec![(0.0, 0.0), (1e-4, 0.0)], OverlayError::RingTooShort),
+            (
+                vec![(0.0, 0.0), (f64::NAN, 0.0), (1.0, 1.0)],
+                OverlayError::NonFinitePoint,
+            ),
+            (
+                vec![(0.0, 0.0), (1e-4, 1e-4), (1e-4, 0.0), (0.0, 1e-4)],
+                OverlayError::SelfIntersection,
+            ),
+        ] {
+            let result = union_soup_with(&[ring(&bad)], millimetre(), keeping());
+            assert_eq!(result, Err(error), "{bad:?}");
+        }
+    }
+}

@@ -13,7 +13,10 @@ chord and remainder bounds directly.
 Not probed: dropping the weight term from the rational chord and
 interpolation bounds. The proof needs it, but no counterexample turned up
 (20000 random rational quadratics stayed under the numerator term alone),
-so no test can tell the mutant apart.
+so no test can tell the mutant apart. Nor is a boolean's bound taken for
+both directions where its result has a face without a closed-form foot
+(`back` in `deviation/boolean.rs`): only a free-form face has none, and the
+exact compiler refuses every operand with one, so no boolean gets there.
 """
 import pathlib
 
@@ -97,9 +100,6 @@ MUTANTS = [
     ('a proof reads as one-sided', P,
      '        DeviationBound::Proven(_) => Deviation::both_ways(path, detail, bound),',
      '        DeviationBound::Proven(_) => Deviation::one(path, detail, bound),', [TWO_SIDED]),
-    ('a curved boolean reads as two-sided', W,
-     '    let back = reverse.and_then(DeviationBound::value);',
-     '    let back = reverse.map_or(bound.value(), DeviationBound::value);', [TWO_SIDED]),
     ('an uncertified direction is dropped, not kept', D,
      '            c.mesh_to_exact.map(|value| worst.max(value))',
      '            Some(c.mesh_to_exact.map_or(worst, |value| worst.max(value)))', [TWO_SIDED]),

@@ -772,8 +772,12 @@ fn union_soup_charged(
     let mut dropped = Vec::new();
     let mut kept = Vec::with_capacity(rings.len());
     for (index, ring) in rings.iter().enumerate() {
-        if options.degenerate_rings == DegenerateRings::Refuse {
-            validate_ring(ring, tolerance)?;
+        match options.degenerate_rings {
+            DegenerateRings::Refuse => validate_ring(ring, tolerance)?,
+            DegenerateRings::KeepSmall => degenerate::valid_but_small(ring, tolerance)?,
+            DegenerateRings::DropReported => {}
+        }
+        if options.degenerate_rings != DegenerateRings::DropReported {
             kept.push(ring.clone());
             continue;
         }

@@ -17,6 +17,9 @@
 //! - The chord on the near plane of a triangle that reaches beyond it bounds
 //!   the cross-section of its solid, except where it is an edge from which
 //!   both triangles go beyond: the section meets itself there in no width.
+//! - Where the near plane and the clip plane meet inside a solid, its two caps
+//!   share an edge that is on no triangle ([`Cuts::cap_edges`]). The outline
+//!   of the near cap crosses the clip plane where such an edge ends.
 //!
 //! The visibility of a line is that of an edge (`occlusion`): its ends are two
 //! more vertices of the scene, on no triangle of it.
@@ -47,6 +50,8 @@ pub(crate) enum Source {
     Crossing(usize, usize),
     Cap(usize),
     ClipCap(usize),
+    /// Where the caps of one mesh meet, by its position in the request.
+    CapEdge(usize),
 }
 
 /// A line: what makes it and its two ends, the first by `U`, then `V`, `W`.
@@ -107,6 +112,27 @@ fn ordering(sign: Option<Sign>) -> GeomResult<Ordering> {
 }
 
 impl Point {
+    fn of(vert: &Vert) -> Self {
+        let one = || Dyadic::from_parts(1.into(), 0);
+        Self {
+            at: [0, 1, 2].map(|axis| vert.exact[axis].value().clone()),
+            scale: vert.scale.as_ref().map_or_else(one, |s| s.value().clone()),
+        }
+    }
+
+    /// Whether it is on the line through `a` and `b`, which differ.
+    fn in_line(&self, a: &Self, b: &Self) -> GeomResult<bool> {
+        let from_a =
+            |p: &Self| [0, 1, 2].map(|k| p.at[k].mul(&a.scale).sub(&a.at[k].mul(&p.scale)));
+        let (p, q) = (from_a(self), from_a(b));
+        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+            if ordering(p[i].mul(&q[j]).sub(&p[j].mul(&q[i])).sign())? != Ordering::Equal {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The order of two points by `U`, then `V`, then `W`.
     fn cmp(&self, other: &Self) -> GeomResult<Ordering> {
         for axis in 0..3 {
@@ -520,6 +546,147 @@ impl<'a> Cuts<'a> {
             cosine: 0.0,
         };
         Ok(decide(&crease, &mut 0)? == Ordering::Greater)
+    }
+
+    /// The edges shared by the caps in the near plane and in the clip plane, by
+    /// mesh. `caps` are those of the near plane, `outlines` the lines found for
+    /// both.
+    ///
+    /// The outline of a solid's near cap crosses the clip plane an even number
+    /// of times; between the first and the second crossing, and so on, the line
+    /// both planes share is inside the solid. What touches a plane is beyond it,
+    /// so that parts that only touch one give no crossing. That is decided per
+    /// edge of the solid, and both its triangles agree
+    /// on that, so the number stays even. Where a face runs along the shared
+    /// line, its outline is that line already and is taken out.
+    pub(crate) fn cap_edges(
+        &self,
+        caps: &[Cap],
+        (near, clip): (Kind, Kind),
+        outlines: &[Line],
+        spent: &mut Spent<'_>,
+        options: &ExecutionOptions,
+    ) -> Result<Vec<Line>, HiddenLineError> {
+        let planes = [near, clip].map(|kind| Constraint::in_view(kind, false, self.perspective));
+        let mut out = Vec::new();
+        for cap in caps {
+            options.check_cancelled()?;
+            let mesh = self.mesh_of(cap.tris.start);
+            let mut ends = Vec::<Point>::new();
+            for t in cap.tris.clone() {
+                if t % 1024 == 0 {
+                    options.check_cancelled()?;
+                }
+                let crossing = self.on_both(t, &planes, spent);
+                let Some(point) = crossing.map_err(|error| self.blame(t, error))? else {
+                    continue;
+                };
+                let mut place = ends.len();
+                let (mut low, mut high) = (0, ends.len());
+                while low < high {
+                    place = low.midpoint(high);
+                    if ends[place].cmp(&point)? == Ordering::Less {
+                        low = place + 1;
+                    } else {
+                        high = place;
+                    }
+                    place = low;
+                }
+                ends.insert(place, point);
+            }
+            let [first, .., last] = &ends[..] else {
+                continue;
+            };
+            if ends.len() % 2 == 1 {
+                return Err(self.blame(cap.tris.start, undecided()));
+            }
+            if first.cmp(last)? == Ordering::Equal {
+                continue;
+            }
+            let mut drawn = Vec::<[Point; 2]>::new();
+            for line in outlines {
+                let of_mesh = match line.source {
+                    Source::Cap(t) | Source::ClipCap(t) => cap.tris.contains(&t),
+                    _ => false,
+                };
+                if of_mesh {
+                    let [a, b] = line.ends.each_ref().map(Point::of);
+                    if a.in_line(first, last)? && b.in_line(first, last)? {
+                        drawn.push([a, b]);
+                    }
+                }
+            }
+            for [from, to] in ends.as_chunks::<2>().0 {
+                let mut left = vec![[from.clone(), to.clone()]];
+                for [a, b] in &drawn {
+                    let mut next = Vec::with_capacity(left.len() + 1);
+                    for [from, to] in left {
+                        if b.cmp(&from)? != Ordering::Greater || a.cmp(&to)? != Ordering::Less {
+                            next.push([from, to]);
+                            continue;
+                        }
+                        if from.cmp(a)? == Ordering::Less {
+                            next.push([from, a.clone()]);
+                        }
+                        if b.cmp(&to)? == Ordering::Less {
+                            next.push([b.clone(), to]);
+                        }
+                    }
+                    left = next;
+                }
+                for [from, to] in left {
+                    if from.cmp(&to)? == Ordering::Less {
+                        let line = self.line(Source::CapEdge(mesh), [from, to]);
+                        self.push(line, 0, spent, options, &mut out)?;
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Where the outline `t` gives the near cap passes the clip plane, if it
+    /// does; see [`Self::cap_edges`] for what lies on a plane.
+    fn on_both(
+        &self,
+        t: usize,
+        [near, clip]: &[Constraint; 2],
+        spent: &mut Spent<'_>,
+    ) -> GeomResult<Option<Point>> {
+        let below = self
+            .sides(t, near, spent)?
+            .map(|side| side == Ordering::Greater);
+        let v = self.tris[t].v;
+        // The two edges the near plane cuts, each from its corner below.
+        let mut ends = Vec::with_capacity(2);
+        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+            if below[i] != below[j] {
+                let (p, q) = if below[i] { (v[i], v[j]) } else { (v[j], v[i]) };
+                let value = |plane: &Constraint, at: u32| plane.value::<Dyadic>(self.verts, at);
+                let (np, nq) = (value(near, p), value(near, q));
+                let (cp, cq) = (value(clip, p), value(clip, q));
+                // The point `at / scale` of the edge on the near plane, and the
+                // clip plane's value there, times `scale` as well.
+                let mix = |p: &Dyadic, q: &Dyadic| q.mul(&np).sub(&p.mul(&nq));
+                let coordinate = |v: u32, k: usize| self.verts[v as usize].exact[k].value();
+                let at = [0, 1, 2].map(|k| mix(coordinate(p, k), coordinate(q, k)));
+                let here = mix(&cp, &cq);
+                let scale = np.sub(&nq);
+                let kept = ordering(here.sign())? == Ordering::Greater;
+                ends.push((Point { at, scale }, here, kept));
+            }
+        }
+        let Ok([a, b]) = <[_; 2]>::try_from(ends) else {
+            return Ok(None);
+        };
+        if a.2 == b.2 {
+            return Ok(None);
+        }
+        let ((gone, g, _), (kept, k, _)) = if a.2 { (b, a) } else { (a, b) };
+        Ok(Some(Point {
+            at: [0, 1, 2].map(|axis| gone.at[axis].mul(&k).sub(&kept.at[axis].mul(&g))),
+            scale: gone.scale.mul(&k).sub(&kept.scale.mul(&g)),
+        }))
     }
 
     /// The outlines of the `caps` in a plane, by triangle; `kind` is positive

@@ -8,7 +8,7 @@ Exact scalar hidden-line drawings of triangle meshes in orthographic and perspec
 
 | | |
 | --- | --- |
-| Latest release | 0.1.10 (2026-12-24) |
+| Latest release | 0.1.11 (2026-12-24) |
 | crates.io | [`axiolid-hidden-lines`](https://crates.io/crates/axiolid-hidden-lines) |
 | Facade | [`axiolid`](./axiolid) feature `hidden-lines-provider` |
 | Layer | algorithms (`algorithm.discrete`) |
@@ -78,11 +78,11 @@ work are unchanged.
 
 ## Changes
 
-Latest release, 0.1.10 (2026-12-24):
+Latest release, 0.1.11 (2026-12-24):
 
 ### Added
 
-- `ScalarHiddenLines` cuts hidden lines and cut lines by a view's clip plane, in parallel and perspective views
-  (#476). `ScalarVisibleFaces` refuses such a view by name.
+- `cut_lines` lists the edge two caps of a solid share where a near depth and a clip plane both cut it (#476).
+- `ScalarVisibleFaces` cuts by a view's clip plane.
 
 Full history: [`crates/algorithms/discrete/hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/discrete/hidden-lines/CHANGELOG.md)

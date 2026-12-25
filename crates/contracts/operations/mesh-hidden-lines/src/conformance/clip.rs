@@ -7,18 +7,19 @@
 //! it. One that answers `true` draws the fixtures, whose results follow by
 //! hand: an edge that runs through a cut cube, solid and as a surface, on
 //! either side of the plane; an edge under a wall seen edge-on, from afar and,
-//! when it claims perspective, from an eye; and the outline of the cube's cap.
+//! when it claims perspective, from an eye; the outline of the cube's cap; and the
+//! edge it shares with a cap at the near depth.
 
 use core::fmt;
 
 use axiolid_contracts::{ExecutionOptions, GeomError};
-use axiolid_core::{Frame3, Point3, Tolerance, Vec3};
+use axiolid_core::{Frame3, Point2, Point3, Tolerance, Vec3};
 use axiolid_mesh::TriMesh;
 
 use crate::{
-    CutLineSelection, CutLineSource, EdgeSelection, HiddenLineError, HiddenLineLimits,
-    HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, View, ViewProjection,
-    Visibility,
+    CutLineSelection, CutLineSource, EdgeSelection, FaceSource, HiddenLineError, HiddenLineLimits,
+    HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, MeshVisibleFaces, View,
+    ViewProjection, Visibility, VisibleFaceLimits, VisibleFaceRequest,
 };
 
 /// One failure of the clip-plane suite.
@@ -55,6 +56,24 @@ pub enum ClipConformanceFailure {
         expected: f64,
         /// The length returned.
         actual: f64,
+    },
+    /// The edge shared by the caps in the near plane and the clip plane has
+    /// another visible length.
+    WrongCapEdge {
+        /// Its length in the image.
+        expected: f64,
+        /// The length returned.
+        actual: f64,
+    },
+    /// The regions of a fixture cover other areas.
+    WrongAreas {
+        /// The fixture.
+        case: &'static str,
+        /// Of the cube's triangles, its cap at the near depth and its cap in
+        /// the clip plane.
+        expected: [f64; 3],
+        /// The areas returned.
+        actual: [f64; 3],
     },
 }
 
@@ -326,6 +345,131 @@ impl ClipConformanceSuite {
                 failures.push(ClipConformanceFailure::ReturnedError { case, error });
             }
         }
+        // Cut at depth 1 as well: the caps share the line x = 1.5 there.
+        let mut both = cases.into_iter().next().expect("a case");
+        both.view = both
+            .view
+            .with_near(1.0)
+            .with_clip(Point3::new(2.5, 0.0, 0.0), Vec3::new(1.0, 0.0, 1.0));
+        match with_request(&both, |r| provider.cut_lines(r, selection, &options)) {
+            Ok(outcome) => {
+                let edges = outcome.lines.iter().filter(|line| {
+                    line.source == CutLineSource::CapEdge { mesh: MeshId(2) }
+                        && line.visibility == Visibility::Visible
+                });
+                let actual: f64 = edges.map(|line| line.start.distance(line.end)).sum();
+                if (actual - 2.0).abs() > LENGTH {
+                    let expected = 2.0;
+                    failures.push(ClipConformanceFailure::WrongCapEdge { expected, actual });
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.error,
+                    GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                ) => {}
+            Err(error) => {
+                let case = "the edge two caps share";
+                failures.push(ClipConformanceFailure::ReturnedError { case, error });
+            }
+        }
         ClipConformanceReport { failures, claimed }
     }
+
+    /// Run the suite on a provider of visible faces: what is left of the cube,
+    /// as areas of its regions, on either side of a slanted plane, with a near
+    /// depth besides, and for a plane along the way the view looks.
+    #[must_use]
+    pub fn run_faces(provider: &dyn MeshVisibleFaces) -> ClipConformanceReport {
+        let options = ExecutionOptions::new(Tolerance::METRE);
+        let claimed = provider.supports_clip();
+        let mut failures = Vec::new();
+        let plan = View::new(from(Point3::ZERO));
+        let slope = Vec3::new(1.0, 0.0, 1.0);
+        let at = |x: f64| Point3::new(x, 0.0, 0.0);
+        let cube = cube();
+        let meshes = [HiddenLineMesh::new(MeshId(1), MeshRole::Solid, &cube)];
+        let limits = VisibleFaceLimits::new(8, 1024, 1024, 100_000, 1000, 10_000);
+        let run = |view: View| {
+            provider.visible_faces(&VisibleFaceRequest::new(&meshes, view, limits), &options)
+        };
+        let cases = [
+            // The top up to x = 1, then the cap down to x = 2.
+            (
+                "faces of a cut cube",
+                plan.with_clip(at(3.0), slope),
+                [2.0, 0.0, 2.0],
+            ),
+            // The far corner is left, its cap below it.
+            (
+                "faces beyond the plane",
+                plan.with_clip(at(3.0), -slope),
+                [2.0, 0.0, 0.0],
+            ),
+            // The two caps meet over x = 1.5.
+            (
+                "faces of a cube cut twice",
+                plan.with_near(1.0).with_clip(at(2.5), slope),
+                [0.0, 3.0, 1.0],
+            ),
+            (
+                "faces beside a plane seen edge-on",
+                plan.with_clip(at(1.5), Vec3::X),
+                [3.0, 0.0, 0.0],
+            ),
+        ];
+        if !claimed {
+            match run(cases[0].1) {
+                Ok(_) => failures.push(ClipConformanceFailure::UnclaimedButDrawn),
+                Err(error)
+                    if matches!(
+                        error.error,
+                        GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                    ) => {}
+                Err(error) => {
+                    failures.push(ClipConformanceFailure::UnclaimedWrongRefusal { error });
+                }
+            }
+            return ClipConformanceReport { failures, claimed };
+        }
+        for (case, view, expected) in cases {
+            match run(view) {
+                Ok(outcome) => {
+                    let mut actual = [0.0; 3];
+                    for region in &outcome.regions {
+                        let kind = match region.source {
+                            FaceSource::Group(_) => 0,
+                            FaceSource::Cap => 1,
+                            FaceSource::ClipCap => 2,
+                        };
+                        let holes: f64 = region.holes.iter().map(|hole| area(hole)).sum();
+                        // An outer ring turns one way, its holes the other.
+                        actual[kind] += (area(&region.outer) + holes).abs();
+                    }
+                    let same = |(a, b): (&f64, &f64)| (a - b).abs() <= LENGTH;
+                    if !actual.iter().zip(&expected).all(same) {
+                        failures.push(ClipConformanceFailure::WrongAreas {
+                            case,
+                            expected,
+                            actual,
+                        });
+                    }
+                }
+                Err(error) => {
+                    failures.push(ClipConformanceFailure::ReturnedError { case, error });
+                }
+            }
+        }
+        ClipConformanceReport { failures, claimed }
+    }
+}
+
+/// The signed area of a ring.
+fn area(ring: &[Point2]) -> f64 {
+    let next = ring.iter().cycle().skip(1);
+    ring.iter()
+        .zip(next)
+        .map(|(a, b)| a.perp_dot(*b))
+        .sum::<f64>()
+        / 2.0
 }

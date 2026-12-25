@@ -6,10 +6,11 @@ use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult};
 use axiolid_core::Point2;
 use axiolid_exact::Dyadic;
 use axiolid_exact_arrangement::{PointId, Segment};
-use axiolid_mesh_hidden_lines_contract::EdgeKind;
+use axiolid_mesh_hidden_lines_contract::{EdgeKind, HiddenLineMesh};
 
 use super::points::Points;
 use super::{Error, Faces, Work};
+use crate::cuts::{Cuts, Spent};
 use crate::decide::decide;
 use crate::edges::DrawEdge;
 use crate::occlusion::{resolve, Resolved, Work as Resolver};
@@ -127,12 +128,13 @@ pub(crate) fn plane_points(
     Ok(found)
 }
 
-/// The segments where a triangle meets the near or far plane.
+/// The segments where a triangle meets the near, the far or the clip plane.
 ///
 /// A triangle needs one with a vertex strictly on the removed side and two
 /// plane points. Triangles that cover area, and every triangle of a solid the
 /// near plane cuts (seen edge-on or not, since a wall seen edge-on carries
-/// the outline of the cap), contribute to the near plane.
+/// the outline of the cap), contribute to the near plane; so for the clip
+/// plane.
 pub(crate) fn clip_segments(
     faces: &Faces<'_>,
     points: &mut Points,
@@ -144,20 +146,27 @@ pub(crate) fn clip_segments(
     for cap in faces.caps {
         in_cap[cap.tris.clone()].fill(true);
     }
+    let mut in_clip_cap = vec![false; faces.tris.len()];
+    for cap in faces.clip.iter().flat_map(|clip| &clip.caps) {
+        in_clip_cap[cap.tris.clone()].fill(true);
+    }
     for (t, tri) in faces.tris.iter().enumerate() {
         if t % 1024 == 0 {
             options.check_cancelled()?;
         }
-        if !(faces.covers(t) || in_cap[t]) {
+        if !(faces.covers(t) || in_cap[t] || in_clip_cap[t]) {
             continue;
         }
         // (kind, whether the removed side is a strictly negative value).
-        let mut kinds = Vec::with_capacity(2);
-        if let Some(near) = faces.near {
+        let mut kinds = Vec::with_capacity(3);
+        if let (Some(near), true) = (faces.near, faces.covers(t) || in_cap[t]) {
             kinds.push(Kind::BelowNear(near));
         }
         if let (Some(far), true) = (faces.far, faces.covers(t)) {
             kinds.push(Kind::AboveFar(far));
+        }
+        if let (Some(clip), true) = (faces.clip, faces.covers(t) || in_clip_cap[t]) {
+            kinds.push(Kind::Clip { plane: clip.plane });
         }
         for kind in kinds {
             let constraint = Constraint::new(kind, false);
@@ -186,6 +195,63 @@ pub(crate) fn clip_segments(
             if let Some(ends) = found {
                 out.push(Segment { ends });
             }
+        }
+    }
+    Ok(())
+}
+
+/// The lines inside solids where the clip plane meets the near plane or the
+/// far plane: a cap in either ends there.
+pub(crate) fn cap_edge_segments(
+    faces: &Faces<'_>,
+    meshes: &[HiddenLineMesh<'_>],
+    points: &mut Points,
+    declared: usize,
+    work: &mut Work,
+    options: &ExecutionOptions,
+    out: &mut Vec<Segment>,
+) -> Result<(), Error> {
+    let Some(clip) = faces.clip else {
+        return Ok(());
+    };
+    let planes = [
+        faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),
+        faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),
+    ];
+    let mut cuts = None;
+    for (caps, kind) in planes.into_iter().flatten().filter(|p| !p.0.is_empty()) {
+        let cuts = cuts.get_or_insert_with(|| {
+            let ends = faces
+                .firsts
+                .iter()
+                .skip(1)
+                .copied()
+                .chain([faces.tris.len()]);
+            let ranges = faces.firsts.iter().zip(ends).map(|(&from, to)| from..to);
+            let depths = (faces.near, faces.far);
+            Cuts::new(
+                meshes,
+                ranges.collect(),
+                faces.verts,
+                faces.tris,
+                faces.broad,
+                depths,
+                false,
+            )
+        });
+        let mut spent = Spent {
+            pairs: &mut work.budget.used,
+            max_pairs: work.budget.max,
+            escalations: &mut work.escalations,
+            declared,
+        };
+        let kinds = (kind, Kind::Clip { plane: clip.plane });
+        for line in cuts.cap_edges(caps, kinds, &[], &mut spent, options)? {
+            let [from, to] = line.ends.map(|end| {
+                let [u, v, _, h] = end.exact.map(|value| value.value().clone());
+                points.store.push([u, v, h])
+            });
+            out.push(Segment { ends: [from?, to?] });
         }
     }
     Ok(())

@@ -1173,6 +1173,57 @@ fn the_documented_layout_is_stable() {
     assert_eq!(size_of::<AxiolidVisibleFaceEvidence>(), 136);
     assert_eq!(AxiolidFaceSource::Group as i32, 1);
     assert_eq!(AxiolidFaceSource::Cap as i32, 2);
+    assert_eq!(AxiolidFaceSource::ClipCap as i32, 3);
     assert_eq!(AxiolidFaceSource::Unknown as i32, 255);
     assert_eq!(AxiolidGeometryKind::VisibleFaces as i32, 4);
+}
+
+/// A box cut by a slanted plane has its top and its cap; a null plane cuts nothing.
+#[test]
+fn a_clip_plane_leaves_a_cap() {
+    let context = context();
+    let call = Call::new(vec![entry(cube(context), 7, SOLID)]);
+    let run = |clip: *const AxiolidClipPlane| {
+        let mut result = AxiolidResultHandle::INVALID;
+        let status = unsafe {
+            axiolid_v0_4_visible_faces_clipped(
+                context,
+                call.meshes.as_ptr(),
+                call.meshes.len(),
+                &call.view,
+                clip,
+                null(),
+                &call.limits,
+                call.tolerance,
+                &mut result,
+            )
+        };
+        (status, result)
+    };
+    let (status, plain) = run(null());
+    assert_eq!(status, AxiolidStatus::Ok);
+    assert_eq!(evidence(context, plain).cap_regions, 0);
+    // The far top corner of the cube is cut off along x.
+    let clip = AxiolidClipPlane {
+        point: [1.0, 0.0, 2.0],
+        normal: [1.0, 0.0, 1.0],
+    };
+    let (status, cut) = run(&clip);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let evidence = evidence(context, cut);
+    assert_eq!((evidence.regions, evidence.cap_regions), (2, 1));
+    let sources: Vec<_> = read_tables(context, cut)
+        .regions
+        .iter()
+        .map(|r| r.source)
+        .collect();
+    assert_eq!(
+        sources,
+        [AxiolidFaceSource::Group, AxiolidFaceSource::ClipCap]
+    );
+    let wild = AxiolidClipPlane {
+        normal: [f64::NAN; 3],
+        ..clip
+    };
+    assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
 }

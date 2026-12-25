@@ -8,7 +8,7 @@ Projection of triangle meshes onto a plane, and prism intersection.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.0 (2026-11-13) |
+| Latest release | 0.4.1 (2026-12-24) |
 | crates.io | [`axiolid-project`](https://crates.io/crates/axiolid-project) |
 | Facade | [`axiolid`](./axiolid) feature `project` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -27,13 +27,13 @@ Projection of triangle meshes onto a plane and intersection with prisms: the bri
 
 ## Changes
 
-Latest release, 0.4.0 (2026-11-13):
+Latest release, 0.4.1 (2026-12-24):
 
-### Changed
+### Fixed
 
-- **Breaking:** requires `axiolid-overlay` 0.4, whose `OverlayError` is
-  `#[non_exhaustive]` with the new `HolesOverlap` and `PolygonsOverlap`, and
-  whose `Region::new` refuses rings that cross into each other. `ProjectionError::Planar` carries that `OverlayError`, so a `match` on it needs a wildcard arm
-  (#448, ADR 0104).
+- A mesh with triangles narrower than the tolerance in the plane, such as a round bar of 24 sides, is projected instead
+  of refused with `RepeatedVertex` (#564).
+- Triangles smaller than the tolerance squared are no longer left out: a finely divided body lost its projection, or
+  parts of it, without an error.
 
 Full history: [`crates/algorithms/planar/project/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/project/CHANGELOG.md)

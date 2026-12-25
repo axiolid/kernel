@@ -72,6 +72,9 @@ pub enum DegenerateRings {
     /// Leave each droppable degenerate ring out and report it; refuse
     /// every other fault as [`DegenerateRings::Refuse`] does.
     DropReported,
+    /// Use a ring that is refused only for how small it is as it was given;
+    /// see [`OverlayOptions::keeping_small_rings`].
+    KeepSmall,
 }
 
 /// Options for [`crate::overlay_with`] and [`crate::union_soup_with`].
@@ -99,6 +102,22 @@ impl OverlayOptions {
     #[must_use]
     pub const fn dropping_degenerate_rings(mut self) -> Self {
         self.degenerate_rings = DegenerateRings::DropReported;
+        self
+    }
+
+    /// These options with small rings used as given
+    /// ([`DegenerateRings::KeepSmall`], #564): one that is valid but has an edge
+    /// no longer than the tolerance, comes as near to itself, or has no more
+    /// area than the tolerance squared. The boolean decides exactly and needs
+    /// none of these limits; they say what a caller is unlikely to mean.
+    ///
+    /// Corners within the tolerance of each other are still one to the boolean,
+    /// for every ring alike, and the result is valid as always: what is small in
+    /// the end is not in it. A ring with two equal corners in a row, or one that
+    /// crosses itself, is refused as without the option.
+    #[must_use]
+    pub const fn keeping_small_rings(mut self) -> Self {
+        self.degenerate_rings = DegenerateRings::KeepSmall;
         self
     }
 }
@@ -206,6 +225,18 @@ pub(crate) fn admit<'a>(
         return Ok(Cow::Borrowed(&input.polygons));
     }
     validate_frame(input, tolerance)?;
+    if options.degenerate_rings == DegenerateRings::KeepSmall {
+        for polygon in &input.polygons {
+            valid_but_small(&polygon.outer, tolerance)?;
+            for hole in &polygon.holes {
+                valid_but_small(hole, tolerance)?;
+                if hole_outside(&polygon.outer, hole, tolerance) {
+                    return Err(OverlayError::HoleOutsideOuter);
+                }
+            }
+        }
+        return Ok(Cow::Borrowed(&input.polygons));
+    }
     let mut kept = Vec::with_capacity(input.polygons.len());
     for (index, polygon) in input.polygons.iter().enumerate() {
         let place = |ring| Place {
@@ -241,6 +272,14 @@ pub(crate) fn admit<'a>(
         }
     }
     Ok(Cow::Owned(kept))
+}
+
+/// Refuses a ring that is invalid with nothing taken for small.
+pub(crate) fn valid_but_small(ring: &Ring, tolerance: Tolerance) -> Result<(), OverlayError> {
+    validate_ring(ring, tolerance).or_else(|refused| {
+        let least = Tolerance::new(f64::MIN_POSITIVE, tolerance.angular());
+        validate_ring(ring, least.map_err(|_| refused)?)
+    })
 }
 
 /// `None` for a valid ring, the reason for a droppable degenerate one,

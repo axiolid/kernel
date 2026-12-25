@@ -395,6 +395,12 @@ fn cut(
             let kind = Kind::Clip { plane: clip.plane };
             let source = Source::ClipCap;
             cuts.outlines(&clip.caps, kind, source, &mut spent, options, &mut found)?;
+            if let Some(near) = request.view.near {
+                let planes = (Kind::BelowNear(near), kind);
+                let outlines = &found[evidence.intersections..];
+                let edges = cuts.cap_edges(&caps, planes, outlines, &mut spent, options)?;
+                found.extend(edges);
+            }
         }
     }
     evidence.cap_outlines = found.len() - evidence.intersections;
@@ -422,6 +428,10 @@ fn cut(
             Source::ClipCap(t) => {
                 let triangle = triangle(t);
                 (cuts.mesh_of(t), CutLineSource::ClipCap { triangle })
+            }
+            Source::CapEdge(mesh) => {
+                let id = request.meshes[mesh].id;
+                (mesh, CutLineSource::CapEdge { mesh: id })
             }
         })
         .collect();

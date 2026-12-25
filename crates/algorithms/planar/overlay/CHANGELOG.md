@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-24
+
+### Added
+
+- `OverlayOptions::keeping_small_rings`: rings with edges or an area below the tolerance are used as given instead of
+  refused (#564).
+
 ## [0.4.9] - 2026-12-24
 
 ### Added

@@ -37,6 +37,8 @@ pub enum AxiolidFaceSource {
     Group = 1,
     /// The cap of a solid cut by the near plane; `group` is 0.
     Cap = 2,
+    /// The cap of a solid cut by the clip plane; `group` is 0.
+    ClipCap = 3,
     Unknown = 255,
 }
 
@@ -106,6 +108,7 @@ fn face_source(value: FaceSource) -> (AxiolidFaceSource, u32) {
     match value {
         FaceSource::Group(group) => (AxiolidFaceSource::Group, group.0),
         FaceSource::Cap => (AxiolidFaceSource::Cap, 0),
+        FaceSource::ClipCap => (AxiolidFaceSource::ClipCap, 0),
         _ => (AxiolidFaceSource::Unknown, 0),
     }
 }
@@ -143,6 +146,68 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces(
     tolerance_value: AxiolidTolerance,
     out_result: *mut AxiolidResultHandle,
 ) -> AxiolidStatus {
+    // SAFETY: the caller's contract is this function's own.
+    unsafe {
+        find(
+            context,
+            meshes,
+            mesh_count,
+            view,
+            std::ptr::null(),
+            region,
+            limits,
+            tolerance_value,
+            out_result,
+        )
+    }
+}
+
+/// [`axiolid_v0_4_visible_faces`] of a view cut by a plane that lies any way,
+/// besides the view's depth range. A null `clip` cuts nothing.
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the documented read or write extent.
+#[no_mangle]
+pub unsafe extern "C" fn axiolid_v0_4_visible_faces_clipped(
+    context: AxiolidContextHandle,
+    meshes: *const AxiolidViewMesh,
+    mesh_count: usize,
+    view: *const AxiolidView,
+    clip: *const AxiolidClipPlane,
+    region: *const AxiolidImageBox,
+    limits: *const AxiolidVisibleFaceLimits,
+    tolerance_value: AxiolidTolerance,
+    out_result: *mut AxiolidResultHandle,
+) -> AxiolidStatus {
+    // SAFETY: the caller's contract is this function's own.
+    unsafe {
+        find(
+            context,
+            meshes,
+            mesh_count,
+            view,
+            clip,
+            region,
+            limits,
+            tolerance_value,
+            out_result,
+        )
+    }
+}
+
+/// # Safety
+/// As [`axiolid_v0_4_visible_faces_clipped`].
+#[allow(clippy::too_many_arguments)]
+unsafe fn find(
+    context: AxiolidContextHandle,
+    meshes: *const AxiolidViewMesh,
+    mesh_count: usize,
+    view: *const AxiolidView,
+    clip: *const AxiolidClipPlane,
+    region: *const AxiolidImageBox,
+    limits: *const AxiolidVisibleFaceLimits,
+    tolerance_value: AxiolidTolerance,
+    out_result: *mut AxiolidResultHandle,
+) -> AxiolidStatus {
     const OPERATION: AxiolidOperation = AxiolidOperation::MeshVisibleFaces;
     boundary(|| {
         if out_result.is_null()
@@ -163,6 +228,8 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces(
         let (view, limits) = unsafe { (view.read(), limits.read()) };
         // SAFETY: a null region is no crop; otherwise the caller promises readable POD storage.
         let region = unsafe { region.as_ref() };
+        // SAFETY: a null clip plane is none; otherwise the caller promises readable POD storage.
+        let clip = unsafe { clip.as_ref() };
         // SAFETY: a non-null pointer was validated for a non-zero count; the caller promises a
         // readable array of `mesh_count` entries for this call.
         let entries = match unsafe { mesh_entries(meshes, mesh_count) } {
@@ -178,7 +245,7 @@ pub unsafe extern "C" fn axiolid_v0_4_visible_faces(
             );
         };
         let decoded = (|| {
-            let view = read_view(&view)?;
+            let view = read_clipped_view(&view, clip)?;
             let region = region.map(read_region).transpose()?;
             let meshes = entries
                 .iter()

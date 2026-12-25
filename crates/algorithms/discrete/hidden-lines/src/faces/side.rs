@@ -13,6 +13,7 @@ use std::cmp::Ordering;
 use axiolid_contracts::GeomResult;
 use axiolid_exact::{Arith, Dyadic, Enclosed};
 use axiolid_exact_arrangement::{Affine, Beside, ExactPoints, PointId};
+use axiolid_guarantees::Sign;
 
 use crate::view::Vert;
 
@@ -75,6 +76,13 @@ impl Form {
         }
     }
 
+    /// The kept side of a clip plane seen edge-on, `d - n·P`, from its row
+    /// ([`Vert::clip_plane`]).
+    pub(crate) fn of_clip(row: &Vert) -> Self {
+        let value = |k: usize| row.exact[k].value();
+        Self::new(value(0).neg(), value(1).neg(), value(3).clone())
+    }
+
     /// `coordinate - bound` (lower) or `bound - coordinate` (upper).
     pub(crate) fn bound(axis: usize, upper: bool, bound: f64) -> Self {
         let (one, zero) = (Dyadic::from_f64(1.0), Dyadic::zero());
@@ -134,6 +142,25 @@ impl Plane {
             sides,
             clockwise,
         }
+    }
+
+    /// The clip plane `n·P = d` of a row ([`Vert::clip_plane`]), of which only
+    /// the depth is asked for; `None` when it is seen edge-on.
+    pub(crate) fn of_clip(row: &Vert) -> Option<Self> {
+        let clockwise = match row.exact[2].value().sign()? {
+            Sign::Zero => return None,
+            sign => sign == Sign::Negative,
+        };
+        let [u, v, w, d] = row.exact.clone();
+        let none = Form::new(Dyadic::zero(), Dyadic::zero(), Dyadic::zero());
+        Some(Self {
+            n: [u, v, w],
+            c: d,
+            // No vertex has this number.
+            corners: [u32::MAX; 3],
+            sides: [none.clone(), none.clone(), none],
+            clockwise,
+        })
     }
 
     /// `n·P - c` at the vertex `at`: `det[t1 - t0, t2 - t0, P - t0]`, zero on

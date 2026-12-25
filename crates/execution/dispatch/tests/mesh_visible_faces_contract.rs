@@ -715,6 +715,23 @@ fn a_cap_of_a_sheet_with_a_near_plane_is_refused() {
 }
 
 #[test]
+fn a_cap_in_a_clip_plane_the_view_has_not_is_refused() {
+    let a = cube();
+    let meshes = [mesh(1, MeshRole::Solid, &a)];
+    let request = VisibleFaceRequest::new(&meshes, view().with_near(0.5), limits());
+    assert_violation(
+        &request,
+        |_, o| {
+            o.regions[0].source = FaceSource::ClipCap;
+            o.regions[0].triangles.clear();
+            o.evidence.cap_regions = 1;
+            Ok(())
+        },
+        "cap in no plane",
+    );
+}
+
+#[test]
 fn a_cap_that_lists_triangles_is_refused() {
     let a = cube();
     let meshes = [mesh(1, MeshRole::Solid, &a)];

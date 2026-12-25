@@ -350,7 +350,7 @@ pub(crate) fn build(
             }
             listed.sort_unstable();
             listed.dedup();
-            if kind == FaceSource::Cap {
+            if matches!(kind, FaceSource::Cap | FaceSource::ClipCap) {
                 listed.clear();
             }
             behind_total += behind.len();
