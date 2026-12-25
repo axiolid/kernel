@@ -1,4 +1,5 @@
-//! Exact visible face regions of meshes in an orthographic view (ADR 0094).
+//! Exact visible face regions of meshes in a parallel or perspective view (ADR
+//! 0094, ADR 0107).
 //!
 //! The image is partitioned by an exact arrangement of segments, each piece
 //! is labelled on both sides with the sources frontmost beside it, and the
@@ -43,6 +44,13 @@
 //! crop box does. Where it meets the near or the far plane inside a solid, a
 //! cap ends on no triangle, and that line joins the arrangement
 //! (`Cuts::cap_edges`).
+//!
+//! In a perspective view the inverse of the distance from the eye takes the place
+//! of the depth: over the image it is affine on a triangle, as the depth is in a
+//! parallel view (`side`). Triangles may reach behind the eye. What is projected
+//! of them is cut at the near plane, which lies in front of it, before that:
+//! edges as hidden lines are, and the lines where triangles meet each other or
+//! the clip plane as lines of space (`Cuts`).
 //!
 //! No tolerance enters any decision. Where no edge passes through the
 //! rounding cell of another vertex, every vertex is an exact point rounded
@@ -99,6 +107,7 @@ pub(crate) struct Faces<'a> {
     pub tris: &'a [Tri],
     pub caps: &'a [Cap],
     pub broad: &'a Broad,
+    pub perspective: bool,
     pub near: Option<f64>,
     pub far: Option<f64>,
     /// The clip plane.
@@ -184,6 +193,7 @@ impl<'a> Faces<'a> {
             tris,
             caps: &prepared.caps,
             broad,
+            perspective: prepared.perspective,
             near,
             far,
             clip: prepared.clip.as_ref(),
@@ -209,9 +219,9 @@ impl<'a> Faces<'a> {
         };
         if let Some(clip) = faces.clip {
             let row = &verts[clip.plane as usize];
-            match Plane::of_clip(row) {
+            match Plane::of_clip(row, faces.perspective) {
                 Some(plane) => faces.clip_depth = Some(plane),
-                None => faces.crop.push(Form::of_clip(row)),
+                None => faces.crop.push(Form::of_clip(row, faces.perspective)),
             }
         }
         let bounds = kept_constraints(&faces.scene());
@@ -225,7 +235,10 @@ impl<'a> Faces<'a> {
             faces.removed.push(removed);
             faces.planes.push(match tri.sigma {
                 Ordering::Equal => None,
-                sigma => Some(Plane::new(verts, tri.v, sigma == Ordering::Less)),
+                sigma => {
+                    let clockwise = sigma == Ordering::Less;
+                    Some(Plane::new(verts, tri.v, clockwise, faces.perspective))
+                }
             });
         }
         Ok(faces)
@@ -244,8 +257,7 @@ impl<'a> Faces<'a> {
             edge_on_occludes: false,
             count_see_through: false,
             clip: self.clip,
-            // Refused before this (`require_parallel`).
-            perspective: false,
+            perspective: self.perspective,
         }
     }
 

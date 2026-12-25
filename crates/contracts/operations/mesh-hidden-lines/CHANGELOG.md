@@ -9,6 +9,10 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
+
 ## [0.1.12] - 2026-12-24
 
 ### Added

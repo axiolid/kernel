@@ -30,9 +30,8 @@ frontmost. See ADR 0094.
 A view is orthographic by default. A perspective view (`ViewProjection`, ADR 0107)
 is part of the contract, and a provider says whether it draws one with
 `supports_projection`; the registries never give it a view it does not
-support, and `PerspectiveConformanceSuite` checks the claim: a hidden-line
-provider that claims it must draw the perspective fixtures, and a visible-face
-claim is not yet verifiable.
+support, and `PerspectiveConformanceSuite` checks the claim: a provider of
+either operation that claims it must pass the perspective fixtures.
 
 Triangles may be marked see-through (`Occlusion`, ADR 0111). A see-through
 triangle hides nothing: a visible hidden-line piece counts the see-through

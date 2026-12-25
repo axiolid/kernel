@@ -4,28 +4,27 @@ use std::cmp::Ordering;
 
 use axiolid_contracts::{
     Backend, BackendDescriptor, BackendId, CancellationGranularity, ExecutionOptions,
-    ExecutionTarget, GeomError, Operation, ScratchRequirement,
+    ExecutionTarget, GeomError, ScratchRequirement,
 };
 use axiolid_exact_arrangement::{arrange, PairBudget, Segment};
 use axiolid_mesh_hidden_lines_contract::{
-    FaceGroups, FaceSource, HiddenLineError, MeshVisibleFaces, Occlusion, VisibleFaceEvidence,
-    VisibleFaceOutcome, VisibleFaceRequest,
+    FaceGroups, FaceSource, HiddenLineError, MeshVisibleFaces, Occlusion, ViewProjection,
+    VisibleFaceEvidence, VisibleFaceOutcome, VisibleFaceRequest,
 };
 
 use super::intersect::intersection_segments;
 use super::label::label_piece;
 use super::points::Points;
 use super::regions::{build, OutputLimits};
-use super::segments::{cap_edge_segments, clip_segments, crop_segments, edge_segments, PAIRS};
+use super::segments::{clip_segments, crop_segments, edge_segments, Lines, PAIRS};
 use super::{Faces, Work};
 use crate::broad::{Broad, BroadPhase};
 use crate::prepare::{prepare, Prepared, ResourceNames, SharedLimits};
-use crate::view::require_parallel;
 
 /// Bytes of scratch per source triangle that the provider declares.
 const SCRATCH_PER_ELEMENT: usize = 3072;
 
-/// Portable exact orthographic visible-face provider.
+/// Portable exact visible-face provider, for parallel and perspective views.
 ///
 /// Visibility is decided exactly (module docs of `faces`): the image is
 /// cut by an exact arrangement of the visible mesh edges, the clip segments,
@@ -78,6 +77,13 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_projection(&self, projection: ViewProjection) -> bool {
+        matches!(
+            projection,
+            ViewProjection::Orthographic | ViewProjection::Perspective
+        )
+    }
+
     fn supports_clip(&self) -> bool {
         true
     }
@@ -91,7 +97,6 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_parallel(&request.view, Self::ID, Operation::MeshVisibleFaces)?;
         run(BroadPhase::Tree, true, request, options)
     }
 }
@@ -120,6 +125,13 @@ impl MeshVisibleFaces for ScanVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_projection(&self, projection: ViewProjection) -> bool {
+        matches!(
+            projection,
+            ViewProjection::Orthographic | ViewProjection::Perspective
+        )
+    }
+
     fn supports_clip(&self) -> bool {
         true
     }
@@ -133,11 +145,6 @@ impl MeshVisibleFaces for ScanVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_parallel(
-            &request.view,
-            self.descriptor().id,
-            Operation::MeshVisibleFaces,
-        )?;
         run(BroadPhase::Scan, true, request, options)
     }
 }
@@ -168,6 +175,13 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
         CancellationGranularity::Incremental
     }
 
+    fn supports_projection(&self, projection: ViewProjection) -> bool {
+        matches!(
+            projection,
+            ViewProjection::Orthographic | ViewProjection::Perspective
+        )
+    }
+
     fn supports_clip(&self) -> bool {
         true
     }
@@ -181,11 +195,6 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        require_parallel(
-            &request.view,
-            self.descriptor().id,
-            Operation::MeshVisibleFaces,
-        )?;
         run(BroadPhase::Tree, false, request, options)
     }
 }
@@ -231,7 +240,7 @@ fn run(
         escalations,
         ..
     } = &prepared;
-    let broad = Broad::build(tris, phase);
+    let broad = Broad::build_view(tris, phase, prepared.perspective);
     let mut work = Work {
         budget: PairBudget::new(limits.max_candidate_pairs, PAIRS),
         escalations: *escalations,
@@ -256,27 +265,31 @@ fn run(
         options,
         &mut segments,
     )?;
-    clip_segments(&faces, &mut points, &mut work, options, &mut segments)?;
     let per_element = SCRATCH_PER_ELEMENT.saturating_mul(*total_triangles);
-    cap_edge_segments(
-        &faces,
-        request.meshes,
-        &mut points,
-        per_element,
-        &mut work,
-        options,
-        &mut segments,
-    )?;
+    let lines = (faces.perspective || faces.clip.is_some())
+        .then(|| Lines::new(&faces, request.meshes, per_element));
+    // In a perspective view a line is cut in space before it is projected.
+    let from_eye = lines.as_ref().filter(|_| faces.perspective);
+    match from_eye {
+        Some(lines) => lines.clips(&faces, &mut points, &mut work, options, &mut segments)?,
+        None => clip_segments(&faces, &mut points, &mut work, options, &mut segments)?,
+    }
+    if let Some(lines) = &lines {
+        lines.cap_edges(&faces, &mut points, &mut work, options, &mut segments)?;
+    }
     crop_segments(&faces, &mut points, &mut segments)?;
     let outline_segments = segments.len();
-    intersection_segments(
-        &faces,
-        &mut points,
-        &mut work,
-        per_element,
-        options,
-        &mut segments,
-    )?;
+    match from_eye {
+        Some(lines) => lines.crossings(&faces, &mut points, &mut work, options, &mut segments)?,
+        None => intersection_segments(
+            &faces,
+            &mut points,
+            &mut work,
+            per_element,
+            options,
+            &mut segments,
+        )?,
+    }
     let arrangement = arrange(
         &mut points.store,
         &segments,

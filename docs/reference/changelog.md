@@ -988,6 +988,7 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 - `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
   way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
 - `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view (#476).
+- `AXIOLID_PROJECTION_PERSPECTIVE`: hidden lines and visible faces seen from an eye (#387).
 
 ### 0.4.0 - 2026-11-13
 

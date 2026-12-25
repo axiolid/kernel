@@ -10,12 +10,13 @@ use axiolid_mesh_hidden_lines_contract::{EdgeKind, HiddenLineMesh};
 
 use super::points::Points;
 use super::{Error, Faces, Work};
-use crate::cuts::{Cuts, Spent};
+use crate::caps::Cap;
+use crate::cuts::{up_to, Cuts, Spent};
 use crate::decide::decide;
 use crate::edges::DrawEdge;
 use crate::occlusion::{resolve, Resolved, Work as Resolver};
 use crate::recipe::{Constraint, Kind, ValueSign};
-use crate::view::Bounds;
+use crate::view::{Bounds, Vert};
 
 /// The resource a pair-count refusal names.
 pub(crate) const PAIRS: &str = "visible-face candidate pairs";
@@ -128,6 +129,43 @@ pub(crate) fn plane_points(
     Ok(found)
 }
 
+/// Which triangles belong to solids a plane cuts.
+struct Capped {
+    near: Vec<bool>,
+    clip: Vec<bool>,
+}
+
+impl Capped {
+    fn new(faces: &Faces<'_>) -> Self {
+        let of = |caps: &[Cap]| {
+            let mut of = vec![false; faces.tris.len()];
+            for cap in caps {
+                of[cap.tris.clone()].fill(true);
+            }
+            of
+        };
+        Self {
+            near: of(faces.caps),
+            clip: of(faces.clip.map_or(&[], |clip| &clip.caps)),
+        }
+    }
+
+    /// The planes that may cut triangle `t`, each positive on its kept side.
+    fn kinds(&self, faces: &Faces<'_>, t: usize) -> impl Iterator<Item = Kind> {
+        let covers = faces.covers(t);
+        let near = faces.near.filter(|_| covers || self.near[t]);
+        let far = faces.far.filter(|_| covers);
+        let clip = faces.clip.filter(|_| covers || self.clip[t]);
+        [
+            near.map(Kind::BelowNear),
+            far.map(Kind::AboveFar),
+            clip.map(|clip| Kind::Clip { plane: clip.plane }),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 /// The segments where a triangle meets the near, the far or the clip plane.
 ///
 /// A triangle needs one with a vertex strictly on the removed side and two
@@ -142,33 +180,12 @@ pub(crate) fn clip_segments(
     options: &ExecutionOptions,
     out: &mut Vec<Segment>,
 ) -> Result<(), Error> {
-    let mut in_cap = vec![false; faces.tris.len()];
-    for cap in faces.caps {
-        in_cap[cap.tris.clone()].fill(true);
-    }
-    let mut in_clip_cap = vec![false; faces.tris.len()];
-    for cap in faces.clip.iter().flat_map(|clip| &clip.caps) {
-        in_clip_cap[cap.tris.clone()].fill(true);
-    }
+    let capped = Capped::new(faces);
     for (t, tri) in faces.tris.iter().enumerate() {
         if t % 1024 == 0 {
             options.check_cancelled()?;
         }
-        if !(faces.covers(t) || in_cap[t] || in_clip_cap[t]) {
-            continue;
-        }
-        // (kind, whether the removed side is a strictly negative value).
-        let mut kinds = Vec::with_capacity(3);
-        if let (Some(near), true) = (faces.near, faces.covers(t) || in_cap[t]) {
-            kinds.push(Kind::BelowNear(near));
-        }
-        if let (Some(far), true) = (faces.far, faces.covers(t)) {
-            kinds.push(Kind::AboveFar(far));
-        }
-        if let (Some(clip), true) = (faces.clip, faces.covers(t) || in_clip_cap[t]) {
-            kinds.push(Kind::Clip { plane: clip.plane });
-        }
-        for kind in kinds {
+        for kind in capped.kinds(faces, t) {
             let constraint = Constraint::new(kind, false);
             let found = (|| -> GeomResult<Option<[PointId; 2]>> {
                 let mut signs = [Ordering::Equal; 3];
@@ -200,59 +217,150 @@ pub(crate) fn clip_segments(
     Ok(())
 }
 
-/// The lines inside solids where the clip plane meets the near plane or the
-/// far plane: a cap in either ends there.
-pub(crate) fn cap_edge_segments(
-    faces: &Faces<'_>,
-    meshes: &[HiddenLineMesh<'_>],
-    points: &mut Points,
+/// The lines of a scene that are found in space: [`Cuts`] for faces.
+pub(crate) struct Lines<'a> {
+    cuts: Cuts<'a>,
+    /// Bytes already declared for the scene.
     declared: usize,
-    work: &mut Work,
-    options: &ExecutionOptions,
-    out: &mut Vec<Segment>,
-) -> Result<(), Error> {
-    let Some(clip) = faces.clip else {
-        return Ok(());
-    };
-    let planes = [
-        faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),
-        faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),
-    ];
-    let mut cuts = None;
-    for (caps, kind) in planes.into_iter().flatten().filter(|p| !p.0.is_empty()) {
-        let cuts = cuts.get_or_insert_with(|| {
-            let ends = faces
-                .firsts
-                .iter()
-                .skip(1)
-                .copied()
-                .chain([faces.tris.len()]);
-            let ranges = faces.firsts.iter().zip(ends).map(|(&from, to)| from..to);
-            let depths = (faces.near, faces.far);
-            Cuts::new(
-                meshes,
-                ranges.collect(),
-                faces.verts,
-                faces.tris,
-                faces.broad,
-                depths,
-                false,
-            )
-        });
+}
+
+impl<'a> Lines<'a> {
+    pub(crate) fn new(
+        faces: &Faces<'a>,
+        meshes: &'a [HiddenLineMesh<'a>],
+        declared: usize,
+    ) -> Self {
+        let ends = faces
+            .firsts
+            .iter()
+            .skip(1)
+            .copied()
+            .chain([faces.tris.len()]);
+        let ranges = faces.firsts.iter().zip(ends).map(|(&from, to)| from..to);
+        let cuts = Cuts::new(
+            meshes,
+            ranges.collect(),
+            faces.verts,
+            faces.tris,
+            faces.broad,
+            (faces.near, faces.far),
+            faces.perspective,
+        );
+        Self { cuts, declared }
+    }
+
+    /// Run `find` on the budget of `work`.
+    fn spend<R>(
+        &self,
+        work: &mut Work,
+        find: impl FnOnce(&Cuts<'a>, &mut Spent<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let mut spent = Spent {
             pairs: &mut work.budget.used,
             max_pairs: work.budget.max,
             escalations: &mut work.escalations,
-            declared,
+            declared: self.declared,
         };
-        let kinds = (kind, Kind::Clip { plane: clip.plane });
-        for line in cuts.cap_edges(caps, kinds, &[], &mut spent, options)? {
-            let [from, to] = line.ends.map(|end| {
-                let [u, v, _, h] = end.exact.map(|value| value.value().clone());
-                points.store.push([u, v, h])
-            });
-            out.push(Segment { ends: [from?, to?] });
+        find(&self.cuts, &mut spent).map_err(|Error { error, mesh, .. }| match mesh {
+            Some(mesh) => Error::mesh(mesh, rename(error)),
+            None => rename(error).into(),
+        })
+    }
+
+    /// The lines inside solids where the clip plane meets the near plane or the
+    /// far plane: a cap in either ends there.
+    pub(crate) fn cap_edges(
+        &self,
+        faces: &Faces<'_>,
+        points: &mut Points,
+        work: &mut Work,
+        options: &ExecutionOptions,
+        out: &mut Vec<Segment>,
+    ) -> Result<(), Error> {
+        let Some(clip) = faces.clip else {
+            return Ok(());
+        };
+        let planes = [
+            faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),
+            faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),
+        ];
+        for (caps, kind) in planes.into_iter().flatten() {
+            let kinds = (kind, Kind::Clip { plane: clip.plane });
+            let found = self.spend(work, |cuts, spent| {
+                cuts.cap_edges(caps, kinds, &[], spent, options)
+            })?;
+            for line in found {
+                project(faces, points, line.ends, out)?;
+            }
         }
+        Ok(())
+    }
+
+    /// [`clip_segments`] of a perspective view.
+    pub(crate) fn clips(
+        &self,
+        faces: &Faces<'_>,
+        points: &mut Points,
+        work: &mut Work,
+        options: &ExecutionOptions,
+        out: &mut Vec<Segment>,
+    ) -> Result<(), Error> {
+        let capped = Capped::new(faces);
+        for t in 0..faces.tris.len() {
+            if t % 1024 == 0 {
+                options.check_cancelled()?;
+            }
+            for kind in capped.kinds(faces, t) {
+                let chord = self.spend(work, |cuts, spent| {
+                    cuts.chord_on(t, kind, spent)
+                        .map_err(|error| faces.blame(t, error))
+                })?;
+                if let Some(ends) = chord {
+                    project(faces, points, ends, out)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The cross-sections of a perspective view.
+    pub(crate) fn crossings(
+        &self,
+        faces: &Faces<'_>,
+        points: &mut Points,
+        work: &mut Work,
+        options: &ExecutionOptions,
+        out: &mut Vec<Segment>,
+    ) -> Result<(), Error> {
+        let mut found = Vec::new();
+        self.spend(work, |cuts, spent| {
+            cuts.crossings(spent, options, &mut found)
+        })?;
+        for line in found {
+            project(faces, points, line.ends, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// The image of what a line of space has in front of the near plane, if it has
+/// a length.
+fn project(
+    faces: &Faces<'_>,
+    points: &mut Points,
+    ends: [Vert; 2],
+    out: &mut Vec<Segment>,
+) -> Result<(), Error> {
+    let ends = match faces.near.filter(|_| faces.perspective) {
+        Some(near) => up_to(ends, near)?,
+        None => Some(ends),
+    };
+    let Some([a, b]) = ends else {
+        return Ok(());
+    };
+    let ends = [points.constructed(&a)?, points.constructed(&b)?];
+    if !points.store.same(ends[0], ends[1])? {
+        out.push(Segment { ends });
     }
     Ok(())
 }

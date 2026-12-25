@@ -320,14 +320,25 @@ fn surfaces(
             let signs = signs_at(beside, &clip.below(near), &mut work.escalations)?;
             asked = both(asked, not(signs, wrong));
         }
-        let query = at_point(points, at, near, f64::INFINITY);
+        // From an eye, which may be inside a solid, the triangles on the other
+        // side of the plane are counted instead, those in it included.
+        let query = if faces.perspective {
+            at_point(points, at, f64::NEG_INFINITY, near)
+        } else {
+            at_point(points, at, near, f64::INFINITY)
+        };
         let beyond = faces.broad.candidates(faces.tris, &query);
         work.budget.charge(beyond.len())?;
         for (index, cap) in faces.caps.iter().enumerate() {
-            let level = |t: &Plane, escalations: &mut usize| {
-                signs_at(beside, &t.below(near), escalations).map(|s| s.map(Ordering::reverse))
+            let counted = |t: &Plane, escalations: &mut usize| {
+                let signs = signs_at(beside, &t.below(near), escalations)?;
+                Ok(if faces.perspective {
+                    not(signs, Ordering::Less)
+                } else {
+                    signs.map(|sign| sign == Ordering::Less)
+                })
             };
-            let odd = cap_parity(faces, beside, (cap, &beyond), asked, level, work)?;
+            let odd = cap_parity(faces, beside, (cap, &beyond), asked, counted, work)?;
             push(odd, Surface::Cap(index));
         }
     }
@@ -348,10 +359,15 @@ fn surfaces(
             let beyond = faces.broad.candidates(faces.tris, &query);
             work.budget.charge(beyond.len())?;
             for (index, cap) in clip.caps.iter().enumerate() {
-                let level = |t: &Plane, escalations: &mut usize| {
-                    signs_at(beside, &t.in_front_of(plane), escalations)
+                let counted = |t: &Plane, escalations: &mut usize| {
+                    let signs = signs_at(beside, &t.in_front_of(plane), escalations)?;
+                    Ok(if faces.perspective {
+                        not(signs, Ordering::Greater)
+                    } else {
+                        signs.map(|sign| sign == Ordering::Greater)
+                    })
                 };
-                let odd = cap_parity(faces, beside, (cap, &beyond), asked, level, work)?;
+                let odd = cap_parity(faces, beside, (cap, &beyond), asked, counted, work)?;
                 push(odd, Surface::ClipCap(index));
             }
         }
@@ -529,14 +545,14 @@ fn stack(
 
 /// Whether the point of a plane above each side point of `asked` lies inside
 /// the solid `cap`: an odd number of its triangles, which are among `beyond`,
-/// lie strictly beyond the plane there, where `level` is `Greater`. A triangle
-/// in the plane is not a crossing, and a triangle seen edge-on covers nothing.
+/// lie strictly beyond the plane there, as `counted` says. A triangle in the
+/// plane is not a crossing, and a triangle seen edge-on covers nothing.
 fn cap_parity(
     faces: &Faces<'_>,
     beside: &SidePoints,
     (cap, beyond): (&Cap, &[usize]),
     asked: [bool; 2],
-    level: impl Fn(&Plane, &mut usize) -> GeomResult<[Ordering; 2]>,
+    counted: impl Fn(&Plane, &mut usize) -> GeomResult<[bool; 2]>,
     work: &mut Work,
 ) -> GeomResult<[bool; 2]> {
     let range = &cap.tris;
@@ -551,9 +567,9 @@ fn cap_parity(
         if covered == [false; 2] {
             continue;
         }
-        let signs = level(plane, &mut work.escalations)?;
+        let counted = both(covered, counted(plane, &mut work.escalations)?);
         for k in 0..2 {
-            odd[k] ^= covered[k] && signs[k] == Ordering::Greater;
+            odd[k] ^= counted[k];
         }
     }
     Ok(odd)

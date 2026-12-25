@@ -148,6 +148,41 @@ impl Point {
     }
 }
 
+/// The part of a line of space that is not nearer than the depth `near`.
+pub(crate) fn up_to(ends: [Vert; 2], near: f64) -> GeomResult<Option<[Vert; 2]>> {
+    let near = Dyadic::from_f64(near);
+    let [a, b] = ends.each_ref().map(Point::of);
+    let left = |p: &Point| near.mul(&p.scale).sub(&p.at[2]);
+    let (at_a, at_b) = (left(&a), left(&b));
+    let less = |value: &Dyadic| Ok::<_, GeomError>(ordering(value.sign())? == Ordering::Less);
+    let cut = || {
+        // Where the value is nought; the scale has the sign of `at_b - at_a`.
+        let mix = |p: &Dyadic, q: &Dyadic| p.mul(&at_b).sub(&q.mul(&at_a));
+        (
+            [0, 1, 2].map(|k| mix(&a.at[k], &b.at[k])),
+            mix(&a.scale, &b.scale),
+        )
+    };
+    let [first, second] = ends;
+    Ok(match (less(&at_a)?, less(&at_b)?) {
+        (false, false) => Some([first, second]),
+        (true, true) => None,
+        (first_is_beyond, _) => {
+            let (mut at, mut scale) = cut();
+            if !first_is_beyond {
+                at = at.map(|value| value.neg());
+                scale = scale.neg();
+            }
+            let on_plane = Vert::constructed(at, scale, true);
+            Some(if first_is_beyond {
+                [on_plane, second]
+            } else {
+                [first, on_plane]
+            })
+        }
+    })
+}
+
 /// The overlap of two chords of one line, when it has a length.
 fn overlap(first: Chord, second: Chord) -> GeomResult<Option<[Point; 2]>> {
     let sorted = |chord: Chord| -> GeomResult<[Point; 2]> {
@@ -433,6 +468,25 @@ impl<'a> Cuts<'a> {
         out.try_reserve(1).map_err(|_| memory())?;
         out.push(line);
         Ok(())
+    }
+
+    /// Where the triangle `t` meets the plane of `kind`, positive on the side it
+    /// keeps, if any of it is on the other.
+    pub(crate) fn chord_on(
+        &self,
+        t: usize,
+        kind: Kind,
+        spent: &mut Spent<'_>,
+    ) -> GeomResult<Option<[Vert; 2]>> {
+        let plane = Constraint::in_view(kind, false, self.perspective);
+        let signs = self.sides(t, &plane, spent)?;
+        if !signs.contains(&Ordering::Less) {
+            return Ok(None);
+        }
+        let vert = |end: Point| Vert::constructed(end.at, end.scale, self.perspective);
+        Ok(self
+            .chord(t, &plane, signs)
+            .map(|chord| chord.ends.map(vert)))
     }
 
     fn line(&self, source: Source, ends: [Point; 2]) -> Line {

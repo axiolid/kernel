@@ -30,12 +30,11 @@ near clipping plane that cuts a `Solid` mesh leaves a cap that occludes, decided
 by exact ray parity with a symbolic perturbation of the image point; a face of a
 cut solid in the plane needs no special case. A solid wholly beyond the plane is
 removed.
-A view may be cut by one plane lying any way (ADR 0122), which hidden and cut
-lines follow and visible faces refuse. It also draws perspective views (ADR 0107): a pinhole at the frame origin
-with `near` below zero, decided with exact determinants of vectors from the
-eye, the cap by parity along the eye ray. It does not draw exact B-rep edges
-or smooth silhouettes. The visible-face provider refuses perspective views by
-name.
+A view may be cut by one plane lying any way (ADR 0122). It may be a perspective
+view (ADR 0107): a pinhole at the frame origin with `near` below zero, decided
+with exact determinants of vectors from the eye, the cap by parity along the eye
+ray. Both hold for hidden lines, cut lines and visible faces. It does not draw
+exact B-rep edges or smooth silhouettes.
 
 `ScalarVisibleFaces` is the provider for `MeshVisibleFaces` (ADR 0094): the
 visible face regions of caller-grouped triangles in the same view, with the

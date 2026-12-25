@@ -948,7 +948,7 @@ fn invalid_arguments_are_refused_at_the_boundary() {
     let triangle = triangle(context);
     let base = || Call::new(vec![entry(triangle, 1, SHEET)]);
     let cases: Vec<(&str, Change)> = vec![
-        ("projection", Box::new(|c| c.view.projection = 2)),
+        ("projection", Box::new(|c| c.view.projection = 3)),
         ("view reserved", Box::new(|c| c.view.reserved = [0, 1])),
         ("has_near", Box::new(|c| c.view.has_near = 2)),
         ("has_far", Box::new(|c| c.view.has_far = 2)),
@@ -1226,4 +1226,21 @@ fn a_clip_plane_leaves_a_cap() {
         ..clip
     };
     assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
+}
+
+/// The cube seen from an eye 4 above its top corner shows its top only, a
+/// quarter as large.
+#[test]
+fn a_perspective_view_finds_the_top_of_the_cube() {
+    let context = context();
+    let mut call = Call::new(vec![entry(cube(context), 7, SOLID)]);
+    call.view.projection = AXIOLID_PROJECTION_PERSPECTIVE;
+    call.view.frame.origin = [0.0, 0.0, 6.0];
+    (call.view.has_near, call.view.near) = (1, -1.0);
+    let (status, result) = call.run(context);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let tables = read_tables(context, result);
+    assert_eq!(tables.regions.len(), 1);
+    let quarter: Vec<_> = SQUARE.iter().map(|p| [p[0] / 4.0, p[1] / 4.0]).collect();
+    assert_eq!(tables.points, quarter);
 }

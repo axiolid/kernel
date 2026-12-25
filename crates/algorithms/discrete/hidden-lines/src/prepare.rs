@@ -86,6 +86,8 @@ pub(crate) struct Clip {
 
 /// The common start of both operations.
 pub(crate) struct Prepared {
+    /// Whether the view is perspective.
+    pub perspective: bool,
     /// View-space vertices of every mesh, one after another.
     pub verts: Vec<Vert>,
     /// Triangles of every mesh, one after another.
@@ -178,6 +180,7 @@ pub(crate) fn prepare(
     }
     debug_assert_eq!(tris.len(), total_triangles);
     Ok(Prepared {
+        perspective,
         verts,
         tris,
         caps,

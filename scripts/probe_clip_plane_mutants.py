@@ -42,11 +42,11 @@ MUTANTS = [
     ("faces: the plane's cap beyond the near depth", L, "asked = both(asked, signs.map(|sign| sign == Ordering::Greater));", "let _ = signs;", FACES),
     ("faces: two caps in one plane", L, "asked = both(asked, signs.map(|sign| sign == Ordering::Greater));", "asked = both(asked, not(signs, Ordering::Less));", FACES),
     ("faces: the plane's cap beyond the far depth", L, "            let signs = signs_at(beside, &plane.above(far), &mut work.escalations)?;\n            asked = both(asked, not(signs, Ordering::Less));", "            let _ = far;", FACES),
-    ("faces: no outline of the plane's caps", G, "(faces.clip, faces.covers(t) || in_clip_cap[t])", "(faces.clip, faces.covers(t))", FACES),
-    ("faces: triangles not cut", G, "(faces.clip, faces.covers(t) || in_clip_cap[t])", "(faces.clip, in_clip_cap[t])", FACES),
+    ("faces: no outline of the plane's caps", G, "faces.clip.filter(|_| covers || self.clip[t])", "faces.clip.filter(|_| covers)", FACES),
+    ("faces: triangles not cut", G, "faces.clip.filter(|_| covers || self.clip[t])", "faces.clip.filter(|_| self.clip[t])", FACES),
     ("faces: caps do not end at the near depth", G, "        faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),", "        None,", FACES),
     ("faces: caps do not end at the far depth", G, "        faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),", "        None,", FACES),
-    ("faces: a plane seen edge-on left out", F, "                None => faces.crop.push(Form::of_clip(row)),", "                None => {}", FACES),
+    ("faces: a plane seen edge-on left out", F, "                None => faces.crop.push(Form::of_clip(row, faces.perspective)),", "                None => {}", FACES),
     ("faces: the plane's other sense", N, "sign => sign == Sign::Negative,", "sign => sign == Sign::Positive,", FACES),
 ]
 

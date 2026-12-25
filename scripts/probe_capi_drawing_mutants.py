@@ -36,7 +36,7 @@ MUTANTS = [
     ('edge reserved byte accepted', DRAWING,
      '    if edges.reserved != [0; 3] {', '    if false {', [TEST]),
     ('unknown projection accepted', DRAWING,
-     '    if view.projection != AXIOLID_PROJECTION_ORTHOGRAPHIC {', '    if false {', [TEST]),
+     '        _ => return Err(Refusal::invalid("unknown view projection")),', '        _ => false,', [TEST]),
     ('unknown mesh role is a sheet', DRAWING,
      '        _ => {\n            return Err(Refusal::mesh(\n                AxiolidStatus::InvalidArgument,\n                entry.id,\n                "unknown mesh role",\n            ))\n        }',
      '        _ => MeshRole::Sheet,', [TEST]),

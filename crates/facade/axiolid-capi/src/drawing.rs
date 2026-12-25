@@ -27,9 +27,12 @@ pub struct AxiolidViewFrame {
     pub z: [f64; 3],
 }
 
-/// Stable projection selector. Only orthographic is defined.
+/// Stable projection selector.
 pub type AxiolidProjection = i32;
 pub const AXIOLID_PROJECTION_ORTHOGRAPHIC: AxiolidProjection = 1;
+/// Seen from an eye at the frame's origin, along its `-z`: the image of a point
+/// is `(x, y) / -z` in the frame. `has_near` must be 1 and `near` below zero.
+pub const AXIOLID_PROJECTION_PERSPECTIVE: AxiolidProjection = 2;
 
 /// A view: frame, depth range and projection. `near` and `far` are read only
 /// when their `has_*` flag is 1.
@@ -235,9 +238,11 @@ fn vec3(value: [f64; 3]) -> Vec3 {
 }
 
 pub(crate) fn read_view(view: &AxiolidView) -> Result<View, Refusal> {
-    if view.projection != AXIOLID_PROJECTION_ORTHOGRAPHIC {
-        return Err(Refusal::invalid("unknown view projection"));
-    }
+    let perspective = match view.projection {
+        AXIOLID_PROJECTION_ORTHOGRAPHIC => false,
+        AXIOLID_PROJECTION_PERSPECTIVE => true,
+        _ => return Err(Refusal::invalid("unknown view projection")),
+    };
     if view.reserved != [0; 2] {
         return Err(Refusal::invalid("view reserved bytes must be zero"));
     }
@@ -248,12 +253,21 @@ pub(crate) fn read_view(view: &AxiolidView) -> Result<View, Refusal> {
     finite(&[view.near, view.far], "view depth range must be finite")?;
     let has_near = flag(view.has_near, "has_near must be 0 or 1")?;
     let has_far = flag(view.has_far, "has_far must be 0 or 1")?;
-    let mut result = View::new(Frame3 {
+    let frame = Frame3 {
         origin: vec3(frame.origin),
         x: vec3(frame.x),
         y: vec3(frame.y),
         z: vec3(frame.z),
-    });
+    };
+    let mut result = if perspective {
+        let near = has_near.then_some(view.near);
+        near.and_then(|near| View::perspective(frame, near).ok())
+            .ok_or(Refusal::invalid(
+                "a perspective view needs a near depth below zero",
+            ))?
+    } else {
+        View::new(frame)
+    };
     if has_near {
         result = result.with_near(view.near);
     }

@@ -10,14 +10,13 @@
 //! claims it, and the suite then draws the perspective fixtures (a box, a box
 //! cut by the near plane, an eye inside a box, an exact boundary, an edge
 //! along the eye ray, an eye inside an edge-on triangle) and checks the drawing and the refusal of a bad near
-//! depth. Hidden-line fixtures exist; the visible-face claim has none yet and
-//! fails closed with [`PerspectiveConformanceFailure::ClaimUnverifiable`]
-//! until they land.
+//! depth. A visible-face provider is judged by the areas of its regions for boxes
+//! before, across and around the eye, and with a clip plane when it claims that.
 
 use core::fmt;
 
 use axiolid_contracts::{ExecutionOptions, GeomError};
-use axiolid_core::Tolerance;
+use axiolid_core::{Point3, Tolerance, Vec3};
 
 use super::faces::FaceConformanceFailure;
 use super::{check_outcome, draw, mesh_of, same_drawing, ConformanceFailure, ConformanceReport};
@@ -57,7 +56,31 @@ pub enum PerspectiveConformanceFailure {
     /// A hidden-line provider that claims perspective failed a perspective
     /// fixture; the failure names the fixture.
     HiddenLines(ConformanceFailure),
-    /// The provider claims perspective, which this suite cannot verify.
+    /// The regions of a visible-face fixture cover other areas.
+    WrongAreas {
+        /// The fixture.
+        case: &'static str,
+        /// Of the triangles, the caps at the near depth and the caps in the
+        /// clip plane.
+        expected: [f64; 3],
+        /// The areas returned.
+        actual: [f64; 3],
+    },
+    /// A visible-face provider that claims perspective refused a fixture, or
+    /// refused a bad near depth with something other than `InvalidInput`.
+    VisibleFacesRefused {
+        /// The fixture.
+        case: &'static str,
+        /// The refusal.
+        error: HiddenLineError,
+    },
+    /// A visible-face provider took a bad near depth.
+    VisibleFacesMissingRefusal {
+        /// The fixture.
+        case: &'static str,
+    },
+    /// The provider claims perspective, which this suite cannot verify. Not
+    /// reported since there are fixtures for both operations.
     ClaimUnverifiable {
         /// The operation, `"hidden lines"` or `"visible faces"`.
         operation: &'static str,
@@ -142,11 +165,7 @@ impl PerspectiveConformanceSuite {
         };
         const OPERATION: &str = "visible faces";
         if claimed {
-            report
-                .failures
-                .push(PerspectiveConformanceFailure::ClaimUnverifiable {
-                    operation: OPERATION,
-                });
+            report.failures = claimed_face_failures(provider);
             return report;
         }
         let mesh = box_mesh([-1.0, -1.0, -4.0], [1.0, 1.0, -2.0]);
@@ -215,6 +234,110 @@ fn claimed_failures(provider: &dyn MeshHiddenLines) -> Vec<ConformanceFailure> {
         }
     }
     report.failures
+}
+
+/// The failures of a visible-face provider that claims perspective: boxes seen
+/// from the origin down `-z`, whose images follow by hand.
+fn claimed_face_failures(provider: &dyn MeshVisibleFaces) -> Vec<PerspectiveConformanceFailure> {
+    let options = options();
+    let view = perspective_view();
+    let limits = crate::face_fixtures::limits();
+    let mut failures = Vec::new();
+    let solid = MeshRole::Solid;
+    let beside = || box_mesh([1.0, -1.0, -4.0], [3.0, 1.0, -2.0]);
+    let around = || box_mesh([-5.0; 3], [5.0; 3]);
+    let across = box_mesh([-1.0, -1.0, -4.0], [1.0, 1.0, -0.5]);
+    let at = Point3::new(2.0, 0.0, 0.0);
+    // The front of 2 x 2 at the depth 2 covers 1, the side beside it, from there
+    // to the depth 4, a trapezoid of 3 / 16.
+    let mut cases = vec![
+        (
+            "faces of a box before an eye",
+            beside(),
+            solid,
+            view,
+            [1.1875, 0.0, 0.0],
+        ),
+        (
+            "faces of a box across the near plane",
+            across,
+            solid,
+            view,
+            [0.0, 4.0, 0.0],
+        ),
+        (
+            "faces of a box around an eye",
+            around(),
+            solid,
+            view,
+            [0.0, 100.0, 0.0],
+        ),
+        (
+            "faces of a room around an eye",
+            around(),
+            MeshRole::Sheet,
+            view,
+            [100.0, 0.0, 0.0],
+        ),
+    ];
+    if provider.supports_clip() {
+        // Half of the front is left, with the side or with the cap at x = 2.
+        cases.push((
+            "faces of a box cut on its far side from an eye",
+            beside(),
+            solid,
+            view.with_clip(at, Vec3::X),
+            [0.6875, 0.0, 0.0],
+        ));
+        cases.push((
+            "faces of a box cut on its near side from an eye",
+            beside(),
+            solid,
+            view.with_clip(at, -Vec3::X),
+            [0.5, 0.0, 0.375],
+        ));
+        cases.push((
+            "faces beside a plane through the eye",
+            around(),
+            solid,
+            view.with_clip(Point3::ZERO, Vec3::X),
+            [0.0, 50.0, 0.0],
+        ));
+    }
+    for (case, mesh, role, view, expected) in cases {
+        let meshes = [HiddenLineMesh::new(MeshId(1), role, &mesh)];
+        match provider.visible_faces(&VisibleFaceRequest::new(&meshes, view, limits), &options) {
+            Ok(outcome) => {
+                let actual = super::clip::areas(&outcome);
+                let same = |(a, b): (&f64, &f64)| (a - b).abs() <= 1e-9;
+                if !actual.iter().zip(&expected).all(same) {
+                    failures.push(PerspectiveConformanceFailure::WrongAreas {
+                        case,
+                        expected,
+                        actual,
+                    });
+                }
+            }
+            Err(error) => {
+                failures.push(PerspectiveConformanceFailure::VisibleFacesRefused { case, error });
+            }
+        }
+    }
+    for refusal in perspective_refusals() {
+        let case = refusal.name;
+        let meshes: Vec<HiddenLineMesh<'_>> = refusal.meshes.iter().map(mesh_of).collect();
+        let request = VisibleFaceRequest::new(&meshes, refusal.view, limits);
+        match provider.visible_faces(&request, &options) {
+            Ok(_) => {
+                failures.push(PerspectiveConformanceFailure::VisibleFacesMissingRefusal { case });
+            }
+            Err(error) if !(refusal.accepts)(&error.error) => {
+                failures.push(PerspectiveConformanceFailure::VisibleFacesRefused { case, error });
+            }
+            Err(_) => {}
+        }
+    }
+    failures
 }
 
 fn perspective_view() -> View {
@@ -425,17 +548,23 @@ mod tests {
     }
 
     #[test]
-    fn a_visible_face_claim_still_fails_closed() {
+    fn a_visible_face_claim_is_verified_by_the_fixtures() {
         let faces = PerspectiveConformanceSuite::run_faces(&Probe {
             claims: true,
             answer: Answer::Draw,
         });
         assert!(faces.claimed);
-        assert!(matches!(
-            faces.failures[..],
-            [PerspectiveConformanceFailure::ClaimUnverifiable {
-                operation: "visible faces"
-            }]
-        ));
+        // The probe finds nothing and takes any near depth: four boxes and four
+        // bad depths, as it does not claim clip planes.
+        let wrong = |f: &&_| matches!(f, PerspectiveConformanceFailure::WrongAreas { .. });
+        let taken = |f: &&_| {
+            matches!(
+                f,
+                PerspectiveConformanceFailure::VisibleFacesMissingRefusal { .. }
+            )
+        };
+        assert_eq!(faces.failures.iter().filter(wrong).count(), 4);
+        assert_eq!(faces.failures.iter().filter(taken).count(), 4);
+        assert_eq!(faces.failures.len(), 8);
     }
 }

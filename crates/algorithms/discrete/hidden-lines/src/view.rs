@@ -7,30 +7,10 @@
 //! orthographic vertex is `(U, V)`; that of a perspective vertex, the eye
 //! being the origin, is `(U, V) / -W` (ADR 0107).
 
-use axiolid_contracts::{BackendId, GeomError, Operation};
 use axiolid_core::{Frame3, Point3};
 use axiolid_exact::{Arith, Dyadic, Enclosed, Interval};
 use axiolid_guarantees::Sign;
-use axiolid_mesh_hidden_lines_contract::{ClipPlane, HiddenLineError, View, ViewProjection};
-
-/// The refusal of a view this crate does not draw, by name. The providers
-/// leave `supports_projection` at its default, so a registry does not reach
-/// them with such a view (ADR 0107); a direct call is refused here.
-pub(crate) fn require_parallel(
-    view: &View,
-    backend: BackendId,
-    operation: Operation,
-) -> Result<(), HiddenLineError> {
-    if view.projection == ViewProjection::Orthographic {
-        return Ok(());
-    }
-    Err(GeomError::UnsupportedInput {
-        backend,
-        operation,
-        input: "perspective view",
-    }
-    .into())
-}
+use axiolid_mesh_hidden_lines_contract::{ClipPlane, View, ViewProjection};
 
 /// One vertex in view space.
 ///
@@ -83,10 +63,7 @@ impl Vert {
     }
 
     /// The coordinate `axis` (0 to 2) as an affine value `U`, `V` or `W`.
-    ///
-    /// TODO(#387): the visible-face path reads the image coordinates as if
-    /// `h` were one (P4). The assertion makes a perspective vertex fail in a
-    /// debug build there, and the hidden-line path never calls this for one.
+    /// Of a vertex of a parallel view only.
     pub(crate) fn affine(&self, axis: usize) -> &Enclosed {
         debug_assert!(self.is_affine(), "a site that assumes h == 1 met h != 1");
         &self.exact[axis]
