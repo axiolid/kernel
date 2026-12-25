@@ -164,7 +164,8 @@
 //! stand at the root of an integral, and over a chain plan the tangent and the
 //! curvature at an inverted arc length. [`FrameLaw`] reads the exact ones from an
 //! [`ElevatedPositionTable`](crate::bound::ElevatedPositionTable), over a line, a
-//! circle, an intrinsic or a chain plan with an orthonormal frame: the read frame is
+//! circle, an intrinsic or a chain plan with an orthonormal frame, and along such a
+//! chain in the plane, as over it at no height (#394): the read frame is
 //! compared with the table's, whose own errors are charged with it, the suprema over
 //! a span are the table's, and [`FrameLaw::rates`] carries the errors of its first
 //! and second derivative as those of a frame read by quadrature. Where the profile's
@@ -209,7 +210,7 @@
 //!
 //! # Not bounded
 //!
-//! `None`, never a guess: a chain, and an offset beside one of them, beside
+//! `None`, never a guess: an offset beside a chain, beside
 //! an intrinsic, an elevated or a banked curve; an intrinsic space curve with torsion or out of
 //! a level plane; an intrinsic curve with a stretched or skewed start
 //! frame; a circle with a skewed frame; an elevated or banked curve with

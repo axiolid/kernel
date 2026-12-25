@@ -42,6 +42,7 @@ mod circle;
 mod contact;
 mod convex_parts;
 mod cover;
+mod curve_arrangement;
 mod degenerate;
 mod exact_arc;
 mod exact_overlay;
@@ -74,6 +75,10 @@ pub use arrangement::{
 pub use budget::OverlayRefusal;
 pub use circle::{
     minimum_enclosing_circle, CircleError, CircleEvidence, EnclosingCircle, MinimumCircle,
+};
+pub use curve_arrangement::{
+    arrange_curves, ArrangedEdge, ArrangedFace, ArrangedPlace, CurveArrangement, EdgeLoop,
+    PlaneCurve,
 };
 pub use degenerate::{
     DegenerateRings, DropReason, DroppedRing, OverlayOperand, OverlayOptions, ReportedOverlay,

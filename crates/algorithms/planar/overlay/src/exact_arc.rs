@@ -91,6 +91,7 @@
 
 pub(crate) mod arrangement;
 pub(crate) mod boxes;
+pub(crate) mod curves;
 mod edge;
 mod point;
 
@@ -173,7 +174,7 @@ impl Hasher for WordHasher {
 }
 
 pub(crate) use point::round_ratio;
-use point::{cmp_y, dy, orient, sign, Circle, Pred, Tangent};
+use point::{cmp_y, dy, orient, sgn, sign, Circle, Pred, Tangent};
 pub(crate) use point::{same_point, XPoint};
 
 /// Which operand a piece came from.
@@ -194,7 +195,7 @@ enum Status {
 
 /// A piece of an input edge between consecutive split points.
 #[derive(Debug, Clone)]
-struct Piece {
+pub(crate) struct Piece {
     from: XPoint,
     to: XPoint,
     /// An exact point strictly inside the piece.
@@ -250,7 +251,8 @@ impl Piece {
 }
 
 /// One y-monotone part of an input edge, for crossing counts.
-struct Mono {
+#[derive(Debug, Clone)]
+pub(crate) struct Mono {
     a: XPoint,
     b: XPoint,
     arc: Option<(Arc<Circle>, Sign)>,

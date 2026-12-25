@@ -89,6 +89,10 @@ cargo add axiolid-overlay
   corners; a rule engine takes it (`src/fill.rs`). It fills needles deeper than the
   disc too, each bounded by its own slab (#428).
   `scripts/probe_fast_morphology_mutants.py` lists the faults its tests must catch.
+- `arrange_curves` (`src/curve_arrangement.rs`, #157) cuts the plane up by segments and circular arcs that cross,
+  touch and lie on each other as they like: vertices, edges with every curve they come from, and faces with
+  what lies in them, all decided by exact signs, and `locate` for a point. `scripts/probe_curve_arrangement_mutants.py`
+  lists the faults its tests must catch.
 - `straight_skeleton`, `weighted_straight_skeleton` (a pitch or a gable for each edge, #572) and
   `mitred_offset` (`src/skeleton.rs`, #134) work in `f64`, not in the exact
   core: places nearer than a billionth of the outline's size count as one, and all that happens at

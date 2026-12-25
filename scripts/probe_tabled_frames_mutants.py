@@ -1,8 +1,8 @@
-"""Mutation probe for frame laws read through certified tables (#522, ADR 0082).
+"""Mutation probe for frame laws read through certified tables (#522, #394, ADR 0082).
 
 Each mutant drops a charge, reads the wrong side of a seam, admits a plan it must not,
 or builds a table that does not reach, and must turn the reader's unit tests, the table's
-or `tests/station_frame_law_vertical.rs` red. Not probed, as no test can tell them apart:
+`tests/station_frame_law_vertical.rs` or, for a chain in the plane, `station_frame_law_chain.rs` red. Not probed, as no test can tell them apart:
 
 - the error of the tangent at a span's middle in the horizontal floor (`middle_error`):
   it takes about `1e-8` off a floor whose own slack is the span's whole turning;
@@ -21,6 +21,9 @@ ERROR = f"{EVAL}/src/station/frame_bound/error.rs"
 BANK = f"{EVAL}/src/banked.rs"
 TESTS = [["-p", "axiolid-evaluate", "--all-features", "--lib"],
          ["-p", "axiolid-evaluate", "--all-features", "--test", "station_frame_law_vertical"]]
+CHAIN = [["-p", "axiolid-evaluate", "--all-features", "--test", "station_frame_law_chain"]]
+JUMP = [["-p", "axiolid-evaluate", "--all-features", "--test", "chain_position_table"]]
+C = f"{EVAL}/src/bound/chain_positions.rs"
 
 MUTANTS = [
     ("the read point's distance from the exact one dropped", R,
@@ -77,6 +80,18 @@ MUTANTS = [
      "(ds * ev + dg * ew) / root + steepest", "(ds * ev) / root + steepest"),
     ("the roll rate without the slope of its cosine", BANK,
      " / root + steepest * widest * dg * ev / (floor * root)", " / root"),
+    ("a chain in the plane without a table", R,
+     "        StationCurve::Two(plan @ Curve2::Chain(_)) => {\n",
+     "        StationCurve::Two(plan @ Curve2::Chain(_)) if !plan.eq(plan) => {\n", CHAIN),
+    ("a chain in the plane read as one that rises", R,
+     "ElevationLaw::constant_grade(0.0, 0.0)", "ElevationLaw::constant_grade(0.0, 1e-6)", CHAIN),
+    ("a chain in a stretched frame read", R,
+     "        Curve2::Chain(chain) => orthonormal(&chain.start),\n",
+     "        Curve2::Chain(_) => true,\n", CHAIN),
+    ("a jump of the curvature read from the left alone", C,
+     "        SeamSide::Outgoing => at <= m + near,\n", "        SeamSide::Outgoing => at < m - near,\n", JUMP),
+    ("a jump missed by a rounding step", C,
+     "        SeamSide::Outgoing => at <= m + near,\n", "        SeamSide::Outgoing => at <= m,\n", JUMP),
 ]
 
 probe_lib.main(MUTANTS, tests=TESTS, timeout=900)

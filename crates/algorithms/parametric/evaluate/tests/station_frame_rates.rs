@@ -10,9 +10,9 @@
 
 use axiolid_core::{Frame2, Frame3, Point2, Point3, Scalar, Transform3, Vec2, Vec3};
 use axiolid_curve::{
-    BSplineCurve, BSplineCurve2, BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2,
-    Circle2, Circle3, CurvatureLaw, Curve2, Curve3, Elevated3, ElevationLaw, Ellipse2, Intrinsic2,
-    KnotSpec, Line2, OffsetFrame, OffsetLaw, PathOffsets, SeamSide,
+    BSplineCurve, BSplineCurve2, BankConvention, Banked3, CantLaw, CantPiece, Circle2, Circle3,
+    CurvatureLaw, Curve2, Curve3, Elevated3, ElevationLaw, Ellipse2, Intrinsic2, KnotSpec, Line2,
+    OffsetFrame, OffsetLaw, PathOffsets, SeamSide,
 };
 use axiolid_evaluate::station::{
     offset_pieces, station_section2, station_section3, CompositeBasis, FrameLaw, FrameRates,
@@ -620,25 +620,6 @@ fn a_span_across_a_curvature_break_has_no_rates() {
         "{across:?}"
     );
     assert!(law.has_bend(across[0], across[0] + 0.05));
-}
-
-#[test]
-fn chains_have_no_rates() {
-    let chain = Curve2::Chain(Chain2::new(
-        Frame2 {
-            origin: Point2::ZERO,
-            x: Vec2::X,
-            y: Vec2::Y,
-        },
-        vec![ChainPiece2::Intrinsic {
-            curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
-            length: 60.0,
-        }],
-    ));
-    let law = FrameLaw::atomic(StationCurve::Two(&chain), None, TOLERANCE).unwrap();
-    for reading in [FrameReading::Section, FrameReading::Plan] {
-        assert!(law.rates(5.0, 8.0, reading).is_none());
-    }
 }
 
 // --- offsets beside curves read by quadrature -----------------------------------

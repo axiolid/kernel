@@ -1,6 +1,6 @@
 [package]
 name = "axiolid-mesh-compile"
-version = "0.3.70"
+version = "0.3.71"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

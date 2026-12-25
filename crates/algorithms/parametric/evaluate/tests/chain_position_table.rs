@@ -636,3 +636,56 @@ fn a_reader_answers_outside_its_interval() {
     assert!(chord_bound2(&curve, 19.0, past).is_none());
     assert!(reader.chord_bound(19.0, past).is_none());
 }
+
+/// Where a piece's curvature law jumps the side asked for is read (#394), also by a
+/// distance that rounding has moved off the jump.
+#[test]
+fn a_jump_inside_a_piece_is_read_from_the_side_asked() {
+    let first = 17.3;
+    let chain = Chain2::new(
+        Frame2 {
+            origin: Point2::ZERO,
+            x: Vec2::X,
+            y: Vec2::Y,
+        },
+        vec![
+            ChainPiece2::Intrinsic {
+                curvature: CurvatureLaw::Constant { curvature: 0.0 },
+                length: first,
+            },
+            ChainPiece2::Intrinsic {
+                curvature: CurvatureLaw::piecewise(
+                    vec![0.1, 20.0],
+                    vec![
+                        CurvatureLaw::Constant { curvature: 0.02 },
+                        CurvatureLaw::Constant { curvature: -0.01 },
+                        CurvatureLaw::Constant { curvature: 0.03 },
+                    ],
+                ),
+                length: 30.0,
+            },
+        ],
+    );
+    let table = ChainPositionTable::new(&chain, 1e-9, 47.3).unwrap();
+    for (jump, before, after) in [(0.1, 0.02, -0.01), (20.0, -0.01, 0.03)] {
+        let at: Scalar = first + jump;
+        for s in [at.next_down(), at, at.next_up()] {
+            for (side, k) in [(SeamSide::Incoming, before), (SeamSide::Outgoing, after)] {
+                let (bend, error) = table.curvature2_on(s, side).unwrap();
+                let (tangent, _) = table.tangent2_on(s, side).unwrap();
+                let read = tangent.perp_dot(bend);
+                assert!(
+                    (read - k).abs() <= error + 1e-15,
+                    "{side:?} at {s}: {read}, not {k}"
+                );
+            }
+        }
+        // Beside it neither side matters.
+        for (s, k) in [(at - 1e-3, before), (at + 1e-3, after)] {
+            for side in [SeamSide::Incoming, SeamSide::Outgoing] {
+                let (bend, _) = table.curvature2_on(s, side).unwrap();
+                assert!((bend.length() - k.abs()).abs() < 1e-12, "{s}: {bend}");
+            }
+        }
+    }
+}

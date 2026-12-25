@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.70 (2026-12-25) |
+| Latest release | 0.3.71 (2026-12-25) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -129,12 +129,11 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.70 (2026-12-25):
+Latest release, 0.3.71 (2026-12-25):
 
-### Fixed
+### Added
 
-- A run of sections at stations, solid or sheet, that meets itself far away is refused as invalid input: more than a turn on
-  the flat, a ramp that does not clear itself in a turn, a later leg through an earlier one. The mesh compiler
-  built such bodies with walls through each other (#407).
+- Sections and parts at stations along a chain in the plane, as a rail alignment with cubic transitions, carry a certified
+  deviation, and their folds are decided. They were unbounded by name (#394).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

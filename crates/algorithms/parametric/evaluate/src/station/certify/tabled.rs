@@ -1,6 +1,7 @@
 //! Frames read along an elevated or banked curve whose exact point is read
 //! from an [`ElevatedPositionTable`]: under an intrinsic (vertical clothoid)
-//! profile, or over an arc-length chain (#522, ADR 0082 amendment).
+//! profile, or over an arc-length chain (#522, ADR 0082 amendment), and along a
+//! chain in the plane (#394).
 //!
 //! There not only the point is an integral ([`super::intrinsic`]): under an
 //! intrinsic profile the height, the grade and the second derivative are read
@@ -31,12 +32,13 @@
 //! itself last. The ends depend on the distance asked for alone, so a frame's
 //! error does not depend on what was read before it.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use axiolid_contracts::GeomResult;
 use axiolid_core::{Scalar, Vec3};
-use axiolid_curve::{Banked3, Curve2, Curve3, Elevated3, SeamSide};
+use axiolid_curve::{Banked3, Curve2, Curve3, Elevated3, ElevationLaw, SeamSide};
 
 use super::intrinsic::{leaning_axes, orthonormal};
 use super::reading::{framed, AXIS_ROUNDING};
@@ -77,9 +79,24 @@ fn base_of(curve: &Curve3) -> Option<(&Elevated3, Option<&Banked3>)> {
     (plan && crate::elevated::certifies_elevated(base)).then_some((base, banked))
 }
 
+/// The space curve a table is built over: the curve itself, or a chain in the
+/// plane as the elevated curve of no height over it, which has its points, its
+/// frames and its measure (#394).
+fn lifted(curve: StationCurve<'_>) -> Option<Cow<'_, Curve3>> {
+    match curve {
+        StationCurve::Three(curve) => Some(Cow::Borrowed(curve)),
+        StationCurve::Two(plan @ Curve2::Chain(_)) => {
+            let level = ElevationLaw::constant_grade(0.0, 0.0);
+            let level = Elevated3::new(plan.clone(), level);
+            Some(Cow::Owned(Curve3::Elevated(level)))
+        }
+        StationCurve::Two(_) | StationCurve::Offset(_) => None,
+    }
+}
+
 /// Whether the frames of `curve` are read through a [`TabledReader`].
 pub(crate) fn reads_tabled(curve: StationCurve<'_>) -> bool {
-    matches!(curve, StationCurve::Three(curve) if base_of(curve).is_some())
+    lifted(curve).is_some_and(|curve| base_of(&curve).is_some())
 }
 
 /// The table's jet at a distance, with the certified error of its first and
@@ -94,8 +111,7 @@ pub(crate) struct TabledJet {
 /// A curve's frames bounded against the exact frame law through certified
 /// tables of its position, height and derivatives.
 pub(crate) struct TabledReader<'c> {
-    curve: &'c Curve3,
-    banked: Option<&'c Banked3>,
+    curve: Cow<'c, Curve3>,
     /// Whether the profile may turn vertical before the curve ends.
     profile: bool,
     /// The curve's plan length, infinite over a line.
@@ -119,27 +135,29 @@ impl<'c> TabledReader<'c> {
     /// The reader of `curve`, its positions certified to `tolerance`; `None`
     /// for a curve [`reads_tabled`] does not name.
     pub(crate) fn new(curve: StationCurve<'c>, tolerance: Scalar) -> Option<Self> {
-        let StationCurve::Three(curve) = curve else {
-            return None;
-        };
-        let (base, banked) = base_of(curve)?;
+        let curve = lifted(curve)?;
+        let (base, _) = base_of(&curve)?;
+        let profile = has_intrinsic_piece(&base.elevation);
+        let span = crate::elevated::elevated_span(base)?;
         Some(Self {
             curve,
-            banked,
-            profile: has_intrinsic_piece(&base.elevation),
-            span: crate::elevated::elevated_span(base)?,
+            profile,
+            span,
             tolerance,
             tables: RefCell::new(Vec::new()),
         })
     }
 
     /// The banked curve, if it is one.
-    pub(crate) fn banked(&self) -> Option<&'c Banked3> {
-        self.banked
+    pub(crate) fn banked(&self) -> Option<&Banked3> {
+        match self.curve.as_ref() {
+            Curve3::Banked(banked) => Some(banked),
+            _ => None,
+        }
     }
 
     fn built(&self, end: Scalar) -> Option<Arc<ElevatedPositionTable>> {
-        ElevatedPositionTable::new(self.curve, self.tolerance, end).map(Arc::new)
+        ElevatedPositionTable::new(&self.curve, self.tolerance, end).map(Arc::new)
     }
 
     /// The table to `end`, built when first asked for.
@@ -234,7 +252,7 @@ impl<'c> TabledReader<'c> {
         if !(size > 2.0 * e1 && size.is_finite()) {
             return Ok(None);
         }
-        let (exact, roll) = match self.banked {
+        let (exact, roll) = match self.banked() {
             None => (framed(point, first / size)?, None),
             Some(banked) => {
                 let truncated;

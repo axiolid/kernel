@@ -68,7 +68,7 @@
 //! over every read: a read never reports more (it refuses first).
 
 use axiolid_core::{Frame2, Point2, Scalar, Vec2};
-use axiolid_curve::{Chain2, ChainPiece2, Curve2, Intrinsic2};
+use axiolid_curve::{Chain2, ChainPiece2, CurvatureLaw, Curve2, Intrinsic2};
 
 use super::interval::Iv;
 use super::{frame_stretch2, inflate, IntrinsicPositionTable};
@@ -153,6 +153,26 @@ struct Placed {
     kind: Kind,
 }
 
+/// The curvature of a law at `m`, at a jump of it from `side`: the value there
+/// of the piece that starts or of the one that ends. A distance within `near`
+/// of a jump, as one taken off the chain's own is, stands on it.
+fn law_value_on(law: &CurvatureLaw, m: Scalar, near: Scalar, side: SeamSide) -> Option<Scalar> {
+    let CurvatureLaw::Piecewise { breaks, laws } = law else {
+        return crate::frenet::law_value(law, m);
+    };
+    let before = breaks.partition_point(|&at| match side {
+        SeamSide::Outgoing => at <= m + near,
+        SeamSide::Incoming => at < m - near,
+    });
+    let start = before.checked_sub(1).map_or(0.0, |k| breaks[k]);
+    // Each piece has a distance of its own.
+    let mut local = (m - start).max(0.0);
+    if let Some(end) = breaks.get(before) {
+        local = local.min(end - start);
+    }
+    law_value_on(laws.get(before)?, local, near, side)
+}
+
 /// Certified positions, unit tangents and curvature vectors of an
 /// arc-length chain over `[0, end]`, read in any order; see the module
 /// documentation.
@@ -218,7 +238,7 @@ impl ChainPositionTable {
         for (index, piece) in chain.pieces[..built].iter().enumerate() {
             let placed = Placed::new(index, piece, budget, placement, position, turn)?;
             // The end of the piece: where the next one is placed.
-            let local = placed.read(placed.length)?;
+            let local = placed.read(placed.length, SeamSide::Incoming)?;
             let end_turn = turn + local.phi + PLACE;
             position = position
                 + local.e
@@ -302,7 +322,7 @@ impl ChainPositionTable {
 
     fn read(&self, s: Scalar, side: SeamSide) -> Option<Read> {
         let (piece, m) = self.locate(s, side)?;
-        let local = piece.read(m)?;
+        let local = piece.read(m, side)?;
         let origin = self.start.origin.abs().max_element();
         let turned = piece.placement.turn(local.p);
         let p = piece.placement.origin + turned;
@@ -608,8 +628,9 @@ impl Placed {
         }
     }
 
-    /// The local read at distance `m` of the piece.
-    fn read(&self, m: Scalar) -> Option<Local> {
+    /// The local read at distance `m` of the piece. Where its curvature law
+    /// jumps, `side` says which of the two values is read.
+    fn read(&self, m: Scalar, side: SeamSide) -> Option<Local> {
         if !(m.is_finite() && (0.0..=self.length).contains(&m)) {
             return None;
         }
@@ -617,7 +638,7 @@ impl Placed {
             Kind::Intrinsic { local, table } => {
                 let (p, e) = table.point2(m)?;
                 let t = intrinsic_tangent(local, m).ok()?;
-                let kappa = crate::frenet::law_value(&local.curvature, m)?;
+                let kappa = law_value_on(&local.curvature, m, 1e-12 * self.length.max(1.0), side)?;
                 let out = Local {
                     p: Vec2::new(p.x, p.y),
                     e,

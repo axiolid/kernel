@@ -17,8 +17,8 @@ use axiolid_construct::profile::profile_rings;
 use axiolid_contracts::ExecutionOptions;
 use axiolid_core::{Frame2, Point2, Point3, Scalar, Tolerance, Vec2, Vec3};
 use axiolid_curve::{
-    BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2, CurvatureLaw, Curve2, Curve3,
-    Elevated3, ElevationLaw, Intrinsic2, Line2,
+    BSplineCurve2, BankConvention, Banked3, CantLaw, CantPiece, Chain2, ChainPiece2, CurvatureLaw,
+    Curve2, Curve3, Elevated3, ElevationLaw, Intrinsic2, KnotSpec, Line2,
 };
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
@@ -687,6 +687,125 @@ fn a_deck_under_a_vertical_clothoid_is_certified() {
             SectionAtStation::new(narrow, Station::new(0.0, StationOffsets::ZERO)),
             SectionAtStation::new(wide, Station::new(35.0, StationOffsets::new(0.3, 0.1, 0.0))),
             SectionAtStation::new(narrow, Station::new(58.0, StationOffsets::ZERO)),
+        ];
+        let root = spine(&mut b, basis, sections.clone(), kind);
+        let graph = b.finish(vec![root]).unwrap();
+        let exact = oracle(
+            &graph,
+            &sections,
+            match kind {
+                StationFrame::Plan => Box::new(move |d| plan_of(exact_at(d))),
+                _ => Box::new(exact_at),
+            },
+            budget,
+        );
+        assert_certified(&graph, root, budget, &exact);
+    }
+}
+
+/// A run along a chain in the plane (#394) whose transition is the cubic
+/// `y = c x^3` of a rail alignment: 30 m straight, 60 m of the cubic, 50 m of arc.
+/// Exact are the straight and the arc in closed form, and the cubic by its arc
+/// length, summed by Simpson's rule and inverted by Newton's.
+#[test]
+fn a_deck_along_a_chain_with_a_cubic_transition_is_certified() {
+    const RADIUS: Scalar = 300.0;
+    let (straight, cubic, arc) = (30.0, 60.0, 50.0);
+    let steep = 1.0 / (6.0 * RADIUS * cubic);
+    let along_cubic = move |s: Scalar| {
+        let speed = |x: Scalar| (3.0 * steep * x * x).hypot(1.0);
+        let mut x = s;
+        for _ in 0..6 {
+            let n = 200;
+            let h = x / Scalar::from(n);
+            let sum: Scalar = (0..=n)
+                .map(|k| {
+                    let weight = match k {
+                        0 => 1.0,
+                        k if k == n => 1.0,
+                        k if k % 2 == 1 => 4.0,
+                        _ => 2.0,
+                    };
+                    weight * speed(h * Scalar::from(k))
+                })
+                .sum();
+            x -= (sum * h / 3.0 - s) / speed(x);
+        }
+        (
+            Vec2::new(x, steep * x * x * x),
+            (3.0 * steep * x * x).atan(),
+        )
+    };
+    let exact_at = move |d: Scalar| {
+        let turn = |v: Vec2, a: Scalar| {
+            let (sin, cos) = a.sin_cos();
+            Vec2::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
+        };
+        let (p, heading) = if d <= straight {
+            (Vec2::new(d, 0.0), 0.0)
+        } else if d <= straight + cubic {
+            let (p, a) = along_cubic(d - straight);
+            (Vec2::new(straight, 0.0) + p, a)
+        } else {
+            let (p, a) = along_cubic(cubic);
+            let u = (d - straight - cubic) / RADIUS;
+            let round = Vec2::new(RADIUS * u.sin(), RADIUS * (1.0 - u.cos()));
+            (Vec2::new(straight, 0.0) + p + turn(round, a), a + u)
+        };
+        let f = frame();
+        let world = |v: Vec2| f.x * v.x + f.y * v.y;
+        let (o, t) = (world(p), world(turn(Vec2::X, heading)));
+        reference_up(
+            Vec3::new(f.origin.x + o.x, f.origin.y + o.y, 0.0),
+            Vec3::new(t.x, t.y, 0.0),
+        )
+    };
+    // The cubic a little longer than it is used, as a Bezier curve.
+    let wide = 70.0;
+    let corner = |k: Scalar, y: Scalar| Point2::new(wide * k / 3.0, y);
+    let transition = Curve2::BSpline(BSplineCurve2 {
+        degree: 3,
+        control_points: vec![
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(2.0, 0.0),
+            corner(3.0, steep * wide * wide * wide),
+        ],
+        knots: vec![0.0, 1.0],
+        multiplicities: vec![4, 4],
+        weights: None,
+        closed: false,
+        self_intersect: None,
+        knot_spec: KnotSpec::Unspecified,
+    });
+    let bent = |k: Scalar, length| ChainPiece2::Intrinsic {
+        curvature: CurvatureLaw::Constant { curvature: k },
+        length,
+    };
+    let pieces = vec![
+        bent(0.0, straight),
+        ChainPiece2::Parametric {
+            curve: transition,
+            start: 0.0,
+            length: cubic,
+        },
+        bent(1.0 / RADIUS, arc),
+    ];
+    for (kind, budget) in [
+        (StationFrame::Section, BUDGET),
+        (StationFrame::Plan, BUDGET),
+        (StationFrame::Section, 1e-4),
+    ] {
+        let mut b = GeometryGraphBuilder::new();
+        let basis = b
+            .push_value(Curve2::Chain(Chain2::new(frame(), pieces.clone())))
+            .unwrap();
+        let narrow = rectangle(&mut b, 3.0, 0.4);
+        let wide = rectangle(&mut b, 4.0, 0.4);
+        let sections = vec![
+            SectionAtStation::new(narrow, Station::new(5.0, StationOffsets::ZERO)),
+            SectionAtStation::new(wide, Station::new(70.0, StationOffsets::new(0.3, 0.1, 0.0))),
+            SectionAtStation::new(narrow, Station::new(135.0, StationOffsets::ZERO)),
         ];
         let root = spine(&mut b, basis, sections.clone(), kind);
         let graph = b.finish(vec![root]).unwrap();

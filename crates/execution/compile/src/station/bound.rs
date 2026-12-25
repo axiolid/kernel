@@ -140,7 +140,7 @@ pub(super) struct CellBound {
 /// Why a run along a basis without a certified frame law is not bounded.
 pub(crate) const UNCERTIFIED_FRAMES: &str =
     "stationed sections: the frame law along this basis has no certified derivative bounds (a \
-     frame read on a chain itself, on a curve whose plan has a stretched or skewed frame, \
+     frame read on a curve whose plan has a stretched or skewed frame, \
      under a vertical curve across a jump of its curvature, or on an intrinsic space curve with torsion or \
      tilted, an offset beside an intrinsic curve, a chain or an elevated or banked curve, a \
      skewed circle, a steep tangent, a curve read by quadrature placed in a frame that tilts \

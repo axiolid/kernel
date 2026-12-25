@@ -34,6 +34,8 @@ so it stays out of the release.
 | `benches/boolean_deviation.rs` | A boolean's mesh with and without its measured deviation report, for an all-planar wall less two doors, measured in both directions (#329), a wall with a round window (#314), a box intersected with a bent tube that meets its face obliquely (#380), and a wall whose top is warped by 0.02 mm less an opening flush with its sides or 0.03 mm out of them (#525, #526) |
 | `benches/overlay_slender.rs` | The plan footprint of `k` = 100, 200, 400 overlapping slender boxes: the soup's union with itself and its intersection with a 5 cm square, against `k` (#315) |
 | `benches/shared_volumes.rs` | The certified volume a column of 44 to 4,028 triangles shares with each of 200 small ones, both checked on every call and each prepared once (#527) |
+| `benches/bvh_external.rs` | `axiolid_spatial::Bvh` beside the `bvh` crate, one core each: build, 2,000 box, ray and nearest questions and all overlapping pairs over 50,000 boxes, spread evenly, crowded, and in slivers and clusters that a split at the median cannot part; both have to find the same first (#205) |
+| `benches/field_sampling.rs` | A layered field over a hall with 20,000 to 1,000,000 triangles of ground at cells of 0.25 m, row by row, and beside every triangle at every cell on the smallest; `--features field-parallel` for all cores (#210) |
 | `tests/scaling.rs` | Growth rate asserted from operation counts, run by `cargo test` |
 | `examples/filter_probe.rs` | Which `orient3d` inputs actually escalate past the floating-point filter |
 | `examples/grouping_probe.rs` | How much independent work the grouped wall subtraction exposes |
@@ -57,6 +59,8 @@ cargo bench -p axiolid-benchmark --bench overlay_slender  # overlapping slender 
 cargo bench -p axiolid-benchmark --bench certified_length  # certified lengths at window tolerances
 cargo bench -p axiolid-benchmark --bench boolean_deviation  # a boolean's measured deviation report
 cargo bench -p axiolid-benchmark --bench shared_volumes  # one body's volumes shared with many
+cargo bench -p axiolid-benchmark --bench bvh_external  # the bounding volume hierarchy beside another
+cargo bench -p axiolid-benchmark --bench field_sampling  # a layered field over a large mesh
 scripts/bench-regression.sh                         # instruction counts
 cargo test -p axiolid-benchmark                     # scaling assertions
 ```

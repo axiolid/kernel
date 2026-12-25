@@ -23,6 +23,12 @@ axiolid-predicates.workspace = true
 axiolid-guarantees.workspace = true
 axiolid-measure.workspace = true
 axiolid-spatial.workspace = true
+# The field over a large mesh (#210).
+axiolid-field-ops.workspace = true
+
+[features]
+# Share the rows of the sampled fields out to the cores.
+field-parallel = ["axiolid-field-ops/parallel"]
 
 [dev-dependencies]
 criterion.workspace = true
@@ -53,6 +59,9 @@ axiolid-overlay.workspace = true
 # The soup overlay benchmark (#218) times the grid backend beside it; the
 # slender-soup one (#315) checks its areas against it.
 i_overlay.workspace = true
+# The hierarchy axiolid-spatial is measured against (#205).
+bvh.workspace = true
+nalgebra.workspace = true
 axiolid-primitive.workspace = true
 axiolid-profile.workspace = true
 # The point triangulation benchmark (#268) times the planar Delaunay build.
@@ -77,6 +86,7 @@ allowed-internal-dependencies = [
     "axiolid-core",
     "axiolid-curve",
     "axiolid-exact-compile-contract",
+    "axiolid-field-ops",
     "axiolid-guarantees",
     "axiolid-height-field",
     "axiolid-hidden-lines",
@@ -194,4 +204,12 @@ harness = false
 
 [[bench]]
 name = "shared_volumes"
+harness = false
+
+[[bench]]
+name = "bvh_external"
+harness = false
+
+[[bench]]
+name = "field_sampling"
 harness = false

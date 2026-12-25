@@ -166,10 +166,10 @@
       "description": "Analytic and spline curve/surface evaluation, jets, and inversion",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/evaluate",
-      "released": "0.3.30",
-      "released_date": "2026-12-24",
+      "released": "0.3.31",
+      "released_date": "2026-12-25",
       "role": "algorithm.parametric",
-      "version": "0.3.30"
+      "version": "0.3.31"
     },
     "axiolid-exact": {
       "description": "Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c)",
@@ -220,10 +220,10 @@
       "description": "Sampling, morphology, clearance, and navigation over Axiolid layered fields.",
       "layer": "algorithms",
       "path": "crates/algorithms/sampled/field",
-      "released": "0.3.4",
-      "released_date": "2026-11-07",
+      "released": "0.3.5",
+      "released_date": "2026-12-25",
       "role": "algorithm.sampled",
-      "version": "0.3.4"
+      "version": "0.3.5"
     },
     "axiolid-fixtures": {
       "description": "Shared adversarial and degenerate geometry fixtures with provenance",
@@ -355,10 +355,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.70",
+      "released": "0.3.71",
       "released_date": "2026-12-25",
       "role": "execution.orchestration",
-      "version": "0.3.70"
+      "version": "0.3.71"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -436,10 +436,10 @@
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.11",
+      "released": "0.4.12",
       "released_date": "2026-12-25",
       "role": "algorithm.planar",
-      "version": "0.4.11"
+      "version": "0.4.12"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",
@@ -544,10 +544,10 @@
       "description": "Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/spatial",
-      "released": "0.3.9",
-      "released_date": "2026-12-24",
+      "released": "0.3.10",
+      "released_date": "2026-12-25",
       "role": "algorithm.query",
-      "version": "0.3.9"
+      "version": "0.3.10"
     },
     "axiolid-surface": {
       "description": "Exact, format-neutral surface values: planes, quadrics, tori, and B-spline patches.",

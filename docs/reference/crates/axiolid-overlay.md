@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.11 (2026-12-25) |
+| Latest release | 0.4.12 (2026-12-25) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -98,6 +98,10 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
   corners; a rule engine takes it (`src/fill.rs`). It fills needles deeper than the
   disc too, each bounded by its own slab (#428).
   `scripts/probe_fast_morphology_mutants.py` lists the faults its tests must catch.
+- `arrange_curves` (`src/curve_arrangement.rs`, #157) cuts the plane up by segments and circular arcs that cross,
+  touch and lie on each other as they like: vertices, edges with every curve they come from, and faces with
+  what lies in them, all decided by exact signs, and `locate` for a point. `scripts/probe_curve_arrangement_mutants.py`
+  lists the faults its tests must catch.
 - `straight_skeleton`, `weighted_straight_skeleton` (a pitch or a gable for each edge, #572) and
   `mitred_offset` (`src/skeleton.rs`, #134) work in `f64`, not in the exact
   core: places nearer than a billionth of the outline's size count as one, and all that happens at
@@ -115,13 +119,12 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.11 (2026-12-25):
+Latest release, 0.4.12 (2026-12-25):
 
 ### Added
 
-- `weighted_straight_skeleton`: the straight skeleton of a polygon with holes whose edges move at speeds of
-  their own or stand still, which is the roof with a pitch or a gable for each edge (#572). `SkeletonError`
-  names speeds that are none, unlike neighbours on one line, parts no moving edge closes and faces that
-  are not one simple part.
+- `arrange_curves`: the arrangement of any segments and circular arcs in the plane, its vertices, edges and faces decided
+  exactly, touching and overlapping curves included, with the input curves each edge comes from, `locate` for a point
+  and the area of a face (#157).
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

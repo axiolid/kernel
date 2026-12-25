@@ -137,6 +137,7 @@ graph TD
     axiolid_benchmark --> axiolid_core
     axiolid_benchmark --> axiolid_curve
     axiolid_benchmark --> axiolid_exact_compile_contract
+    axiolid_benchmark --> axiolid_field_ops
     axiolid_benchmark --> axiolid_guarantees
     axiolid_benchmark --> axiolid_height_field
     axiolid_benchmark --> axiolid_hidden_lines

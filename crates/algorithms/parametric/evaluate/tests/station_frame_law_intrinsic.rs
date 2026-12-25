@@ -684,13 +684,6 @@ fn what_is_not_certified_stays_unbounded() {
         1.5,
         BankConvention::TangentRotation,
     ));
-    let chain = Curve2::Chain(Chain2::new(
-        frame(),
-        vec![ChainPiece2::Intrinsic {
-            curvature: CurvatureLaw::clothoid(0.0, 1.0 / 30.0, 60.0),
-            length: 60.0,
-        }],
-    ));
     let stretched = Curve2::Intrinsic(Intrinsic2::new(
         Frame2 {
             origin: Point2::ZERO,
@@ -751,12 +744,11 @@ fn what_is_not_certified_stays_unbounded() {
         z: Vec3::new(-6e-10, -8e-10, 1.0),
     };
     let barely = Curve3::Intrinsic(Intrinsic3::new(hair, law.clone(), flat.clone(), 60.0));
-    let cases: [(&str, StationCurve<'_>); 7] = [
+    let cases: [(&str, StationCurve<'_>); 6] = [
         (
             "over a stretched chain",
             StationCurve::Three(&stretched_chain),
         ),
-        ("chain", StationCurve::Two(&chain)),
         ("stretched", StationCurve::Two(&stretched)),
         ("stretched, elevated", StationCurve::Three(&stretched_plan)),
         ("tilted", StationCurve::Three(&tilted)),

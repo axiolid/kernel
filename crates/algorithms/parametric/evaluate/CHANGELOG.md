@@ -9,6 +9,17 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-25
+
+### Added
+
+- `FrameLaw` certifies the frames along a chain in the plane (`Curve2::Chain` with an orthonormal start frame), its lines,
+  arcs, curvature laws and parametric pieces such as cubic transitions: bounds, rates and the error at a station (#394).
+
+### Fixed
+
+- `ChainPositionTable::curvature2_on` read the value before a jump of a piece's curvature law whichever side was asked (#394).
+
 ## [0.3.30] - 2026-12-24
 
 ### Changed

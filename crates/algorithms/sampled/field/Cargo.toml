@@ -1,6 +1,6 @@
 [package]
 name = "axiolid-field-ops"
-version = "0.3.4"
+version = "0.3.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,6 +13,8 @@ description = "Sampling, morphology, clearance, and navigation over Axiolid laye
 [features]
 default = []
 navigation = []
+# Share the rows of a sampled field out to the cores; the field is the same.
+parallel = []
 
 [dependencies]
 axiolid-core.workspace = true

@@ -8,7 +8,7 @@ Analytic and spline curve/surface evaluation, jets, and inversion.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.30 (2026-12-24) |
+| Latest release | 0.3.31 (2026-12-25) |
 | crates.io | [`axiolid-evaluate`](https://crates.io/crates/axiolid-evaluate) |
 | Facade | [`axiolid`](./axiolid) feature `evaluate` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -45,11 +45,15 @@ intrinsics, threading or feature gates.
 
 ## Changes
 
-Latest release, 0.3.30 (2026-12-24):
+Latest release, 0.3.31 (2026-12-25):
 
-### Changed
+### Added
 
-- `intrinsic_point` integrates each piece of a law by the piece's own turning, and carries the heading
-  over. A point on a law of thousands of pieces took time by their cube, minutes and more (#151). `frenet_frame` and `frenet_point` do the same in space (#551).
+- `FrameLaw` certifies the frames along a chain in the plane (`Curve2::Chain` with an orthonormal start frame), its lines,
+  arcs, curvature laws and parametric pieces such as cubic transitions: bounds, rates and the error at a station (#394).
+
+### Fixed
+
+- `ChainPositionTable::curvature2_on` read the value before a jump of a piece's curvature law whichever side was asked (#394).
 
 Full history: [`crates/algorithms/parametric/evaluate/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/evaluate/CHANGELOG.md)
