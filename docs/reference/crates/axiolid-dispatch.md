@@ -8,7 +8,7 @@ Provider registration, ordering, fallback, and execution policy.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.18 (2026-12-24) |
+| Latest release | 0.3.19 (2026-12-25) |
 | crates.io | [`axiolid-dispatch`](https://crates.io/crates/axiolid-dispatch) |
 | Facade | [`axiolid`](./axiolid) feature `dispatch-mesh-boolean`, `dispatch-mesh-hidden-lines`, `dispatch-mesh-section`, `dispatch-pointcloud-reconstruction` |
 | Layer | execution (`execution.dispatch`) |
@@ -54,10 +54,15 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.18 (2026-12-24):
+Latest release, 0.3.19 (2026-12-25):
 
 ### Added
 
-- `register_conformant` runs the clip-plane suite on a visible-face claim, instead of refusing it (#476).
+- Views cut by several clip planes go to providers that take as many, and caps are checked against the plane they
+  name (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
 
 Full history: [`crates/execution/dispatch/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/dispatch/CHANGELOG.md)

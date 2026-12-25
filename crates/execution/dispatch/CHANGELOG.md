@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-25
+
 ### Added
 
 - Views cut by several clip planes go to providers that take as many, and caps are checked against the plane they

@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-dispatch"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "axiolid-backend-cpu",
  "axiolid-contracts",
@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-hidden-lines"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-hidden-lines-contract"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",

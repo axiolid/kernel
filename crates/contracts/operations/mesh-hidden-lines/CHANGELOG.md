@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-25
+
 ### Added
 
 - `View::with_clips`, `View::clip_planes` and `MAX_CLIP_PLANES`: a view cut by up to eight planes at once.

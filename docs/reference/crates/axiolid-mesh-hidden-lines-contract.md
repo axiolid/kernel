@@ -8,7 +8,7 @@ Portable hidden-line drawing request, result, and conformance contract for trian
 
 | | |
 | --- | --- |
-| Latest release | 0.1.13 (2026-12-25) |
+| Latest release | 0.1.14 (2026-12-25) |
 | crates.io | [`axiolid-mesh-hidden-lines-contract`](https://crates.io/crates/axiolid-mesh-hidden-lines-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-hidden-lines` |
 | Layer | contracts (`contract.operation`) |
@@ -51,10 +51,17 @@ every answer is what it was.
 
 ## Changes
 
-Latest release, 0.1.13 (2026-12-25):
+Latest release, 0.1.14 (2026-12-25):
 
 ### Added
 
-- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
+- `View::with_clips`, `View::clip_planes` and `MAX_CLIP_PLANES`: a view cut by up to eight planes at once.
+  `max_clip_planes` on both provider traits says how many a provider takes; the default is what it said before.
+  `FaceSource::FurtherClipCap` and `CutLineSource::FurtherClipCap` name caps in planes after the first (#566).
+
+### Changed
+
+- `View::with_clip` takes the place of all planes set before.
+- `ClipConformanceSuite` draws between two planes where a provider claims two or more.
 
 Full history: [`crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md)

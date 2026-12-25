@@ -2919,6 +2919,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.19 - 2026-12-25
+
+### Added
+
+- Views cut by several clip planes go to providers that take as many, and caps are checked against the plane they
+  name (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
+
 ### 0.3.18 - 2026-12-24
 
 ### Added
@@ -4462,6 +4473,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-hidden-lines
+
+### 0.1.13 - 2026-12-25
+
+### Added
+
+- Hidden lines, cut lines and visible faces of views cut by several clip planes, such as a section box (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
 
 ### 0.1.12 - 2026-12-25
 
@@ -8546,6 +8567,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-hidden-lines-contract
+
+### 0.1.14 - 2026-12-25
+
+### Added
+
+- `View::with_clips`, `View::clip_planes` and `MAX_CLIP_PLANES`: a view cut by up to eight planes at once.
+  `max_clip_planes` on both provider traits says how many a provider takes; the default is what it said before.
+  `FaceSource::FurtherClipCap` and `CutLineSource::FurtherClipCap` name caps in planes after the first (#566).
+
+### Changed
+
+- `View::with_clip` takes the place of all planes set before.
+- `ClipConformanceSuite` draws between two planes where a provider claims two or more.
 
 ### 0.1.13 - 2026-12-25
 
