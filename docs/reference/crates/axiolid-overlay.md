@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.10 (2026-12-24) |
+| Latest release | 0.4.11 (2026-12-25) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -115,11 +115,13 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.10 (2026-12-24):
+Latest release, 0.4.11 (2026-12-25):
 
 ### Added
 
-- `OverlayOptions::keeping_small_rings`: rings with edges or an area below the tolerance are used as given instead of
-  refused (#564).
+- `weighted_straight_skeleton`: the straight skeleton of a polygon with holes whose edges move at speeds of
+  their own or stand still, which is the roof with a pitch or a gable for each edge (#572). `SkeletonError`
+  names speeds that are none, unlike neighbours on one line, parts no moving edge closes and faces that
+  are not one simple part.
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

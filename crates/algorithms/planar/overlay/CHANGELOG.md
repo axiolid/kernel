@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-25
+
 ### Added
 
 - `weighted_straight_skeleton`: the straight skeleton of a polygon with holes whose edges move at speeds of
