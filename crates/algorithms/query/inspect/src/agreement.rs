@@ -40,6 +40,17 @@
 //! then stands for all their prisms, and the pieces are the box's parts on its two
 //! sides.
 //!
+//! *Triangles the result kept.* Away from the cut a result has an operand's own
+//! triangles, corner for corner. In a box where all of its triangles are one
+//! operand's, that operand has no other there, and the boolean depends on none of
+//! the other operands that have a surface there, both winding numbers change
+//! together along any way through the box, or against each other where the triangles
+//! are turned round. So the bodies agree in all of it, prisms included, as soon as
+//! the operator says at the box's point what the result does, for either side of
+//! the operand's surface (#563). Here an operand's inside is where it winds round a
+//! point at all: that it winds once is only looked at where a box is cut into
+//! pieces.
+//!
 //! Which side of each surface a point is on is carried from box to box: along a
 //! segment inside a box only the triangles that meet the box can be crossed, and
 //! each crossing is decided by exact orientation signs.
@@ -99,7 +110,8 @@ pub enum AgreementError {
     /// The mesh does not close: some directed edge has no opposite.
     #[error("a mesh does not close")]
     Open,
-    /// An operand's surface winds round a point more than once, or backwards.
+    /// An operand's surface winds round a point more than once, or backwards,
+    /// where the result does not have its triangles.
     #[error("an operand is not the boundary of a body")]
     NotABody,
     /// The boolean has no end, as the union with a half-space has none.
@@ -213,6 +225,8 @@ pub fn boolean_agreement(
         .iter()
         .map(|f| f.spread)
         .fold((SLAB + FLAT) * reach, Scalar::max);
+    let result: Vec<[Point3; 3]> = triangles(result, middle).collect();
+    let (twins, kept) = twins(&result, &faces);
     let mut search = Search {
         expression,
         faces,
@@ -223,7 +237,9 @@ pub fn boolean_agreement(
                 Body::HalfSpace(point, outward) => Some((*point - middle, *outward)),
             })
             .collect(),
-        result: triangles(result, middle).collect(),
+        result,
+        twins,
+        kept,
         reach,
         distance,
         margin,
@@ -276,6 +292,39 @@ fn triangles(mesh: &TriMesh, middle: Point3) -> impl Iterator<Item = [Point3; 3]
         .0
         .iter()
         .map(move |t| t.map(|i| mesh.positions[i as usize] - middle))
+}
+
+/// Per triangle of `result` the operand's face with the same corners, one each,
+/// and whether it is wound the same way; and per face whether it has one.
+fn twins(result: &[[Point3; 3]], faces: &[Face]) -> (Vec<Option<(u32, bool)>>, Vec<bool>) {
+    let bits = |p: Point3| [p.x, p.y, p.z].map(|x| (x + 0.0).to_bits());
+    // From its least corner on, so that where a triangle starts does not matter.
+    let key = |[a, b, c]: [Point3; 3]| {
+        let k = [bits(a), bits(b), bits(c)];
+        let least = (0..3).min_by_key(|&i| k[i]).unwrap_or(0);
+        [k[least], k[(least + 1) % 3], k[(least + 2) % 3]]
+    };
+    let mut known: HashMap<[[u64; 3]; 3], Vec<u32>> = HashMap::new();
+    for (f, face) in faces.iter().enumerate() {
+        if let Some(corners) = face.corners {
+            known.entry(key(corners)).or_default().push(f as u32);
+        }
+    }
+    let mut kept = vec![false; faces.len()];
+    let mut take = |key: &[[u64; 3]; 3]| {
+        let face = known.get_mut(key)?.pop()?;
+        kept[face as usize] = true;
+        Some(face)
+    };
+    let twins = result
+        .iter()
+        .map(|&[a, b, c]| {
+            take(&key([a, b, c]))
+                .map(|f| (f, true))
+                .or_else(|| take(&key([a, c, b])).map(|f| (f, false)))
+        })
+        .collect();
+    (twins, kept)
 }
 
 enum Body<'a> {
@@ -691,6 +740,11 @@ struct Search {
     /// The half-spaces: a point of the plane and the outward normal.
     planes: Vec<Option<(Point3, Vec3)>>,
     result: Vec<[Point3; 3]>,
+    /// Per triangle of the result, the operand's that is the same one, and
+    /// whether it is wound the same way.
+    twins: Vec<Option<(u32, bool)>>,
+    /// Per operand's face, whether the result has it.
+    kept: Vec<bool>,
     reach: Scalar,
     /// The distance to be shown.
     distance: Scalar,
@@ -727,6 +781,9 @@ impl Search {
                             to_triangle(cell.centre, corners) + round <= self.distance
                         }))
             }) {
+                continue;
+            }
+            if self.settled(&cell) {
                 continue;
             }
             if let Some(plane) = self.flat(&cell) {
@@ -847,6 +904,73 @@ impl Search {
             self.judge(cell, piece)?;
         }
         Ok(true)
+    }
+
+    /// Whether the box is settled by what it holds: the result's surface there is
+    /// one operand's, triangle for triangle, or none, and the boolean depends on
+    /// no other operand there.
+    ///
+    /// Along any way through the box the winding number about the result then
+    /// changes with that operand's, by as much or by the opposite, so what the
+    /// two are at the box's point says what they are everywhere in it.
+    fn settled(&self, cell: &Cell) -> bool {
+        let mut shared: Option<(usize, bool)> = None;
+        for &t in &cell.result {
+            if !may_meet(self.result[t as usize], cell.centre, cell.half) {
+                continue;
+            }
+            let Some((face, same)) = self.twins[t as usize] else {
+                return false;
+            };
+            let this = (self.faces[face as usize].owner, same);
+            if *shared.get_or_insert(this) != this {
+                return false;
+            }
+        }
+        let mut others: Vec<usize> = Vec::new();
+        for &f in &cell.faces {
+            let face = &self.faces[f as usize];
+            let meets = match face.corners {
+                Some(corners) => may_meet(corners, cell.centre, cell.half),
+                None => face.meets(cell.centre, cell.half),
+            };
+            if !meets {
+                continue;
+            }
+            if shared.is_some_and(|(owner, _)| owner == face.owner) {
+                if !self.kept[f as usize] {
+                    return false;
+                }
+            } else if !others.contains(&face.owner) {
+                if others.len() == 4 {
+                    return false;
+                }
+                others.push(face.owner);
+            }
+        }
+        let anchor = &cell.anchor;
+        let mut inside: Vec<bool> = Vec::with_capacity(self.planes.len());
+        for (winding, plane) in anchor.bodies.iter().zip(&self.planes) {
+            inside.push(match plane {
+                Some((on, outward)) => (anchor.at - *on).dot(*outward) < 0.0,
+                None => *winding > 0,
+            });
+        }
+        let within: &[i32] = if shared.is_some() { &[0, 1] } else { &[0] };
+        within.iter().all(|&winding| {
+            let mut result = anchor.result;
+            if let Some((owner, same)) = shared {
+                let step = winding - anchor.bodies[owner];
+                result += if same { step } else { -step };
+                inside[owner] = winding > 0;
+            }
+            (0..1_u32 << others.len()).all(|choice| {
+                for (k, &owner) in others.iter().enumerate() {
+                    inside[owner] = choice >> k & 1 == 1;
+                }
+                result == i32::from(self.expression.holds(&inside))
+            })
+        })
     }
 
     /// How far round a box its triangles are looked for: as far as a flat area's
@@ -1102,6 +1226,8 @@ mod tests {
         };
         let search = Search {
             expression: Expression::Body(0),
+            twins: Vec::new(),
+            kept: vec![false; faces.len()],
             faces,
             planes: vec![None],
             result: Vec::new(),
@@ -1215,6 +1341,8 @@ mod tests {
     fn the_pieces_beside_a_prism_miss_nothing() {
         let mut noise = noise();
         let search = Search {
+            twins: Vec::new(),
+            kept: Vec::new(),
             expression: Expression::Body(0),
             faces: Vec::new(),
             planes: Vec::new(),

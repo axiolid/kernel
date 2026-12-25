@@ -18,6 +18,8 @@
 //!   meshes. Mesh and exact faces are all but coplanar, which once took a search to its cap.
 //! - **ruled** and **round**: a block of 2 m less a cylinder of 0.4 m through it, and less a
 //!   sphere of 0.5 m through its face (#563): long facets, and facets that bend both ways.
+//! - **crossing**: two cylinders of 0.5 m joined at 60 degrees (#563): trims that run across
+//!   the facets.
 //!
 //! Each case is validated before it is timed: the report must be one
 //! certified boolean bound within the request, beside its mesh-to-exact one
@@ -130,6 +132,24 @@ fn block_less(tool: Primitive, at: Vec3) -> (GeometryGraph, NodeId) {
     g.finish(cut)
 }
 
+/// Two cylinders whose axes cross at 60 degrees, as one.
+fn crossing() -> (GeometryGraph, NodeId) {
+    let mut g = Graph(GeometryGraphBuilder::new());
+    let (radius, height) = (0.5, 4.0);
+    let centred = Transform3::from_translation(Vec3::Z * -0.5 * height);
+    let mut pipe = |by: Transform3| {
+        let pipe = g.push(GeometryNode::Primitive(Primitive::Cylinder {
+            radius,
+            height,
+        }));
+        g.place(pipe, by * centred)
+    };
+    let upright = pipe(Transform3::IDENTITY);
+    let leaning = pipe(Transform3::from_rotation_x(std::f64::consts::FRAC_PI_3));
+    let joined = g.boolean(upright, leaning, BooleanOperator::Union);
+    g.finish(joined)
+}
+
 /// The wall with a round window, under a building placement.
 fn curved() -> (GeometryGraph, NodeId) {
     let building =
@@ -220,6 +240,7 @@ fn deviation_report(c: &mut Criterion) {
             REQUEST,
         ),
         ("round", block_less(ball, Vec3::X * 1.05), REQUEST),
+        ("crossing", crossing(), REQUEST),
         ("warped_flush", warped(0.0), 1.6e-5),
         ("warped_out", warped(3e-5), 1e-10),
     ] {

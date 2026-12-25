@@ -115,7 +115,8 @@ use axiolid_core::{Frame3, Point2, Point3, Scalar, Vec2, Vec3};
 use axiolid_mesh::TriMesh;
 use axiolid_surface::Surface;
 
-use super::{clip_half, inward_normal, widened, ExactFace};
+use super::{clip_half, followed_normals, widened, ExactFace};
+use crate::certify::{point_triangle_distance, Over};
 
 /// Cell evaluations the search may spend.
 const MAX_CELLS: usize = 1 << 17;
@@ -273,11 +274,180 @@ impl Ellipse {
     }
 }
 
+/// A surface with a closed-form foot: its frame, and its section there.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Section {
+    frame: Frame3,
+    shape: Shape,
+}
+
+impl Section {
+    /// `None` for a surface family or a frame without a closed-form foot.
+    pub(super) fn new(surface: &Surface) -> Option<Self> {
+        let line = |radius: Scalar, angle: Scalar| {
+            let (s, c) = angle.sin_cos();
+            // The generator is `(radius + v tan, v)`: the foot's height is
+            // `((rho - radius) tan + z) cos^2`.
+            Shape::Line {
+                n: Vec2::new(c, -s),
+                d: radius * c,
+                a: Vec2::new(s * c, c * c),
+                b: -radius * s * c,
+            }
+        };
+        let (frame, shape) = match surface {
+            Surface::Plane(p) => (p.frame, Shape::Plane),
+            Surface::Cylinder(c) => (c.frame, line(c.radius, 0.0)),
+            Surface::EllipticalCylinder(c) => (
+                c.frame,
+                Shape::Ellipse(Ellipse::new(c.semi_axis_x, c.semi_axis_y)?),
+            ),
+            Surface::Cone(c) if c.semi_angle.abs() < 0.5 * PI => {
+                (c.frame, line(c.radius, c.semi_angle))
+            }
+            Surface::Sphere(s) => (
+                s.frame,
+                Shape::Circle {
+                    centre: Vec2::ZERO,
+                    radius: s.radius,
+                },
+            ),
+            Surface::Torus(t) => (
+                t.frame,
+                Shape::Circle {
+                    centre: Vec2::new(t.major_radius, 0.0),
+                    radius: t.minor_radius,
+                },
+            ),
+            _ => return None,
+        };
+        orthonormal(&frame).then_some(Self { frame, shape })
+    }
+
+    /// `p` in the frame's coordinates.
+    fn local(&self, p: Point3) -> Vec3 {
+        let d = p - self.frame.origin;
+        Vec3::new(
+            d.dot(self.frame.x),
+            d.dot(self.frame.y),
+            d.dot(self.frame.z),
+        )
+    }
+
+    /// How far a local coordinate of `p` may be off.
+    fn rounding(&self, p: Point3) -> Scalar {
+        32.0 * Scalar::EPSILON * (p.abs().max_element() + self.frame.origin.abs().max_element())
+    }
+
+    /// How `triangle` lies over the surface ([`Over`]); `None` where its feet may
+    /// turn over or are not one each, and on a plane, which needs none.
+    ///
+    /// The feet keep the triangle's sense while its normal has a part along the
+    /// surface's at each of them. The surface's normal at the feet turns from that at
+    /// one corner by no more than the angle about the axis they span, and by the
+    /// curvature over their distance elsewhere.
+    pub(super) fn over(&self, triangle: &[Point3; 3]) -> Option<Over> {
+        let x = triangle.map(|p| self.local(p));
+        let rounding = triangle
+            .iter()
+            .map(|&p| self.rounding(p))
+            .fold(0.0, Scalar::max);
+        let flat = x.map(|p| Vec2::new(p.x, p.y));
+        // Off the axis, where all but a sphere fold.
+        let axis = separation(&flat);
+        let apart = |least: Scalar, distance: Scalar| {
+            let least = least - distance;
+            (least > 0.0).then(|| 1.0 / least)
+        };
+        let longest = [(0, 1), (1, 2), (2, 0)]
+            .map(|(i, j)| (x[i] - x[j]).length())
+            .into_iter()
+            .fold(0.0, Scalar::max);
+        let (distance, bend, turn, normal) = match self.shape {
+            Shape::Plane => return None,
+            Shape::Ellipse(ellipse) => {
+                let (distance, (from, to)) = ellipse.feet(&flat, rounding)?;
+                let (most, least) = (ellipse.axes.max_element(), ellipse.axes.min_element());
+                let bend = most / (least * least);
+                // Round the ellipse at its steepest.
+                let turn = bend * most * (to - from).abs();
+                let foot = ellipse.along(from);
+                (distance, bend, turn, Vec3::new(foot.y, -foot.x, 0.0))
+            }
+            Shape::Line { n, d, .. } => {
+                let (e, least) = axis?;
+                let distance = half_plane_hull(&x, axis)
+                    .iter()
+                    .map(|q| (n.dot(*q) - d).abs())
+                    .fold(0.0, Scalar::max);
+                let (from, to) = angles(&flat, e);
+                let around = flat[0].normalize();
+                let normal = Vec3::new(n.x * around.x, n.x * around.y, n.y);
+                (
+                    distance,
+                    apart(least, distance)?,
+                    n.x.abs() * (to - from),
+                    normal,
+                )
+            }
+            Shape::Circle { centre, radius } => {
+                let about: Vec<Vec2> = half_plane_hull(&x, axis)
+                    .iter()
+                    .map(|q| *q - centre)
+                    .collect();
+                let most = about.iter().map(|q| q.length()).fold(0.0, Scalar::max);
+                let ring = centre != Vec2::ZERO;
+                // A sphere's nearest point need not be looked for in the half-plane.
+                let least = if ring {
+                    axis?;
+                    separation(&about)?.1
+                } else {
+                    point_triangle_distance(Point3::ZERO, x)
+                };
+                let distance = (most - radius).max(radius - least);
+                let bend = if ring {
+                    (1.0 / radius).max(apart(centre.x - radius, 0.0)?)
+                } else {
+                    1.0 / radius
+                };
+                let out = flat[0].normalize_or_zero() * centre.x;
+                let normal = x[0] - Vec3::new(out.x, out.y, 0.0);
+                let stretched = 1.0 - bend * distance;
+                (distance, bend, bend * longest / stretched, normal)
+            }
+        };
+        let distance = distance + rounding;
+        let across = (x[1] - x[0]).cross(x[2] - x[0]);
+        let height = across.length() / longest;
+        // Well inside the surface's bend, where a foot is one.
+        if bend * distance > 0.25 || height <= 1e3 * rounding || !bend.is_finite() {
+            return None;
+        }
+        let lean = across.normalize().dot(normal.try_normalize()?);
+        (lean.abs() > turn + 8.0 * rounding / height).then_some(Over {
+            distance,
+            forward: lean > 0.0,
+            bend,
+        })
+    }
+}
+
+/// Points whose convex hull in the half-plane `(rho, z)` holds those of a triangle
+/// with the local corners `x`; `axis` is its [`separation`] from the axis.
+fn half_plane_hull(x: &[Vec3; 3], axis: Option<(Vec2, Scalar)>) -> Vec<Vec2> {
+    x.iter()
+        .flat_map(|p| {
+            let flat = Vec2::new(p.x, p.y);
+            let below = axis.map_or(0.0, |(e, _)| e.dot(flat));
+            [Vec2::new(flat.length(), p.z), Vec2::new(below, p.z)]
+        })
+        .collect()
+}
+
 /// An exact face with what its feet are found by.
 struct Foot<'f, 'a> {
     face: &'f ExactFace<'a>,
-    frame: Frame3,
-    shape: Shape,
+    section: Section,
     /// Each segment's unit normal on the polygon's side.
     inward: Vec<Vec2>,
     grid: SegmentGrid,
@@ -520,70 +690,13 @@ fn to_convex(p: Point2, k: &[Point2], scale: Vec2) -> Scalar {
 impl<'f, 'a> Foot<'f, 'a> {
     /// `None` for a surface family or a frame without a closed-form foot.
     fn new(face: &'f ExactFace<'a>) -> Option<Self> {
-        let line = |radius: Scalar, angle: Scalar| {
-            let (s, c) = angle.sin_cos();
-            // The generator is `(radius + v tan, v)`: the foot's height is
-            // `((rho - radius) tan + z) cos^2`.
-            Shape::Line {
-                n: Vec2::new(c, -s),
-                d: radius * c,
-                a: Vec2::new(s * c, c * c),
-                b: -radius * s * c,
-            }
-        };
-        let (frame, shape) = match face.surface {
-            Surface::Plane(p) => (p.frame, Shape::Plane),
-            Surface::Cylinder(c) => (c.frame, line(c.radius, 0.0)),
-            Surface::EllipticalCylinder(c) => (
-                c.frame,
-                Shape::Ellipse(Ellipse::new(c.semi_axis_x, c.semi_axis_y)?),
-            ),
-            Surface::Cone(c) if c.semi_angle.abs() < 0.5 * PI => {
-                (c.frame, line(c.radius, c.semi_angle))
-            }
-            Surface::Sphere(s) => (
-                s.frame,
-                Shape::Circle {
-                    centre: Vec2::ZERO,
-                    radius: s.radius,
-                },
-            ),
-            Surface::Torus(t) => (
-                t.frame,
-                Shape::Circle {
-                    centre: Vec2::new(t.major_radius, 0.0),
-                    radius: t.minor_radius,
-                },
-            ),
-            _ => return None,
-        };
-        if !orthonormal(&frame) {
-            return None;
-        }
+        let section = Section::new(face.surface)?;
         let domain = &face.domain;
         let bounds = face
             .oracle
             .bounds((domain.lo.x, domain.hi.x), (domain.lo.y, domain.hi.y))?;
         let segments = &domain.segments;
-        // A loop's segments follow each other and keep the polygon on one side
-        // of them; which side is only a guess the even-odd test confirms.
-        let mut inward: Vec<Vec2> = Vec::with_capacity(segments.len());
-        let mut left = true;
-        for (k, &[a, b]) in segments.iter().enumerate() {
-            let along = b - a;
-            let length = along.length();
-            let normal = if length > domain.slack {
-                Vec2::new(-along.y, along.x) / length
-            } else {
-                Vec2::ZERO
-            };
-            if normal != Vec2::ZERO
-                && (k == 0 || segments[k - 1][1] != a || inward[k - 1] == Vec2::ZERO)
-            {
-                left = inward_normal(segments, k).dot(normal) > 0.0;
-            }
-            inward.push(if left { normal } else { -normal });
-        }
+        let inward = followed_normals(segments, domain.slack);
         // The surface over the domain's box lies within the interpolation error
         // of a grid of it, so the grid's box grown by that holds the face.
         let (mut lo, mut hi) = (
@@ -607,8 +720,7 @@ impl<'f, 'a> Foot<'f, 'a> {
         let (lo, hi) = (lo - Point3::splat(sag), hi + Point3::splat(sag));
         Some(Self {
             face,
-            frame,
-            shape,
+            section,
             inward,
             grid: SegmentGrid::new(segments, domain.lo, domain.hi),
             scale: Vec2::new(bounds.du, bounds.dv),
@@ -617,30 +729,15 @@ impl<'f, 'a> Foot<'f, 'a> {
         })
     }
 
-    /// `p` in the frame's coordinates.
-    fn local(&self, p: Point3) -> Vec3 {
-        let d = p - self.frame.origin;
-        Vec3::new(
-            d.dot(self.frame.x),
-            d.dot(self.frame.y),
-            d.dot(self.frame.z),
-        )
-    }
-
-    /// How far a local coordinate of `p` may be off.
-    fn rounding(&self, p: Point3) -> Scalar {
-        32.0 * Scalar::EPSILON * (p.abs().max_element() + self.frame.origin.abs().max_element())
-    }
-
     /// The feet of `triangle`, `None` where they have no one range of
     /// parameters.
     fn feet(&self, triangle: &[Point3; 3]) -> Option<Feet> {
-        let x = triangle.map(|p| self.local(p));
+        let x = triangle.map(|p| self.section.local(p));
         let rounding = triangle
             .iter()
-            .map(|&p| self.rounding(p))
+            .map(|&p| self.section.rounding(p))
             .fold(0.0, Scalar::max);
-        if matches!(self.shape, Shape::Plane) {
+        if matches!(self.section.shape, Shape::Plane) {
             let distance = x.iter().map(|p| p.z.abs()).fold(0.0, Scalar::max);
             return Some(Feet {
                 distance: distance + rounding,
@@ -654,7 +751,7 @@ impl<'f, 'a> Foot<'f, 'a> {
             domain.lo + Point2::splat(domain.slack),
             domain.hi - Point2::splat(domain.slack),
         );
-        if let Shape::Ellipse(ellipse) = self.shape {
+        if let Shape::Ellipse(ellipse) = self.section.shape {
             let (distance, range) = ellipse.feet(&flat, rounding)?;
             let (v0, v1) = x
                 .iter()
@@ -674,16 +771,8 @@ impl<'f, 'a> Foot<'f, 'a> {
         }
         let axis = separation(&flat);
         // The half-plane hull of the triangle.
-        let hull: Vec<Vec2> = (0..3)
-            .flat_map(|i| {
-                let below = axis.map_or(0.0, |(e, _)| e.dot(flat[i]));
-                [
-                    Vec2::new(flat[i].length(), x[i].z),
-                    Vec2::new(below, x[i].z),
-                ]
-            })
-            .collect();
-        let (distance, v) = match self.shape {
+        let hull = half_plane_hull(&x, axis);
+        let (distance, v) = match self.section.shape {
             Shape::Plane | Shape::Ellipse(_) => return None,
             Shape::Line { n, d, a, b } => {
                 let distance = hull
@@ -832,7 +921,7 @@ impl<'f, 'a> Foot<'f, 'a> {
         let point = axiolid_reference::surface::evaluate(self.face.surface, on.x, on.y).ok()?;
         let far = triangle
             .iter()
-            .map(|p| p.distance(point) + self.rounding(*p))
+            .map(|p| p.distance(point) + self.section.rounding(*p))
             .fold(0.0, Scalar::max);
         let slack = 2.0 * domain.slack + domain.rounding;
         Some(far + slack * (self.scale.x + self.scale.y))
@@ -1053,7 +1142,11 @@ mod tests {
     use axiolid_core::{BooleanOperator, Frame2, Interval, Tolerance, Transform3};
     use axiolid_curve::{Circle2, Curve2, Line2};
     use axiolid_exact_compile_contract::ExactCompiler;
-    use axiolid_model::{GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation};
+    use axiolid_mesh_boolean_boolmesh::BoolmeshBoolean;
+    use axiolid_mesh_compile_contract::MeshCompiler;
+    use axiolid_model::{
+        GeometryGraph, GeometryGraphBuilder, GeometryNode, Instance, NodeId, SolidOperation,
+    };
     use axiolid_profile::{
         CircleProfile, Contour, ContourProfile, Profile, ProfileSegment, RectangleProfile,
     };
@@ -1135,9 +1228,23 @@ mod tests {
     /// wall with a round window, one with a round window cut obliquely, a box less
     /// a ball, less a cone and less a quarter of a ring, all placed off the axes.
     fn results() -> Vec<(&'static str, ExactBRep)> {
-        let options = ExecutionOptions::new(Tolerance::new(1e-6, 1e-9).unwrap())
+        let exact = |(name, graph, root): (_, GeometryGraph, NodeId)| {
+            let exact = ReferenceExactCompiler::new()
+                .compile_exact(&graph, root, &options())
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (name, exact)
+        };
+        graphs().into_iter().map(exact).collect()
+    }
+
+    fn options() -> ExecutionOptions {
+        ExecutionOptions::new(Tolerance::new(1e-6, 1e-9).unwrap())
             .with_chord_error(1e-3)
-            .unwrap();
+            .unwrap()
+    }
+
+    /// The graphs of [`results`].
+    fn graphs() -> Vec<(&'static str, GeometryGraph, NodeId)> {
         let place = Transform3::from_translation(Vec3::new(4.0, -7.0, 2.0))
             * Transform3::from_rotation_z(0.7)
             * Transform3::from_rotation_x(0.3);
@@ -1232,13 +1339,176 @@ mod tests {
                         operator: BooleanOperator::Difference,
                     }),
                 );
-                let graph = g.finish(vec![root]).unwrap();
-                let exact = ReferenceExactCompiler::new()
-                    .compile_exact(&graph, root, &options)
-                    .unwrap_or_else(|e| panic!("{name}: {e}"));
-                (name, exact)
+                (name, g.finish(vec![root]).unwrap(), root)
             })
             .collect()
+    }
+
+    /// Numbers in `0..1`, the same every run.
+    fn noise(mut state: u64) -> impl FnMut() -> Scalar {
+        move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as Scalar / (1_u64 << 53) as Scalar
+        }
+    }
+
+    /// A triangle said to lie over a surface does: its points are no further from
+    /// it than said, and their feet move with them, never against, so that no
+    /// triangle of feet is turned round.
+    #[test]
+    fn triangles_over_a_surface_keep_their_sense() {
+        let mut random = noise(0x9e37_79b9_7f4a_7c15);
+        for (name, exact) in results() {
+            let faces = super::super::exact_faces(&exact, 1e-3, 0.0).unwrap();
+            let curved: Vec<_> = faces.iter().filter(|f| !f.domain.affine).collect();
+            assert!(!curved.is_empty(), "{name}");
+            let (mut over, mut not, mut tight) = (0, 0, 0);
+            for face in curved {
+                let section = Section::new(face.surface).unwrap();
+                let (lo, hi) = (face.domain.lo, face.domain.hi);
+                let at = |p: Point2| {
+                    axiolid_reference::surface::evaluate(face.surface, p.x, p.y).unwrap()
+                };
+                let normal =
+                    |p: Point2| axiolid_reference::surface::normal(face.surface, p.x, p.y).unwrap();
+                for _ in 0..4000 {
+                    // Corners about the surface, near each other, some of them off it.
+                    let size = 10f64.powf(-3.0 * random());
+                    let middle = lo + (hi - lo) * Vec2::new(random(), random());
+                    let mut corner = || {
+                        let by = Vec2::new(random() - 0.5, random() - 0.5) * size;
+                        let p = (middle + (hi - lo) * by).clamp(lo, hi);
+                        at(p) + normal(p) * (random() - 0.5) * size * 0.1
+                    };
+                    let t = [corner(), corner(), corner()];
+                    let Some(known) = section.over(&t) else {
+                        not += 1;
+                        continue;
+                    };
+                    over += 1;
+                    let wound = (t[1] - t[0]).cross(t[2] - t[0]);
+                    let mut most: Scalar = 0.0;
+                    for _ in 0..12 {
+                        let (mut u, mut v) = (random(), random());
+                        if u + v > 1.0 {
+                            (u, v) = (1.0 - u, 1.0 - v);
+                        }
+                        let x = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
+                        // Its foot: the partials of these surfaces are orthogonal.
+                        let mut foot = middle;
+                        for _ in 0..60 {
+                            let (du, dv) =
+                                axiolid_reference::surface::partials(face.surface, foot.x, foot.y)
+                                    .unwrap();
+                            let off = x - at(foot);
+                            foot += Vec2::new(
+                                off.dot(du) / du.length_squared(),
+                                off.dot(dv) / dv.length_squared(),
+                            );
+                        }
+                        most = most.max(at(foot).distance(x));
+                        let sense = normal(foot).dot(wound) > 0.0;
+                        assert_eq!(sense, known.forward, "{name}: {t:?} at {x}");
+                    }
+                    assert!(most <= known.distance, "{name}: {most} {known:?}");
+                    tight += usize::from(known.distance < 1.5 * most + 1e-6);
+                }
+            }
+            assert!(over > 500 && not > 200, "{name}: {over} {not}");
+            assert!(tight * 2 > over, "{name}: {tight} of {over}");
+        }
+    }
+
+    /// Whatever is wrong with a mesh, no point of the exact faces is further from it
+    /// than the bound: with triangles taken out or turned round, a corner moved, or
+    /// torn along an edge. The mesh as made settles within the budget.
+    #[test]
+    fn a_bound_holds_over_a_damaged_mesh() {
+        let budget = 1e-3;
+        let mut random = noise(0x2545_f491_4f6c_dd1d);
+        for (name, graph, root) in graphs() {
+            let mesh = crate::ReferenceMeshCompiler::new(BoolmeshBoolean::new())
+                .compile_mesh_reported(&graph, root, &options())
+                .unwrap()
+                .mesh;
+            let exact = ReferenceExactCompiler::new()
+                .compile_exact(&graph, root, &options())
+                .unwrap();
+            let faces = super::super::exact_faces(&exact, budget, 0.0).unwrap();
+            let mut points: Vec<Point3> = Vec::new();
+            for face in faces.iter().filter(|f| !f.domain.affine) {
+                let (lo, hi) = (face.domain.lo, face.domain.hi);
+                for i in 0..70 {
+                    for j in 0..70 {
+                        let step = Vec2::new(i.into(), j.into()) + Vec2::splat(0.5);
+                        let p = lo + (hi - lo) * step / 70.0;
+                        if face.domain.inside(p) {
+                            points.push(
+                                axiolid_reference::surface::evaluate(face.surface, p.x, p.y)
+                                    .unwrap(),
+                            );
+                        }
+                    }
+                }
+            }
+            // A triangle over a curved face: near one of the points.
+            let near = |mesh: &TriMesh, at: Point3| {
+                let distance = |t: usize| {
+                    let t = [0, 1, 2].map(|k| mesh.positions[mesh.indices[3 * t + k] as usize]);
+                    point_triangle_distance(at, t)
+                };
+                (0..mesh.indices.len() / 3)
+                    .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+                    .unwrap()
+            };
+            let mut worse = 0;
+            for case in 0..25 {
+                let mut hurt = mesh.clone();
+                let at = points[(random() * points.len() as Scalar) as usize];
+                let t = near(&hurt, at);
+                match case % 5 {
+                    // As made; then a hole, a small and a larger one.
+                    0 => {}
+                    1 => drop(hurt.indices.drain(3 * t..3 * t + 3)),
+                    2 => {
+                        for _ in 0..6 {
+                            let t = near(&hurt, at);
+                            hurt.indices.drain(3 * t..3 * t + 3);
+                        }
+                    }
+                    // A corner pushed off the surface.
+                    3 => {
+                        let i = hurt.indices[3 * t] as usize;
+                        let by = Vec3::new(random(), random(), random()) - Vec3::splat(0.5);
+                        hurt.positions[i] += by * 0.02 * random();
+                    }
+                    // Turned round, and torn from its neighbours.
+                    _ => {
+                        hurt.indices.swap(3 * t, 3 * t + 1);
+                        for k in 0..3 {
+                            let p = hurt.positions[hurt.indices[3 * t + k] as usize];
+                            hurt.indices[3 * t + k] = hurt.positions.len() as u32;
+                            hurt.positions.push(p + Vec3::splat(0.004 * random()));
+                        }
+                    }
+                }
+                let bound = super::super::measure_faces(&faces, &hurt, budget, budget, 0.0);
+                let bound = bound.unwrap_or_else(|e| panic!("{name} {case}: {e}"));
+                let index = crate::certify::TriangleIndex::new(&hurt).unwrap();
+                let most = points
+                    .iter()
+                    .map(|&p| index.nearest(p))
+                    .fold(0.0, Scalar::max);
+                assert!(most <= bound, "{name} {case}: {most} above {bound}");
+                if case % 5 == 0 {
+                    assert!(bound <= budget, "{name}: {bound}");
+                }
+                worse += usize::from(most > budget);
+            }
+            assert!(worse >= 5, "{name}: {worse}");
+        }
     }
 
     /// The distance from `x` to a face, by brute force: the nearest of a grid

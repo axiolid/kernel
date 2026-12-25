@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- `boolean_agreement` takes a box where the result has an operand's own triangles, and no other operand matters, as
+  settled by one point. Away from the cut that is nearly all of it: a block less a sphere takes 0.3 s instead of 3.9 s, and
+  a slab less a torus of 72,000 triangles, which ran out of work, 1.8 s (#563). Where a result has an operand's triangles
+  it is no longer looked at whether that operand winds round its points once.
+
 ## [0.3.16] - 2026-12-24
 
 ### Changed
