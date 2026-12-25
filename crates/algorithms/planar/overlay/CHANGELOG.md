@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-25
+
 ### Fixed
 
 - Whether a corner touches an edge is asked of its distance to the edge, as documented. The distance times the edge's

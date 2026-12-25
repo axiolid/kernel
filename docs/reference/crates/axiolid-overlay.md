@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.12 (2026-12-25) |
+| Latest release | 0.4.13 (2026-12-25) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -119,12 +119,14 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.12 (2026-12-25):
+Latest release, 0.4.13 (2026-12-25):
 
-### Added
+### Fixed
 
-- `arrange_curves`: the arrangement of any segments and circular arcs in the plane, its vertices, edges and faces decided
-  exactly, touching and overlapping curves included, with the input curves each edge comes from, `locate` for a point
-  and the area of a face (#157).
+- Whether a corner touches an edge is asked of its distance to the edge, as documented. The distance times the edge's
+  length was compared with the tolerance, so `union_soup`, `overlay` and `Region::new` refused strips a few micrometres
+  long as `SelfIntersection` though their sides lay far beyond the tolerance from each other (#578). The same rule now
+  sees a corner within the tolerance of an edge longer than a metre, which it missed: such a ring is
+  refused as an operand, and settled in an output.
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

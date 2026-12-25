@@ -436,10 +436,10 @@
       "description": "Deterministic validated planar overlay contract",
       "layer": "algorithms",
       "path": "crates/algorithms/planar/overlay",
-      "released": "0.4.12",
+      "released": "0.4.13",
       "released_date": "2026-12-25",
       "role": "algorithm.planar",
-      "version": "0.4.12"
+      "version": "0.4.13"
     },
     "axiolid-pointcloud": {
       "description": "Portable point-sampled geometry values with optional per-point channels.",
