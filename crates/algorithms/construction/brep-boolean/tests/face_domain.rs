@@ -6,6 +6,8 @@
 //! tried only further away from the domain and read as outside -- a region
 //! of the ring below classified outside the ring, and the boolean dropped it.
 
+mod common;
+
 use axiolid_brep_boolean::boolean;
 use axiolid_construct::extrude::extrude_profile_exact;
 use axiolid_construct::revolve_exact::revolve_profile_exact;
@@ -108,4 +110,46 @@ fn a_wall_is_whole_across_its_seam() {
         }
     }
     assert_eq!(walls, 3);
+}
+
+#[test]
+fn a_symmetric_arch_is_not_cut_off_at_its_feet() {
+    // The walls of a box end in arches whose tops lie right in their middles.
+    let rise = |h: [f64; 4]| h.to_vec();
+    let heights = [
+        rise([1.0, 2.0, 2.0, 1.0]),
+        rise([2.0, 3.0, 3.0, 2.0]),
+        rise([2.0, 3.0, 3.0, 2.0]),
+        rise([1.0, 2.0, 2.0, 1.0]),
+    ];
+    let body = common::spline_box_grid(Vec3::ZERO, 3.0, &heights);
+    let topology = body.topology();
+    let mut walls = 0;
+    for (index, face) in topology.faces().iter().enumerate() {
+        let Surface::Plane(plane) = &body.surfaces()[face.surface.unwrap().index()] else {
+            continue;
+        };
+        if plane.frame.z.z.abs() > 0.5 {
+            continue;
+        }
+        walls += 1;
+        let id = topology.face_id_at(index).unwrap();
+        let domain = FaceDomain::new(&body, id, Tolerance::METRE)
+            .unwrap()
+            .expect("classifiable");
+        assert!(
+            (domain.bounds().1.y - 1.75).abs() < 1e-12,
+            "{:?}",
+            domain.bounds()
+        );
+        for k in 1..40 {
+            let x = f64::from(k) / 40.0;
+            let top = 1.0 + 3.0 * x * (1.0 - x);
+            for (v, inside) in [(top - 1e-4, true), (top + 1e-4, false)] {
+                let at = domain.contains(Point2::new(3.0 * x, v)).unwrap();
+                assert_eq!(at, Some(inside), "{index}: {x} {v}");
+            }
+        }
+    }
+    assert_eq!(walls, 4);
 }

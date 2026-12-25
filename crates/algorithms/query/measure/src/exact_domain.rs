@@ -458,6 +458,11 @@ fn scanned_turns(curve: &Curve2, lo: Scalar, hi: Scalar) -> Option<Vec<Scalar>> 
             lo + (hi - lo) * i as Scalar / n as Scalar
         };
         let now = d(t)?;
+        if i < n && (now.x == 0.0 || now.y == 0.0) {
+            // A turn right on a sample, as at the middle of a symmetric arch.
+            // Where there is none, a break more changes nothing.
+            out.push(t);
+        }
         for axis in 0..2 {
             let (a, b) = (previous.1[axis], now[axis]);
             if (a < 0.0) != (b < 0.0) && a != 0.0 && b != 0.0 {

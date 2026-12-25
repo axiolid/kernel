@@ -13,6 +13,8 @@ caret rule for `0.x` versions.
 
 - `FaceDomain::contains` answered `Some(false)` for a point within rounding of the seam of a face that
   goes all the way round, as the wall of a pin does (#570).
+- `FaceDomain` cut a face off below an edge that turns right in the middle of its B-spline or lifted pcurve, as a
+  symmetric arch does: its bounds and the points it held were wrong there (#569).
 
 ## [0.3.22] - 2026-12-24
 
