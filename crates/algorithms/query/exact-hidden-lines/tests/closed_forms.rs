@@ -307,7 +307,7 @@ fn a_polyline_stays_within_its_tolerance() {
     let view = view_from(Vec3::new(0.4, 0.2, 1.0), 0.0);
     let d = draw(&[ring(2.0, 0.5)], Vec3::new(0.4, 0.2, 1.0));
     let piece = &d.pieces[0];
-    assert!(matches!(piece.curve, DrawnCurve::TorusContour(_)));
+    assert!(matches!(piece.curve, DrawnCurve::Torus(_)));
     for tolerance in [1e-2, 1e-4] {
         let line = piece.polyline(&view, tolerance).unwrap();
         for k in 0..500 {
@@ -356,13 +356,13 @@ fn what_cannot_be_drawn_is_refused_by_name() {
     assert!(matches!(e, ExactDrawingError::Invalid(_)), "{e}");
     let e = refused(&[b[0], b[0]], &view, options());
     assert!(matches!(e, ExactDrawingError::Invalid(_)), "{e}");
-    let mut skew = view;
+    let mut skew = view.clone();
     skew.frame.x *= 1.1;
     assert!(matches!(
         refused(&b, &skew, options()),
         ExactDrawingError::Invalid(_)
     ));
-    let mut mirrored = view;
+    let mut mirrored = view.clone();
     mirrored.frame.x = -mirrored.frame.x;
     assert!(matches!(
         refused(&b, &mirrored, options()),
