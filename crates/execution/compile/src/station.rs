@@ -277,6 +277,7 @@ mod accuracy;
 mod basis;
 mod bound;
 mod exact;
+mod meeting;
 mod seam;
 mod selector;
 mod trim;
@@ -1269,6 +1270,7 @@ pub(crate) fn stationed_spine_bounded(
     }
     let bound = settle(&law, profile, fold, &samples, &rows)?;
     let mesh = loft_tapered(&rings[0], &rings[rings.len() - 1], &stations)?;
+    meeting::refuse_meeting(&mesh, rows[0].len(), &samples)?;
     Ok((mesh, bound))
 }
 
@@ -1889,6 +1891,7 @@ pub(crate) fn sectioned_surface(
     }
     let mesh = TriMesh::new(positions, indices);
     reject_degenerate(&mesh, options.tolerance())?;
+    meeting::refuse_meeting(&mesh, count, &samples)?;
     Ok((mesh, bound))
 }
 

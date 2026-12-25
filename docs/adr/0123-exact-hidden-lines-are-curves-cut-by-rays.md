@@ -51,6 +51,53 @@ surfaces, within a stated tolerance.** The crate is
   conformance suite and a registry, once a second need shows what the two
   drawings should share.
 
+### Amendment: perspective, planes and crossing bodies (#570)
+
+- **The view means what the mesh view means** (ADR 0107, ADR 0122): an eye at
+  the frame's origin with a near depth below zero, near and far depths and clip
+  planes that keep a closed side, caps on solids that the near depth and the
+  clip planes cut, none at the far depth or the border of the region. It is a
+  type of its own, as the decision above keeps the leaf apart; the two merge if
+  the drawing joins `application`.
+- **Curves are cut in space before they are mapped.** What is left is at the
+  near depth or beyond, so a chord bound in space gives one in the image, and
+  one over the distance is affine along the image of a chord.
+- **Contours from an eye** are rulings, a circle on a sphere, and on a torus
+  the solutions of `A cos v + B sin v = C` with `A` linear in the cosine of the
+  angle round the axis. A plane's cut of a torus solves the same equation, so
+  both are one curve type. Its parameter is chosen so that the curve is smooth
+  where it turns back round the axis, which the torus sections of
+  `axiolid-curve` (ADR 0076) are not: those end there and have no chord bound
+  at their ends.
+- **Cuts are drawn**, as a drawing of a cut body without the outline of its cap
+  is not whole: lines, circles, ellipses, the torus curve, and hyperbolas and
+  parabolas on a cone by the angle round its axis.
+- **A cap hides by one question**: a ray leaves the convex part of space the
+  view keeps at one point, and it is hidden there if that point is in a solid,
+  which odd-parity rays decide. Whether a body is solid is read from its
+  topology, not asked of the caller, since an exact B-rep says so itself.
+- **Crossings are opt-in**, because `section_edges` can refuse a pair of bodies
+  the rest of the drawing has no trouble with. The crate depends on
+  `axiolid-brep-boolean` for them.
+
+Checked against rays through the bodies' distances cut by the planes, against
+drawings of bodies cut or joined beforehand, and a mutation probe.
+
+### Amendment: B-spline surfaces (#569)
+
+- **A contour is the zero set of one polynomial on each Bezier patch**, so the
+  tracer of ADR 0077 finds all of it: with the homogeneous point `(A, w)`, of
+  `d . (w A_u x A_v + w_u A_v x A + w_v A x A_u)` for a direction and of
+  `A . (A_u x A_v)`, with `A` from the eye, for an eye.
+- **Rays are asked by the thousand and mostly graze**, since every point of a
+  contour looks along the surface. The certified intersections of
+  `axiolid-nurbs` refuse a touch, so `SurfaceRays` reads a fold of the map from
+  parameters to the plane across the ray as a parabola, and its top says
+  whether the ray crosses twice, touches or passes by. It is numerical, not
+  certified, as every ray here.
+- **What the surface has no equation for is asked by its nearest point**:
+  distance, normal and parameters.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -73,17 +120,17 @@ surfaces, within a stated tolerance.** The crate is
 **Negative / costs**
 
 - Changes of visibility are placed within a tolerance, not exactly.
-- Bodies with a B-spline surface are refused whole.
+- Bodies with a B-spline surface that has a crease are refused whole.
 
 **Follow-ups / risks to watch**
 
-- Contours of B-spline surfaces, perspective views, clip planes, and the lines
-  in which overlapping bodies cross: separate issues.
+- A contour that crosses itself in a view, on a B-spline surface, may be
+  refused as not regular.
 
 ## Relation to existing code
 
-- `crates/algorithms/query/exact-hidden-lines`: `contour.rs` (torus), `shape.rs`
-  (surfaces and rays), `track.rs` (image meetings), `scene.rs` (edges, contours),
+- `crates/algorithms/query/exact-hidden-lines`: `curves.rs` (tori and cones),
+  `lens.rs` (views and planes), `shape.rs` (surfaces and rays), `track.rs` (image meetings), `scene.rs` (edges, contours),
   `draw.rs` (visibility).
 - `crates/algorithms/query/measure/src/exact_domain.rs`: `FaceDomain`.
 - `crates/algorithms/parametric/evaluate/src/bound.rs`: `chord_bound3`.

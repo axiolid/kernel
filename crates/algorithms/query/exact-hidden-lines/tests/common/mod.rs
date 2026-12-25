@@ -2,6 +2,8 @@
 //! code with the drawing.
 #![allow(dead_code)]
 
+pub mod roof;
+
 use axiolid_brep::ExactBRep;
 use axiolid_brep_boolean::boolean;
 use axiolid_construct::extrude::extrude_profile_exact;
@@ -11,7 +13,7 @@ use axiolid_core::{
     Vec3,
 };
 use axiolid_curve::{Circle2, Curve2, Line2};
-use axiolid_exact_hidden_lines::ExactView;
+use axiolid_exact_hidden_lines::{ExactProjection, ExactView};
 use axiolid_profile::{
     CircleProfile, Contour, ContourProfile, EllipseProfile, Profile, ProfileSegment,
     RectangleProfile,
@@ -249,6 +251,32 @@ pub fn view_from(toward: Vec3, roll: f64) -> ExactView {
     })
 }
 
+/// The view from an eye toward a point, turned about that by `roll`.
+pub fn view_at(eye: Vec3, target: Vec3, roll: f64, near: f64) -> ExactView {
+    let mut frame = view_from(eye - target, roll).frame;
+    frame.origin = eye;
+    ExactView::perspective(frame, near)
+}
+
+/// How far a point is beyond the planes that cut solids in a view.
+pub fn beyond(view: &ExactView, p: Vec3) -> f64 {
+    let f = view.frame;
+    let near = view.near.map(|n| (p - f.origin).dot(f.z) - n);
+    let clips = view
+        .clips
+        .iter()
+        .map(|c| (p - c.point).dot(c.normal.normalize()));
+    clips.chain(near).fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// The unit direction from a point to the viewer.
+pub fn toward(view: &ExactView, p: Vec3) -> Vec3 {
+    match view.projection {
+        ExactProjection::Perspective => (view.frame.origin - p).normalize(),
+        _ => view.frame.z,
+    }
+}
+
 /// The least field value met going from `p` along `toward`, from `skip` on.
 pub fn least_ahead(field: &dyn Fn(Vec3) -> f64, p: Vec3, toward: Vec3, skip: f64) -> f64 {
     let (mut s, mut least) = (skip, f64::INFINITY);
@@ -260,16 +288,20 @@ pub fn least_ahead(field: &dyn Fn(Vec3) -> f64, p: Vec3, toward: Vec3, skip: f64
     least
 }
 
-/// The depth of the first point met coming from the viewer.
+/// How far the first point met lies behind the viewer's end of a ray.
 pub fn front(field: &dyn Fn(Vec3) -> f64, view: &ExactView, x: f64, y: f64) -> Option<f64> {
     let f = view.frame;
-    let mut w = 15.0;
-    while w > -15.0 {
-        let d = field(f.origin + f.x * x + f.y * y + f.z * w);
+    let (from, along) = match view.projection {
+        ExactProjection::Perspective => (f.origin, (f.x * x + f.y * y - f.z).normalize()),
+        _ => (f.origin + f.x * x + f.y * y + f.z * 15.0, -f.z),
+    };
+    let mut s = 0.0;
+    while s < 30.0 {
+        let d = field(from + along * s);
         if d <= 1e-7 {
-            return Some(w);
+            return Some(s);
         }
-        w -= d.max(1e-6);
+        s += d.max(1e-6);
     }
     None
 }

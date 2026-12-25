@@ -2211,7 +2211,7 @@ run on the outer side of an ellipse was reported unbounded too.
   compiler do not orient by the sign of `F`. Accepting such a run as a
   reversed solid would be additive.
 - **Still local** (#407 part 2): a run that meets itself far away is not
-  detected. Chains have no frame law (#438, #394); once they do, their jets
+  detected here (since 2026-12-25 its mesh is asked, see the end). Chains have no frame law (#438, #394); once they do, their jets
   enter `rates` with no change to the decision.
 
 | Option | Why not |
@@ -2260,3 +2260,23 @@ run of sections, a placement or a fold along them stayed unbounded by name.
   In `axiolid-mesh-compile` a deck under `intrinsic(4, 0.01, clothoid(0, 1/300, 60))` and a
   canted one over a chain are certified and the exact solids stay within their bounds.
 - **Probe.** `scripts/probe_tabled_frames_mutants.py`.
+
+## Amendment 2026-12-25: a run may not meet itself far away (#407 part 2)
+
+The fold check is local, so a run more than once round on the flat, a ramp that
+does not rise by its own height in a turn, or a later leg through an earlier one
+passed it and became a body with walls through each other.
+
+- **Decided on the mesh, exactly.** After the loft, any two triangles that meet
+  and belong to rows of sections that do not follow each other refuse the run as
+  invalid input, by the distances of both parts (`station/meeting.rs`,
+  `axiolid_heal::self_intersections`). Solids and both kinds of sheet alike.
+- **The exact compiler needs no check**: its runs are straight or go at most once
+  round a circle.
+- **Within the chord error.** Legs that pass closer than it may be refused though
+  the exact run just clears itself: their mesh would be no solid.
+- **Not refused:** a run that ends where it starts. Its caps lie back to back in
+  one plane but for rounding, and rounding is not asked to tell a closed ring
+  from one that stops short.
+- **Rejected:** a certified distance between the exact legs. The mesh of a run
+  that clears itself by less than its chord error would still have to be refused.

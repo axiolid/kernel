@@ -29,6 +29,7 @@ mod certified_surface_inversion;
 mod certified_surface_projection;
 mod certified_surface_surface_intersection;
 mod conic_roots;
+mod contour;
 mod curve_analysis;
 mod curve_projection;
 mod curve_tower;
@@ -54,6 +55,7 @@ mod pair_trace;
 mod periodic;
 mod periodic_surface;
 mod projection;
+mod rays;
 mod revolution_profile;
 mod root_chain;
 mod ruled_section;
@@ -104,6 +106,7 @@ pub use certified_surface_surface_intersection::{
     CertifiedSurfaceSurfaceIntersectionOptions, SurfaceSurfaceParameterBox,
     SurfaceSurfaceTraceEndpoint3, TransverseSurfaceSurfaceTrace3,
 };
+pub use contour::{surface_contours, Viewer};
 pub use curve_analysis::{analyze_curve2, analyze_curve3, CurveDifferential2, CurveDifferential3};
 pub use curve_projection::{project_curve2, project_curve3};
 pub use degree::{
@@ -139,6 +142,7 @@ pub use periodic_surface::PeriodicBSplineSurface;
 pub use projection::{
     CurveProjection2, CurveProjection3, ProjectionOptions, ProjectionStatus, SurfaceProjection,
 };
+pub use rays::{NearestPoint, SurfaceHit, SurfaceRays};
 pub use section_curves::{
     section_curve_curve_intersection2, section_curve_curve_intersection3, CurveCurveHit,
 };

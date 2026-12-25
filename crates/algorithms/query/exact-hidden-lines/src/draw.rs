@@ -2,7 +2,8 @@
 
 use axiolid_core::{Interval, Point3, Scalar, Vec3};
 
-use crate::scene::{roots, split, unique, Line, Scene, TANGENT};
+use crate::lens::Side;
+use crate::scene::{places, roots, split, unique, Line, Place, Scene, TANGENT};
 use crate::track::{off_segment, Budget, Meets};
 use crate::{
     DrawnBody, DrawnPiece, ExactDrawing, ExactDrawingError, ExactDrawingEvidence,
@@ -36,6 +37,8 @@ pub fn hidden_lines(
                 evidence.point_edges += usize::from(line.point);
             }
             PieceSource::Contour(_) => evidence.contours += 1,
+            PieceSource::Cut { .. } | PieceSource::CapEdge { .. } => evidence.cuts += 1,
+            PieceSource::Crossing { .. } => evidence.crossings += 1,
         }
     }
     let mut pieces = Vec::new();
@@ -51,7 +54,14 @@ pub fn hidden_lines(
         let mut bisected = 0;
         let line = &scene.lines[k];
         let ask = |t: Scalar| scene.seen(line, line.track.curve.at(t)?);
-        let parts = split(&line.track, cuts, &ask, &mut budget, &mut bisected)?;
+        let parts = split(
+            &line.track,
+            cuts,
+            &ask,
+            &mut budget,
+            scene.joint,
+            &mut bisected,
+        )?;
         let parts = scene.absorb(line, parts, &mut evidence.absorbed)?;
         for (from, to, visible) in parts {
             if visible || options.hidden {
@@ -72,7 +82,7 @@ pub fn hidden_lines(
     pieces.sort_by_key(order);
     evidence.bisected = scene.bisected;
     Ok(ExactDrawing {
-        view: *view,
+        view: view.clone(),
         pieces,
         evidence,
     })
@@ -119,7 +129,7 @@ impl Scene<'_> {
         let line = &self.lines[k];
         let mut out = line.events.clone();
         let meets = Meets {
-            view: &self.view,
+            lens: &self.lens,
             reach: self.tolerance,
         };
         for (j, other) in self.lines.iter().enumerate() {
@@ -133,34 +143,35 @@ impl Scene<'_> {
         }
         // Bodies may overlap: a line goes through a face of another.
         for face in &self.faces {
-            if face.body == line.body || !line.image.meets(&face.image, self.tolerance) {
+            let own = face.body == line.body || Some(face.body) == line.other;
+            if own || !line.image.meets(&face.image, self.tolerance) {
                 continue;
             }
             self.budget.step()?;
             let track = &line.track;
             let off = |t| Ok(face.shape.distance(track.curve.at(t)?));
-            let samples = 32.max(2 * line.spans.len());
-            out.extend(roots(&off, (track.from, track.to), samples, self.grain)?);
+            let places = places(line.spans.iter().map(|s| s.t), 32, 2);
+            out.extend(roots(&off, &places, self.grain)?);
         }
         Ok(out)
     }
 
     /// Whether nothing lies in front of a point of a line.
     fn seen(&self, line: &Line, p: Point3) -> Result<bool, ExactDrawingError> {
-        let toward = self.view.frame.z;
-        let image = self.view.map(p);
+        let toward = self.lens.toward(p);
+        let image = self.lens.image(p);
         for (k, face) in self.faces.iter().enumerate() {
-            if !face.image.holds(image, self.grain) {
+            if !face.image.holds(image, self.image_grain) {
                 continue;
             }
             let own = line.faces.contains(&k);
-            let mut hits = face.shape.hits(p, toward, self.grain);
+            let mut hits = face.shape.hits(p, toward, self.grain)?;
             // Hits the point itself is: it lies on the face there.
             let middle = |from: Scalar, to: Scalar| 0.5 * (from + to);
             // An edge lies on its faces within what the body was made to; a
             // contour is computed on its surface.
-            let edge = matches!(line.source, PieceSource::Edge(_));
-            let slack = if own && edge {
+            let contour = matches!(line.source, PieceSource::Contour(_));
+            let slack = if own && !contour {
                 self.tolerance
             } else {
                 self.grain
@@ -189,7 +200,14 @@ impl Scene<'_> {
                     continue;
                 }
                 let s = middle(hit.from.max(self.tolerance), hit.to);
-                let uv = face.shape.parameters(p + toward * s);
+                let q = p + toward * s;
+                // A ray that leaves at a flat angle is soon beyond the plane,
+                // though long within the tolerance of it.
+                let out = |s: &Side| s.beyond(q) > s.beyond(p).max(self.grain);
+                if self.sides.iter().any(out) {
+                    continue;
+                }
+                let uv = hit.uv.unwrap_or_else(|| face.shape.parameters(q));
                 let held = face
                     .domain
                     .contains(uv)
@@ -200,11 +218,14 @@ impl Scene<'_> {
                 }
             }
         }
-        // A ray that runs in a face seen edge-on meets the face's edges.
+        if self.under_cap(line, p, toward)? {
+            return Ok(false);
+        }
+        // A ray that runs in a face seen edge-on meets the lines round it.
         for other in &self.lines {
-            if matches!(other.source, PieceSource::Edge(_))
+            if matches!(other.source, PieceSource::Edge(_) | PieceSource::Cut { .. })
                 && !other.faces.is_empty()
-                && other.image.holds(image, self.grain)
+                && other.image.holds(image, self.image_grain)
                 && self.covers(other, image)?
             {
                 return Ok(false);
@@ -213,39 +234,70 @@ impl Scene<'_> {
         Ok(true)
     }
 
+    /// Whether a point looks to the viewer through a cap: where the ray leaves
+    /// what the view keeps, it is in a solid the plane there cuts.
+    fn under_cap(&self, line: &Line, p: Point3, toward: Vec3) -> Result<bool, ExactDrawingError> {
+        let mut out = Scalar::INFINITY;
+        for side in self.sides.iter().filter(|s| s.by.is_some()) {
+            let rise = side.normal.dot(toward);
+            if rise > TANGENT {
+                out = out.min(-side.beyond(p) / rise);
+            }
+        }
+        if !out.is_finite() || out <= self.tolerance {
+            return Ok(false);
+        }
+        let q = p + toward * out;
+        for (k, body) in self.bodies.iter().enumerate() {
+            if !body.solid {
+                continue;
+            }
+            // A cap is closed, as a face is. A contour leaves its own body so
+            // slowly that it is on the boundary for a while.
+            let leaves = k == line.body && matches!(line.source, PieceSource::Contour(_));
+            match self.place(q, k, self.grain)? {
+                Place::Inside => return Ok(true),
+                Place::On if !leaves => return Ok(true),
+                Place::On | Place::Outside => {}
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether a line passes in front of an image point where a face of it is
     /// seen edge-on. Elsewhere the face itself is hit; near a contour an edge
     /// runs within rounding of it for a way without hiding it.
     fn covers(&self, line: &Line, p: Vec3) -> Result<bool, ExactDrawingError> {
+        let lens = &self.lens;
+        let front = lens.depth(p.z) + self.tolerance;
         let mut waiting = line.spans.clone();
         while let Some(s) = waiting.pop() {
-            let nearest = s.p[0].z.max(s.p[1].z) + s.stray;
-            if nearest <= p.z + self.tolerance {
+            if lens.depth(s.p[0].z.max(s.p[1].z) + s.deep) <= front {
                 continue;
             }
             let (off, f) = off_segment(p, &s.p);
-            if off > s.stray + self.grain {
+            if off > s.stray + self.image_grain {
                 continue;
             }
-            if s.stray <= self.grain {
+            if s.stray <= self.image_grain {
                 let along = crate::track::flat(s.p[1] - s.p[0]).length();
-                let depth = if along <= self.grain {
+                let key = if along <= self.image_grain {
                     // Seen end-on it covers through all its depth.
                     s.p[0].z.max(s.p[1].z)
                 } else {
                     s.p[0].z + (s.p[1].z - s.p[0].z) * f
                 };
-                let at = line.track.curve.at(s.t[0] + (s.t[1] - s.t[0]) * f)?;
+                let at = line.track.curve.at(s.at(lens, f))?;
                 let edge_on = |face: &usize| {
-                    let lean = self.faces[*face].shape.normal(at).dot(self.view.frame.z);
+                    let lean = self.faces[*face].shape.normal(at).dot(lens.toward(at));
                     lean.abs() <= TANGENT
                 };
-                if depth > p.z + self.tolerance && line.faces.iter().any(edge_on) {
+                if lens.depth(key) > front && line.faces.iter().any(edge_on) {
                     return Ok(true);
                 }
                 continue;
             }
-            waiting.extend(line.track.halves(&self.view, &s)?);
+            waiting.extend(line.track.halves(lens, &s)?);
         }
         Ok(false)
     }
@@ -259,7 +311,7 @@ impl Scene<'_> {
     ) -> Result<Vec<(Scalar, Scalar, bool)>, ExactDrawingError> {
         let mut parts = parts
             .into_iter()
-            .map(|(a, b, seen)| Ok((a, b, seen, line.track.length(&self.view, a, b)?)))
+            .map(|(a, b, seen)| Ok((a, b, seen, line.track.length(&self.lens, a, b)?)))
             .collect::<Result<Vec<_>, ExactDrawingError>>()?;
         while parts.len() > 1 {
             let shortest = (0..parts.len()).min_by(|a, b| parts[*a].3.total_cmp(&parts[*b].3));

@@ -2,8 +2,8 @@
 //! Hidden-line drawings of exact B-reps (ADR 0123).
 //!
 //! [`hidden_lines`] draws the edges of the topology and the smooth contours
-//! of curved faces under a parallel view, each as the curve it is and cut
-//! where its visibility changes. No face is tessellated, so a cylinder shows
+//! of curved faces under a parallel or perspective view, each as the curve it
+//! is and cut where its visibility changes. Planes of the view cut the bodies. No face is tessellated, so a cylinder shows
 //! two rims and two rulings, not a line for each facet.
 //!
 //! ```
@@ -34,17 +34,26 @@
 //!   one face ([`PieceKind::Boundary`]);
 //! - the contour of a face, where its surface runs along the view direction
 //!   ([`PieceKind::Outline`]): rulings of cylinders, elliptical cylinders and
-//!   cones, circles of spheres, and of tori a closed curve of its own
-//!   ([`TorusContour`]). An edge its faces pass smoothly, or a seam, counts
+//!   cones, circles of spheres, of tori closed curves of their own
+//!   ([`TorusCurve`]), and of B-spline surfaces traced ones, all branches and
+//!   loops of them. An edge its faces pass smoothly, or a seam, counts
 //!   as outline where it lies on the contour;
+//! - where the near depth or a clip plane cuts a face, and where two of them
+//!   meet inside a solid ([`PieceKind::Cut`]): together the outlines of the
+//!   caps;
 //! - on request, the other edges faces pass smoothly, and seams
-//!   ([`PieceKind::Smooth`]).
+//!   ([`PieceKind::Smooth`]);
+//! - on request, the lines in which bodies cross ([`PieceKind::Crossing`]).
 //!
 //! # What visible means
 //!
 //! As for triangle meshes (ADR 0090): a point is hidden when a point of some
 //! face lies in front of it at the same image point. Faces hold their edges,
 //! so touching an image boundary covers. Equal depth hides nothing.
+//!
+//! What a plane of the view leaves out neither hides nor is drawn. A solid it
+//! cuts gets a cap, which hides as a face does. A body is solid when each of
+//! its edges is used by its faces an even number of times.
 //!
 //! # Accuracy
 //!
@@ -61,31 +70,42 @@
 //!   resolution is the tolerance, or more where the coordinates are large:
 //!   curves touch in the image over the square root of their rounding.
 //!
+//! In a perspective view, lengths in the image are measured at the distance
+//! of the farthest point drawn, so the tolerance is finer nearer the eye. Rounding
+//! grows with how much nearer the nearest point is: a near depth that is not
+//! needlessly small, and [`ExactView::region`], keep the resolution fine.
+//!
+//! Where a face runs along a clip plane within the tolerance, what lies
+//! between the two is less than the tolerance deep and hides nothing.
+//!
 //! # Preconditions
 //!
 //! The faces of one body meet only at its edges. Bodies may overlap each
-//! other; the lines in which their faces then cross are no edges and are not
-//! drawn.
+//! other; the lines in which their faces then cross are no edges and are drawn
+//! only with [`ExactDrawingOptions::with_crossings`].
 //!
 //! # Refused
 //!
-//! By name ([`ExactDrawingError`]): B-spline surfaces, frames that are not
+//! By name ([`ExactDrawingError`]): B-spline surfaces that are not clamped,
+//! have a crease or a contour that is not regular in the view, frames that are not
 //! orthonormal, tori that cross themselves, faces without a surface, pcurves
-//! the face's domain cannot be read from, and curves no chord bound is known
-//! for. Perspective views and clip planes are not offered.
+//! the face's domain cannot be read from, curves no chord bound is known for,
+//! views that keep nothing by their own terms, and, when crossings are asked
+//! for, bodies whose sections cannot be found.
 
-mod contour;
+mod curves;
 mod draw;
+mod lens;
 mod scene;
 mod shape;
 mod track;
 
 use axiolid_brep::ExactBRep;
-use axiolid_core::{Frame3, Interval, Point2, Point3, Scalar, Vec3};
+use axiolid_core::{Aabb2, Frame3, Interval, Point2, Point3, Scalar, Vec3};
 use axiolid_curve::Curve3;
 use axiolid_topology::{EdgeId, FaceId};
 
-pub use contour::TorusContour;
+pub use curves::{ConeSection, TorusCurve};
 pub use draw::hidden_lines;
 
 /// Caller-chosen identity of a body, unique within a drawing.
@@ -101,31 +121,131 @@ pub struct DrawnBody<'a> {
     pub brep: &'a ExactBRep,
 }
 
-/// A parallel view: the viewer is on the `+z` side of the frame and looks
-/// along `-z`; the image is in the frame's `x` and `y`.
+/// How a view maps points to the image.
 #[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExactProjection {
+    /// Along the frame's `-z`: the image of a point is its `x` and `y` in the
+    /// frame.
+    #[default]
+    Parallel,
+    /// From the eye at the frame's origin onto the plane `z = -1` of the
+    /// frame: the image of `(x, y, z)` with `z < 0` is `(x / -z, y / -z)`.
+    Perspective,
+}
+
+/// A plane that cuts the scene, lying any way. What lies on it is kept, and
+/// what lies on the side its normal points away from.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CutPlane {
+    /// A point of the plane.
+    pub point: Point3,
+    /// Out of the kept side; of any length but zero.
+    pub normal: Vec3,
+}
+
+/// A view. The viewer is on the `+z` side of the frame and looks along `-z`;
+/// the image is in the frame's `x` and `y`.
+///
+/// It means what the view of the mesh drawings means (ADR 0107, ADR 0122):
+/// kept is where `far <= z <= near`, what every clip plane keeps, and what has
+/// its image in the region, all closed. The near depth and the clip planes cut
+/// solids and leave caps, which hide; the far depth and the region only leave
+/// out.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExactView {
     /// Orthonormal view frame.
     pub frame: Frame3,
+    /// How points are mapped to the image.
+    pub projection: ExactProjection,
+    /// Nearest kept depth; a perspective view has one, below zero.
+    pub near: Option<Scalar>,
+    /// Farthest kept depth.
+    pub far: Option<Scalar>,
+    /// Planes that cut the scene.
+    pub clips: Vec<CutPlane>,
+    /// The part of the image that is drawn.
+    pub region: Option<Aabb2>,
 }
 
 impl ExactView {
-    /// The view of a frame.
+    /// The parallel view of a frame.
     #[must_use]
     pub const fn new(frame: Frame3) -> Self {
-        Self { frame }
+        Self {
+            frame,
+            projection: ExactProjection::Parallel,
+            near: None,
+            far: None,
+            clips: Vec::new(),
+            region: None,
+        }
     }
 
-    /// Image coordinates, and the depth, larger nearer the viewer.
+    /// The perspective view from the eye at `frame.origin`, of what is at the
+    /// depth `near`, which is below zero, and beyond.
     #[must_use]
-    pub fn map(&self, p: Point3) -> Vec3 {
+    pub const fn perspective(frame: Frame3, near: Scalar) -> Self {
+        Self {
+            frame,
+            projection: ExactProjection::Perspective,
+            near: Some(near),
+            far: None,
+            clips: Vec::new(),
+            region: None,
+        }
+    }
+
+    /// Keep only depths `z <= near`.
+    #[must_use]
+    pub const fn with_near(mut self, near: Scalar) -> Self {
+        self.near = Some(near);
+        self
+    }
+
+    /// Keep only depths `z >= far`.
+    #[must_use]
+    pub const fn with_far(mut self, far: Scalar) -> Self {
+        self.far = Some(far);
+        self
+    }
+
+    /// Cut the scene by one more plane, and keep the side `normal` points
+    /// away from.
+    #[must_use]
+    pub fn with_clip(mut self, point: Point3, normal: Vec3) -> Self {
+        self.clips.push(CutPlane { point, normal });
+        self
+    }
+
+    /// Draw only what has its image in a box.
+    #[must_use]
+    pub const fn with_region(mut self, region: Aabb2) -> Self {
+        self.region = Some(region);
+        self
+    }
+
+    /// Coordinates in the frame.
+    pub(crate) fn local(&self, p: Point3) -> Vec3 {
         let v = p - self.frame.origin;
         Vec3::new(
             v.dot(self.frame.x),
             v.dot(self.frame.y),
             v.dot(self.frame.z),
         )
+    }
+
+    /// Image coordinates, and the depth, larger nearer the viewer. In a
+    /// perspective view a point at or behind the eye has no image, and what
+    /// is returned for it means nothing.
+    #[must_use]
+    pub fn map(&self, p: Point3) -> Vec3 {
+        let l = self.local(p);
+        match self.projection {
+            ExactProjection::Parallel => l,
+            ExactProjection::Perspective => Vec3::new(l.x / -l.z, l.y / -l.z, l.z),
+        }
     }
 }
 
@@ -139,6 +259,8 @@ pub struct ExactDrawingOptions {
     pub hidden: bool,
     /// Also draw edges their faces pass smoothly, and seams.
     pub smooth: bool,
+    /// Also draw the lines in which bodies cross.
+    pub crossings: bool,
     /// Faces whose normals differ along an edge by less than this angle, in
     /// radians, pass it smoothly.
     pub smooth_angle: Scalar,
@@ -147,14 +269,15 @@ pub struct ExactDrawingOptions {
 }
 
 impl ExactDrawingOptions {
-    /// Visible and hidden pieces, no smooth edges, a smooth angle of `1e-6`
-    /// and a hundred million steps.
+    /// Visible and hidden pieces, no smooth edges or crossings, a smooth
+    /// angle of `1e-6` and a hundred million steps.
     #[must_use]
     pub const fn new(tolerance: Scalar) -> Self {
         Self {
             tolerance,
             hidden: true,
             smooth: false,
+            crossings: false,
             smooth_angle: 1e-6,
             max_steps: 100_000_000,
         }
@@ -174,6 +297,13 @@ impl ExactDrawingOptions {
         self
     }
 
+    /// Draw or omit the lines in which bodies cross.
+    #[must_use]
+    pub const fn with_crossings(mut self, crossings: bool) -> Self {
+        self.crossings = crossings;
+        self
+    }
+
     /// Set the angle below which an edge is smooth.
     #[must_use]
     pub const fn with_smooth_angle(mut self, angle: Scalar) -> Self {
@@ -189,6 +319,16 @@ impl ExactDrawingOptions {
     }
 }
 
+/// What cuts a body.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CutBy {
+    /// [`ExactView::near`].
+    Near,
+    /// The clip plane at this place in [`ExactView::clips`].
+    Clip(usize),
+}
+
 /// What a piece is a stretch of.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,6 +337,29 @@ pub enum PieceSource {
     Edge(EdgeId),
     /// The contour of a face.
     Contour(FaceId),
+    /// Where a plane of the view cuts a face.
+    Cut {
+        /// The face.
+        face: FaceId,
+        /// What cuts it.
+        by: CutBy,
+    },
+    /// Where two planes of the view meet inside a solid: an edge of its caps.
+    CapEdge {
+        /// The first of the two.
+        by: CutBy,
+        /// The second.
+        and: CutBy,
+    },
+    /// Where a face crosses one of another body.
+    Crossing {
+        /// The face of the piece's own body.
+        face: FaceId,
+        /// The other body, which comes later among those drawn.
+        with: BodyId,
+        /// Its face.
+        at: FaceId,
+    },
 }
 
 /// Why a piece is drawn.
@@ -211,16 +374,22 @@ pub enum PieceKind {
     Outline,
     /// An edge its faces pass smoothly, or a seam, off the contour.
     Smooth,
+    /// A plane of the view cuts the body here.
+    Cut,
+    /// The body and another cross here.
+    Crossing,
 }
 
 /// A curve in space a piece runs along.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawnCurve {
-    /// An edge's own curve, or a line or circle a contour is.
+    /// An edge's own curve, or a line or conic a contour or a cut is.
     Curve(Curve3),
-    /// The contour of a torus.
-    TorusContour(TorusContour),
+    /// A contour or a cut of a torus.
+    Torus(TorusCurve),
+    /// A hyperbola or parabola cut from a cone.
+    Cone(ConeSection),
 }
 
 /// A maximal stretch of one curve with one visibility and one kind.
@@ -269,13 +438,10 @@ impl DrawnPiece {
         if !(tolerance.is_finite() && tolerance > 0.0) {
             return Err(ExactDrawingError::Invalid("the tolerance must be positive"));
         }
-        let track = track::Track {
-            curve: self.curve.clone(),
-            from: self.interval.start,
-            to: self.interval.end,
-        };
+        let track = track::Track::new(self.curve.clone(), self.interval.start, self.interval.end);
         let mut budget = track::Budget { left: 10_000_000 };
-        let spans = track.spans(view, tolerance, &mut budget)?;
+        let lens = lens::Lens::new(view, 1.0);
+        let spans = track.spans(&lens, tolerance, &mut budget)?;
         let first = spans.first().map(|s| s.p[0]);
         let points = first.into_iter().chain(spans.iter().map(|s| s.p[1]));
         Ok(points.map(|p| Point2::new(p.x, p.y)).collect())
@@ -286,12 +452,16 @@ impl DrawnPiece {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ExactDrawingEvidence {
-    /// Edges in the bodies.
+    /// Edges the view keeps, one for each stretch it keeps.
     pub edges: usize,
-    /// Edges whose image is a point, which are not drawn.
+    /// Those whose image is a point, which are not drawn.
     pub point_edges: usize,
     /// Contours found on faces, before cutting by visibility.
     pub contours: usize,
+    /// Cuts of faces and edges between caps, before cutting by visibility.
+    pub cuts: usize,
+    /// Lines in which bodies cross, before cutting by visibility.
+    pub crossings: usize,
     /// Stretches shorter in the image than this may be missing.
     pub resolution: Scalar,
     /// Changes of visibility no meeting of images named: they were found
@@ -301,8 +471,9 @@ pub struct ExactDrawingEvidence {
     pub absorbed: usize,
 }
 
-/// A drawing: pieces by body, each body's edges first and then the contours
-/// of its faces, each curve's pieces in order.
+/// A drawing: pieces by body, each body's edges first and then its cuts, the
+/// contours of its faces, edges between caps and crossings with later bodies,
+/// each curve's pieces in order.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExactDrawing {
@@ -336,6 +507,13 @@ pub enum ExactDrawingError {
         /// The edge.
         edge: EdgeId,
     },
+    /// The lines in which two bodies cross cannot be found.
+    Crossing {
+        /// The two.
+        bodies: [BodyId; 2],
+        /// What stands in the way.
+        why: String,
+    },
     /// A curve cannot be evaluated where it is needed.
     Evaluation,
     /// No chord bound is known for a curve.
@@ -359,6 +537,11 @@ impl core::fmt::Display for ExactDrawingError {
                 "edge {} of body {} refers to geometry that is not there",
                 edge.index(),
                 body.0
+            ),
+            Self::Crossing { bodies, why } => write!(
+                f,
+                "where bodies {} and {} cross cannot be drawn: {why}",
+                bodies[0].0, bodies[1].0
             ),
             Self::Evaluation => f.write_str("a curve cannot be evaluated where it is drawn"),
             Self::Unbounded => f.write_str("no chord bound is known for a curve"),

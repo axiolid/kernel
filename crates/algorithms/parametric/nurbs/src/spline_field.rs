@@ -103,10 +103,10 @@ pub(crate) fn decompose(
 
 /// A tensor-product Bernstein polynomial.
 #[derive(Clone, Debug)]
-struct Bern {
-    p: usize,
-    q: usize,
-    c: Vec<Scalar>,
+pub(crate) struct Bern {
+    pub(crate) p: usize,
+    pub(crate) q: usize,
+    pub(crate) c: Vec<Scalar>,
 }
 
 fn binomial(n: usize, k: usize) -> Scalar {
@@ -122,7 +122,7 @@ impl Bern {
         self.c[a * (self.q + 1) + b]
     }
 
-    fn mul(&self, o: &Bern) -> Bern {
+    pub(crate) fn mul(&self, o: &Bern) -> Bern {
         let (p, q) = (self.p + o.p, self.q + o.q);
         let mut c = vec![0.0; (p + 1) * (q + 1)];
         for a1 in 0..=self.p {
@@ -147,7 +147,7 @@ impl Bern {
         Bern { p, q, c }
     }
 
-    fn add(&self, o: &Bern, scale: Scalar) -> Bern {
+    pub(crate) fn add(&self, o: &Bern, scale: Scalar) -> Bern {
         debug_assert_eq!((self.p, self.q), (o.p, o.q));
         Bern {
             p: self.p,
@@ -161,7 +161,31 @@ impl Bern {
         }
     }
 
-    fn scaled(&self, s: Scalar) -> Bern {
+    /// The derivative along one parameter of a patch `width` wide there.
+    pub(crate) fn slope(&self, along_u: bool, width: Scalar) -> Bern {
+        let (p, q) = if along_u {
+            (self.p - 1, self.q)
+        } else {
+            (self.p, self.q - 1)
+        };
+        let times = if along_u { self.p } else { self.q } as Scalar / width;
+        let ends = (0..=p).flat_map(|a| (0..=q).map(move |b| (a, b)));
+        let c = ends.map(|(a, b)| {
+            let next = if along_u {
+                self.at(a + 1, b)
+            } else {
+                self.at(a, b + 1)
+            };
+            times * (next - self.at(a, b))
+        });
+        Bern {
+            p,
+            q,
+            c: c.collect(),
+        }
+    }
+
+    pub(crate) fn scaled(&self, s: Scalar) -> Bern {
         Bern {
             p: self.p,
             q: self.q,

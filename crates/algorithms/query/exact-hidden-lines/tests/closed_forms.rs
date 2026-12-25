@@ -307,7 +307,7 @@ fn a_polyline_stays_within_its_tolerance() {
     let view = view_from(Vec3::new(0.4, 0.2, 1.0), 0.0);
     let d = draw(&[ring(2.0, 0.5)], Vec3::new(0.4, 0.2, 1.0));
     let piece = &d.pieces[0];
-    assert!(matches!(piece.curve, DrawnCurve::TorusContour(_)));
+    assert!(matches!(piece.curve, DrawnCurve::Torus(_)));
     for tolerance in [1e-2, 1e-4] {
         let line = piece.polyline(&view, tolerance).unwrap();
         for k in 0..500 {
@@ -356,13 +356,13 @@ fn what_cannot_be_drawn_is_refused_by_name() {
     assert!(matches!(e, ExactDrawingError::Invalid(_)), "{e}");
     let e = refused(&[b[0], b[0]], &view, options());
     assert!(matches!(e, ExactDrawingError::Invalid(_)), "{e}");
-    let mut skew = view;
+    let mut skew = view.clone();
     skew.frame.x *= 1.1;
     assert!(matches!(
         refused(&b, &skew, options()),
         ExactDrawingError::Invalid(_)
     ));
-    let mut mirrored = view;
+    let mut mirrored = view.clone();
     mirrored.frame.x = -mirrored.frame.x;
     assert!(matches!(
         refused(&b, &mirrored, options()),
@@ -378,7 +378,7 @@ fn what_cannot_be_drawn_is_refused_by_name() {
 }
 
 #[test]
-fn a_free_form_face_is_refused_with_its_name() {
+fn a_creased_free_form_face_is_refused_with_its_name() {
     let solid = block(1.0, 1.0, 1.0);
     let mut builder = ExactBRepBuilder::default();
     builder.append(&solid.brep, false);
@@ -388,10 +388,11 @@ fn a_free_form_face_is_refused_with_its_name() {
         v_degree: 1,
         control_points: vec![
             vec![corner(-1.0, -1.0), corner(-1.0, 1.0)],
+            vec![corner(0.0, -1.0) + Vec3::Z, corner(0.0, 1.0) + Vec3::Z],
             vec![corner(1.0, -1.0), corner(1.0, 1.0)],
         ],
-        u_knots: vec![-1.0, 1.0],
-        u_multiplicities: vec![2, 2],
+        u_knots: vec![-1.0, 0.0, 1.0],
+        u_multiplicities: vec![2, 1, 2],
         v_knots: vec![-1.0, 1.0],
         v_multiplicities: vec![2, 2],
         weights: None,
@@ -412,7 +413,10 @@ fn a_free_form_face_is_refused_with_its_name() {
     let ExactDrawingError::Face { body, face, why } = e else {
         panic!("{e}");
     };
-    assert_eq!((body, face, why), (BodyId(7), added, "a B-spline surface"));
+    assert_eq!(
+        (body, face, why),
+        (BodyId(7), added, "a B-spline surface with a crease")
+    );
 }
 
 #[test]
