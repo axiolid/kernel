@@ -68,6 +68,12 @@ impl Points {
         }
     }
 
+    /// The image of a point of space in front of the eye.
+    pub(crate) fn constructed(&mut self, at: &Vert) -> GeomResult<PointId> {
+        let value = |axis: usize| at.exact[axis].value().clone();
+        self.store.push([value(0), value(1), value(3)])
+    }
+
     /// The point of the edge `ends` where a function with the values
     /// `values` at its ends (of opposite signs) vanishes.
     pub(crate) fn crossing(
@@ -79,10 +85,11 @@ impl Points {
         let [p, q] = ends.map(|end| &verts[end as usize].exact);
         let [a, b] = values;
         let coordinate = |axis: usize| a.mul(q[axis].value()).sub(&b.mul(p[axis].value()));
-        // TODO(#387): a hint is a coordinate that does not move along the
-        // edge; with `h != 1` it is `U / h`.
-        debug_assert!(ends.iter().all(|&end| verts[end as usize].is_affine()));
-        let hints = [0, 1].map(|axis| fixed(p[axis].value(), q[axis].value()));
+        // A coordinate that does not move along the edge; only of a parallel
+        // view is it one of the image.
+        let affine = ends.iter().all(|&end| verts[end as usize].is_affine());
+        let hint = |axis: usize| fixed(p[axis].value(), q[axis].value());
+        let hints = [0, 1].map(|axis| hint(axis).filter(|_| affine));
         // The third component is the weight, `h`, of the homogeneous point.
         self.store
             .push_hinted([coordinate(0), coordinate(1), coordinate(3)], hints)

@@ -97,6 +97,7 @@ fn perspective_depth_scale(tris: &[Tri]) -> f64 {
 
 impl Broad {
     /// The hierarchy of an orthographic view.
+    #[cfg(test)]
     pub(crate) fn build(tris: &[Tri], phase: BroadPhase) -> Self {
         Self::build_view(tris, phase, false)
     }

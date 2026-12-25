@@ -152,3 +152,51 @@ fn a_fine_disc_far_off_stays_round() {
     let area = total_area(&result.polygons);
     assert!((area - 0.5 * TAU).abs() <= TAU * 1e-3, "{area}");
 }
+
+/// A cap of 8 mm, 60 triangles round its centre, each smaller than the
+/// tolerance squared; and with one more that is half a micrometre wide. Both
+/// are from a building model.
+#[test]
+fn a_small_cap_with_a_sliver_covers_its_disc() {
+    let (n, r) = (60_u32, 0.004);
+    let mut cap = TriMesh::default();
+    cap.positions.push(Point3::ZERO);
+    for k in 0..n {
+        let t = TAU * f64::from(k) / f64::from(n);
+        cap.positions
+            .push(Point3::new(r * t.cos(), r * t.sin(), 0.0));
+        cap.indices.extend([0, k + 1, (k + 1) % n + 1]);
+    }
+    let mut with_sliver = cap.clone();
+    let corner = cap.positions[8];
+    for (direction, name) in [
+        (Vec3::X, "along x"),
+        (Vec3::Y, "along y"),
+        (corner.normalize(), "outward"),
+    ] {
+        let at = with_sliver.positions.len() as u32;
+        with_sliver.positions.push(corner + direction * 5e-7);
+        with_sliver.indices.extend([0, 8, at]);
+        let expected = 0.5 * f64::from(n) * r * r * (TAU / f64::from(n)).sin();
+        for finer in [1.0, 1e-1, 1e-3, 1e-6] {
+            let tolerance = Tolerance::new(1e-3 * finer, 1e-9).expect("a tolerance");
+            for (mesh, what) in [(&cap, "cap"), (&with_sliver, name)] {
+                let result = project_mesh(mesh, plan(), tolerance)
+                    .unwrap_or_else(|error| panic!("{what} at {finer}: {error:?}"));
+                let area = total_area(&result.polygons);
+                println!(
+                    "{what} at {finer}: {:.6} of the area, {:?}",
+                    area / expected,
+                    result.evidence
+                );
+                // The outline is cleaned to the tolerance; the slivers add less
+                // than their own area.
+                let slack = TAU * r * tolerance.linear() + 3.0 * 0.5 * r * 5e-7;
+                assert!(
+                    (area - expected).abs() <= slack,
+                    "{what} at {finer}: {area} {expected}"
+                );
+            }
+        }
+    }
+}

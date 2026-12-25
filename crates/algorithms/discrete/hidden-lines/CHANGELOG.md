@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-25
+
+### Added
+
+- `ScalarVisibleFaces` draws perspective views, with a clip plane as well (#387).
+
 ## [0.1.11] - 2026-12-24
 
 ### Added

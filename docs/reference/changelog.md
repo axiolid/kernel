@@ -14,6 +14,8 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
+- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+  before its first use.
 
 ### Changed
 
@@ -988,6 +990,7 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 - `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
   way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
 - `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view (#476).
+- `AXIOLID_PROJECTION_PERSPECTIVE`: hidden lines and visible faces seen from an eye (#387).
 
 ### 0.4.0 - 2026-11-13
 
@@ -4444,6 +4447,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-hidden-lines
+
+### 0.1.12 - 2026-12-25
+
+### Added
+
+- `ScalarVisibleFaces` draws perspective views, with a clip plane as well (#387).
 
 ### 0.1.11 - 2026-12-24
 
@@ -8522,6 +8531,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-hidden-lines-contract
+
+### 0.1.13 - 2026-12-25
+
+### Added
+
+- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
 
 ### 0.1.12 - 2026-12-24
 

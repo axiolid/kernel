@@ -63,13 +63,20 @@ impl Form {
         }
     }
 
-    /// `±orient2d(p, q, P)` for the image line `p'q'`.
+    /// `±orient2d(p, q, P)` for the image line `p'q'`, times the weights of `p`
+    /// and `q`: the determinant of the rows `(h, U, V)` of `p`, `q` and
+    /// `(1, x, y)`. It holds with either vertex behind the eye, where the line
+    /// is that of the plane through both and the eye.
     pub(crate) fn orient(verts: &[Vert], p: u32, q: u32) -> Self {
-        // TODO(#387): affine image coordinates.
-        let c = |v: u32, axis: usize| verts[v as usize].affine(axis).value();
-        let alpha = c(p, 1).sub(c(q, 1));
-        let beta = c(q, 0).sub(c(p, 0));
-        let gamma = alpha.mul(c(p, 0)).add(&beta.mul(c(p, 1))).neg();
+        let c = |v: u32, axis: usize| verts[v as usize].exact[axis].value();
+        let minor = |i: usize, j: usize| c(p, i).mul(c(q, j)).sub(&c(p, j).mul(c(q, i)));
+        // The affine line of a parallel view, without the products by one.
+        let [alpha, beta] = if verts[p as usize].is_affine() && verts[q as usize].is_affine() {
+            [c(p, 1).sub(c(q, 1)), c(q, 0).sub(c(p, 0))]
+        } else {
+            [minor(1, 3), minor(3, 0)]
+        };
+        let gamma = minor(0, 1);
         Self {
             line: Some([p, q]),
             ..Self::new(alpha, beta, gamma)
@@ -78,9 +85,9 @@ impl Form {
 
     /// The kept side of a clip plane seen edge-on, `d - n·P`, from its row
     /// ([`Vert::clip_plane`]).
-    pub(crate) fn of_clip(row: &Vert) -> Self {
-        let value = |k: usize| row.exact[k].value();
-        Self::new(value(0).neg(), value(1).neg(), value(3).clone())
+    pub(crate) fn of_clip(row: &Vert, perspective: bool) -> Self {
+        let [n_u, n_v, _, c] = over_image(row.exact.clone(), perspective);
+        Self::new(n_u.value().neg(), n_v.value().neg(), c.value().clone())
     }
 
     /// `coordinate - bound` (lower) or `bound - coordinate` (upper).
@@ -99,8 +106,24 @@ impl Form {
     }
 }
 
+/// The plane `n·P = c` of view space, `[n, c]`, as a depth over the image.
+///
+/// In a parallel view that is `W = (c - n_u·U - n_v·V) / n_w`. A point of a
+/// perspective view is `h·(x, y, -1)` over its image `(x, y)`, so there
+/// `1 / h = (n_w - n_u·x - n_v·y) / -c`: the inverse of its distance has the
+/// same form, and grows towards the viewer as `W` does. With the plane written
+/// for it, all that compares depths is the same in both.
+fn over_image([n_u, n_v, n_w, c]: [Enclosed; 4], perspective: bool) -> [Enclosed; 4] {
+    if perspective {
+        [n_u, n_v, Enclosed::new(c.value().neg()), n_w]
+    } else {
+        [n_u, n_v, n_w, c]
+    }
+}
+
 /// The plane of a triangle with nonzero image area, `W = N(U, V) / n_w` with
-/// `N = c - n_u·U - n_v·V` and `n = (t1 - t0) × (t2 - t0)` in view space.
+/// `N = c - n_u·U - n_v·V` and `n = (t1 - t0) × (t2 - t0)` in view space; in a
+/// perspective view the inverse of the distance ([`over_image`]).
 ///
 /// `n_w` is the image orientation of the triangle, so its sign is the
 /// triangle's `sigma`.
@@ -113,13 +136,13 @@ pub(crate) struct Plane {
     pub sides: [Form; 3],
     /// Whether `n_w` is negative (the triangle is clockwise in the image).
     clockwise: bool,
+    perspective: bool,
 }
 
 impl Plane {
     /// The plane of the triangle `t`; `clockwise` is its image orientation.
-    pub(crate) fn new(verts: &[Vert], t: [u32; 3], clockwise: bool) -> Self {
-        // TODO(#387): the plane of a triangle in affine `U, V, W`.
-        let c = |v: u32, axis: usize| verts[v as usize].affine(axis).value();
+    pub(crate) fn new(verts: &[Vert], t: [u32; 3], clockwise: bool, perspective: bool) -> Self {
+        let c = |v: u32, axis: usize| verts[v as usize].exact[axis].value();
         let d = |to: u32, axis: usize| c(to, axis).sub(c(t[0], axis));
         let (a, b) = (
             [d(t[1], 0), d(t[1], 1), d(t[1], 2)],
@@ -135,36 +158,40 @@ impl Plane {
             .add(&n[1].mul(c(t[0], 1)))
             .add(&n[2].mul(c(t[0], 2)));
         let sides = [(0, 1), (1, 2), (2, 0)].map(|(i, j)| Form::orient(verts, t[i], t[j]));
+        let [n0, n1, n2] = n.map(Enclosed::new);
+        let [u, v, w, c] = over_image([n0, n1, n2, at_t0.into()], perspective);
         Self {
-            n: n.map(Enclosed::new),
-            c: at_t0.into(),
+            n: [u, v, w],
+            c,
             corners: t,
             sides,
             clockwise,
+            perspective,
         }
     }
 
     /// The clip plane `n·P = d` of a row ([`Vert::clip_plane`]), of which only
     /// the depth is asked for; `None` when it is seen edge-on.
-    pub(crate) fn of_clip(row: &Vert) -> Option<Self> {
-        let clockwise = match row.exact[2].value().sign()? {
+    pub(crate) fn of_clip(row: &Vert, perspective: bool) -> Option<Self> {
+        let [u, v, w, c] = over_image(row.exact.clone(), perspective);
+        let clockwise = match w.value().sign()? {
             Sign::Zero => return None,
             sign => sign == Sign::Negative,
         };
-        let [u, v, w, d] = row.exact.clone();
         let none = Form::new(Dyadic::zero(), Dyadic::zero(), Dyadic::zero());
         Some(Self {
             n: [u, v, w],
-            c: d,
+            c,
             // No vertex has this number.
             corners: [u32::MAX; 3],
             sides: [none.clone(), none.clone(), none],
             clockwise,
+            perspective,
         })
     }
 
     /// `n·P - c` at the vertex `at`: `det[t1 - t0, t2 - t0, P - t0]`, zero on
-    /// the plane.
+    /// the plane. Of a parallel view only.
     pub(crate) fn offset<T: Arith>(&self, at: &Vert) -> T {
         let term =
             |axis: usize| T::from_enclosed(&self.n[axis]).mul(&T::from_enclosed(at.affine(axis)));
@@ -208,14 +235,22 @@ pub(crate) struct Against<'a> {
 impl Affine for Against<'_> {
     fn coeffs<T: Arith>(&self) -> [T; 3] {
         let Plane { n, c, .. } = self.plane;
-        let gamma = T::from_f64(self.bound)
-            .mul(&T::from_enclosed(&n[2]))
-            .sub(&T::from_enclosed(c));
+        let level = |k: usize| T::from_enclosed(&n[k]);
+        let c = T::from_enclosed(c);
+        let bound = T::from_f64(self.bound);
+        let coeffs = if self.plane.perspective {
+            // The inverse distance `1 / -bound`, times `-bound > 0`.
+            let over = bound.neg();
+            [
+                over.mul(&level(0)),
+                over.mul(&level(1)),
+                level(2).sub(&over.mul(&c)),
+            ]
+        } else {
+            [level(0), level(1), bound.mul(&level(2)).sub(&c)]
+        };
         // `sign(n_w) · f` has the sign of the quantity `f / n_w`.
-        signed(
-            self.plane.clockwise != self.above,
-            [T::from_enclosed(&n[0]), T::from_enclosed(&n[1]), gamma],
-        )
+        signed(self.plane.clockwise != self.above, coeffs)
     }
 }
 

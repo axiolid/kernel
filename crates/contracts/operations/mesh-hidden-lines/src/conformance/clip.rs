@@ -19,7 +19,7 @@ use axiolid_mesh::TriMesh;
 use crate::{
     CutLineSelection, CutLineSource, EdgeSelection, FaceSource, HiddenLineError, HiddenLineLimits,
     HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, MeshVisibleFaces, View,
-    ViewProjection, Visibility, VisibleFaceLimits, VisibleFaceRequest,
+    ViewProjection, Visibility, VisibleFaceLimits, VisibleFaceOutcome, VisibleFaceRequest,
 };
 
 /// One failure of the clip-plane suite.
@@ -435,17 +435,7 @@ impl ClipConformanceSuite {
         for (case, view, expected) in cases {
             match run(view) {
                 Ok(outcome) => {
-                    let mut actual = [0.0; 3];
-                    for region in &outcome.regions {
-                        let kind = match region.source {
-                            FaceSource::Group(_) => 0,
-                            FaceSource::Cap => 1,
-                            FaceSource::ClipCap => 2,
-                        };
-                        let holes: f64 = region.holes.iter().map(|hole| area(hole)).sum();
-                        // An outer ring turns one way, its holes the other.
-                        actual[kind] += (area(&region.outer) + holes).abs();
-                    }
+                    let actual = areas(&outcome);
                     let same = |(a, b): (&f64, &f64)| (a - b).abs() <= LENGTH;
                     if !actual.iter().zip(&expected).all(same) {
                         failures.push(ClipConformanceFailure::WrongAreas {
@@ -462,6 +452,23 @@ impl ClipConformanceSuite {
         }
         ClipConformanceReport { failures, claimed }
     }
+}
+
+/// The areas of an outcome's regions: of triangles, caps at the near depth and
+/// caps in the clip plane.
+pub(super) fn areas(outcome: &VisibleFaceOutcome) -> [f64; 3] {
+    let mut areas = [0.0; 3];
+    for region in &outcome.regions {
+        let kind = match region.source {
+            FaceSource::Group(_) => 0,
+            FaceSource::Cap => 1,
+            FaceSource::ClipCap => 2,
+        };
+        let holes: f64 = region.holes.iter().map(|hole| area(hole)).sum();
+        // An outer ring turns one way, its holes the other.
+        areas[kind] += (area(&region.outer) + holes).abs();
+    }
+    areas
 }
 
 /// The signed area of a ring.

@@ -1,11 +1,10 @@
-//! Perspective routing and refusals (ADR 0107). The hidden-line providers
-//! claim perspective and pass its fixtures; the visible-face providers refuse
-//! it by name when called directly, and the registries find no visible-face
-//! provider that supports the projection.
+//! Perspective routing and claims (ADR 0107). The providers of both operations
+//! claim perspective and pass its fixtures; one that claims it and ignores the
+//! projection is not registered.
 
 mod common;
 
-use axiolid_contracts::{ExecutionOptions, GeomError, Operation};
+use axiolid_contracts::ExecutionOptions;
 use axiolid_core::Tolerance;
 use axiolid_dispatch::{MeshHiddenLinesRegistry, MeshVisibleFacesRegistry};
 use axiolid_hidden_lines::{
@@ -26,15 +25,8 @@ fn perspective() -> View {
     View::perspective(plan_frame(), -1.0).expect("valid")
 }
 
-fn is_named_refusal(error: &GeomError, operation: Operation) -> bool {
-    matches!(
-        error,
-        GeomError::UnsupportedInput { operation: o, input: "perspective view", .. } if *o == operation
-    )
-}
-
 #[test]
-fn only_the_hidden_line_providers_support_perspective() {
+fn the_providers_support_perspective() {
     let lines: [&dyn MeshHiddenLines; 2] = [&ScalarHiddenLines, &ScanHiddenLines];
     let faces: [&dyn MeshVisibleFaces; 3] = [
         &ScalarVisibleFaces,
@@ -49,13 +41,13 @@ fn only_the_hidden_line_providers_support_perspective() {
     }
     for provider in faces {
         assert!(provider.supports_projection(ViewProjection::Orthographic));
-        assert!(!provider.supports_projection(ViewProjection::Perspective));
+        assert!(provider.supports_projection(ViewProjection::Perspective));
         let report = PerspectiveConformanceSuite::run_faces(provider);
-        assert!(!report.claimed && report.is_success(), "{report}");
+        assert!(report.claimed && report.is_success(), "{report}");
     }
 }
 
-/// A hidden-line provider that leaves the claim at its default.
+/// A provider of both operations that leaves the claim at its default.
 #[derive(Debug)]
 struct Plain;
 
@@ -75,34 +67,27 @@ impl MeshHiddenLines for Plain {
     }
 }
 
-#[test]
-fn a_provider_that_leaves_the_claim_at_its_default_claims_orthographic_only() {
-    assert!(Plain.supports_projection(ViewProjection::Orthographic));
-    assert!(!Plain.supports_projection(ViewProjection::Perspective));
-}
-
-#[test]
-fn visible_face_providers_called_directly_refuse_a_perspective_view_by_name() {
-    let boxes = [box_mesh([-1.0, -1.0, -4.0], [1.0, 1.0, -2.0])];
-    let meshes = solids(&boxes);
-    let faces = VisibleFaceRequest::new(&meshes, perspective(), FACE_LIMITS);
-    for provider in [
-        &ScalarVisibleFaces as &dyn MeshVisibleFaces,
-        &ScanVisibleFaces,
-        &UnprunedVisibleFaces,
-    ] {
-        let error = provider
-            .visible_faces(&faces, &options())
-            .expect_err("refused");
-        assert!(
-            is_named_refusal(&error.error, Operation::MeshVisibleFaces),
-            "{error}"
-        );
+impl MeshVisibleFaces for Plain {
+    fn visible_faces(
+        &self,
+        request: &VisibleFaceRequest<'_>,
+        options: &ExecutionOptions,
+    ) -> Result<VisibleFaceOutcome, HiddenLineError> {
+        ScalarVisibleFaces.visible_faces(request, options)
     }
 }
 
 #[test]
-fn the_hidden_line_registry_draws_a_perspective_view_and_the_face_registry_declines() {
+fn a_provider_that_leaves_the_claim_at_its_default_claims_orthographic_only() {
+    let (lines, faces): (&dyn MeshHiddenLines, &dyn MeshVisibleFaces) = (&Plain, &Plain);
+    assert!(lines.supports_projection(ViewProjection::Orthographic));
+    assert!(!lines.supports_projection(ViewProjection::Perspective));
+    assert!(faces.supports_projection(ViewProjection::Orthographic));
+    assert!(!faces.supports_projection(ViewProjection::Perspective));
+}
+
+#[test]
+fn the_registries_draw_a_perspective_view() {
     let boxes = [box_mesh([-1.0, -1.0, -4.0], [1.0, 1.0, -2.0])];
     let meshes = solids(&boxes);
 
@@ -120,16 +105,9 @@ fn the_hidden_line_registry_draws_a_perspective_view_and_the_face_registry_decli
         .register_perspective_conformant(0, ScalarVisibleFaces::new())
         .unwrap_or_else(|report| panic!("{report}"));
     let request = VisibleFaceRequest::new(&meshes, perspective(), FACE_LIMITS);
-    let error = faces
-        .visible_faces(&request, &options())
-        .expect_err("unsupported");
-    assert!(matches!(
-        error.error,
-        GeomError::Unsupported {
-            operation: Operation::MeshVisibleFaces,
-            ..
-        }
-    ));
+    let found = faces.visible_faces(&request, &options()).expect("faces");
+    assert_eq!(found.view, perspective());
+    assert!(!found.regions.is_empty());
 }
 
 #[test]
@@ -144,7 +122,7 @@ fn an_orthographic_view_is_unchanged_by_the_projection_field() {
         .expect("draws");
 }
 
-/// An in-tree face provider that claims perspective, which it cannot draw.
+/// A face provider that claims perspective and ignores the projection.
 #[derive(Debug)]
 struct Claims;
 
@@ -191,12 +169,14 @@ impl MeshVisibleFaces for Claims {
         request: &VisibleFaceRequest<'_>,
         options: &ExecutionOptions,
     ) -> Result<VisibleFaceOutcome, HiddenLineError> {
-        ScalarVisibleFaces.visible_faces(request, options)
+        let mut orthographic = request.clone();
+        orthographic.view = View::new(request.view.frame);
+        ScalarVisibleFaces.visible_faces(&orthographic, options)
     }
 }
 
 #[test]
-fn register_conformant_refuses_an_unverified_perspective_claim() {
+fn register_conformant_refuses_a_false_perspective_claim() {
     use axiolid_mesh_hidden_lines_contract::conformance::{
         faces::FaceConformanceFailure, ConformanceFailure,
     };
@@ -218,7 +198,7 @@ fn register_conformant_refuses_an_unverified_perspective_claim() {
     let mut faces = MeshVisibleFacesRegistry::new();
     let report = faces
         .register_conformant(0, Claims)
-        .expect_err("the claim cannot be verified");
+        .expect_err("the claim is false");
     assert!(report.failures.iter().any(|f| matches!(
         f,
         FaceConformanceFailure::ReturnedError {

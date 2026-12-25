@@ -501,7 +501,18 @@ fn invalid_arguments_are_refused_at_the_boundary() {
     let triangle = triangle(context);
     let base = || Call::new(vec![entry(triangle, 1, AXIOLID_MESH_ROLE_SHEET)]);
     let cases: Vec<(&str, Change)> = vec![
-        ("projection", Box::new(|c| c.view.projection = 2)),
+        ("projection", Box::new(|c| c.view.projection = 3)),
+        (
+            "perspective without a near depth",
+            Box::new(|c| c.view.projection = AXIOLID_PROJECTION_PERSPECTIVE),
+        ),
+        (
+            "perspective near depth behind the eye",
+            Box::new(|c| {
+                c.view.projection = AXIOLID_PROJECTION_PERSPECTIVE;
+                (c.view.has_near, c.view.near) = (1, 1.0);
+            }),
+        ),
         ("view reserved", Box::new(|c| c.view.reserved = [0, 1])),
         ("has_near", Box::new(|c| c.view.has_near = 2)),
         ("has_far", Box::new(|c| c.view.has_far = 2)),
@@ -774,4 +785,29 @@ fn a_clip_plane_cuts_the_drawing() {
         ..clip
     };
     assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
+}
+
+/// The cube from 0 to 2 seen from an eye 4 above its top corner: its top is
+/// drawn a quarter as large, its bottom a sixth.
+#[test]
+fn a_perspective_view_draws_the_cube_from_an_eye() {
+    let context = context();
+    let cube = cube(context);
+    let mut call = Call::new(vec![entry(cube, 7, AXIOLID_MESH_ROLE_SOLID)]);
+    call.view.projection = AXIOLID_PROJECTION_PERSPECTIVE;
+    call.view.frame.origin = [0.0, 0.0, 6.0];
+    (call.view.has_near, call.view.near) = (1, -1.0);
+    let (status, result) = call.run(context);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let drawn = segments(context, result);
+    let of = |vertices| {
+        drawn
+            .iter()
+            .find(|s| s.vertices == vertices)
+            .expect("an edge")
+    };
+    assert_eq!((of([4, 5]).start, of([4, 5]).end), ([0.0, 0.0], [0.5, 0.0]));
+    assert_eq!(of([4, 5]).visibility, AxiolidVisibility::Visible);
+    assert_eq!(of([1, 2]).start, [2.0 / 6.0, 0.0]);
+    assert_eq!(of([1, 2]).visibility, AxiolidVisibility::Hidden);
 }

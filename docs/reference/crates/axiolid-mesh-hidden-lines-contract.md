@@ -8,7 +8,7 @@ Portable hidden-line drawing request, result, and conformance contract for trian
 
 | | |
 | --- | --- |
-| Latest release | 0.1.12 (2026-12-24) |
+| Latest release | 0.1.13 (2026-12-25) |
 | crates.io | [`axiolid-mesh-hidden-lines-contract`](https://crates.io/crates/axiolid-mesh-hidden-lines-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-hidden-lines` |
 | Layer | contracts (`contract.operation`) |
@@ -30,9 +30,8 @@ frontmost. See ADR 0094.
 A view is orthographic by default. A perspective view (`ViewProjection`, ADR 0107)
 is part of the contract, and a provider says whether it draws one with
 `supports_projection`; the registries never give it a view it does not
-support, and `PerspectiveConformanceSuite` checks the claim: a hidden-line
-provider that claims it must draw the perspective fixtures, and a visible-face
-claim is not yet verifiable.
+support, and `PerspectiveConformanceSuite` checks the claim: a provider of
+either operation that claims it must pass the perspective fixtures.
 
 Triangles may be marked see-through (`Occlusion`, ADR 0111). A see-through
 triangle hides nothing: a visible hidden-line piece counts the see-through
@@ -52,11 +51,10 @@ every answer is what it was.
 
 ## Changes
 
-Latest release, 0.1.12 (2026-12-24):
+Latest release, 0.1.13 (2026-12-25):
 
 ### Added
 
-- `CutLineSource::CapEdge`: the edge the caps in the near plane and the clip plane share inside a solid (#476).
-- `FaceSource::ClipCap`: a cap in the clip plane as a visible region. `ClipConformanceSuite::run_faces`.
+- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
 
 Full history: [`crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md)

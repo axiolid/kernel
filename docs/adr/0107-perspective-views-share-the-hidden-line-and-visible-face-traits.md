@@ -150,6 +150,31 @@ The exact method of the Decision is made concrete as follows.
   constraint carries a `perspective` flag and the orthographic arm of every
   evaluation is the code it was.
 
+## Amendment: perspective visible faces and the C ABI (P4, P5)
+
+The visible-face providers draw perspective views and claim them, with a clip
+plane (ADR 0122) as well.
+
+- **Depth over the image.** On the plane `n·P = c` a point `h·(x, y, -1)` has
+  `1 / h = (n_w - n_u·x - n_v·y) / -c`. A parallel view has
+  `W = (c - n_u·U - n_v·V) / n_w`. So the plane written `[n_u, n_v, -c, n_w]`
+  for `[n_u, n_v, n_w, c]` gives the inverse distance by the formula of the
+  depth, growing towards the viewer like it, and its third entry has the sign
+  of the triangle's orientation in the image. All comparisons of depths are
+  unchanged. A depth bound `b` is the inverse distance `1 / -b`, compared
+  times `-b > 0`.
+- **Lines from space.** Triangles reach behind the eye, so a line where two of
+  them meet, or where one meets the clip plane, is found in space, as cut
+  lines are (`Cuts`), cut at the near plane and only then projected.
+- **Caps** are counted on the far side of their plane, as for hidden lines,
+  with the triangles in the plane included: that is the other half of the
+  parity a parallel view counts, so a face in the plane is treated the same.
+- **Conformance.** The suite compares the areas of regions of boxes before,
+  across and around the eye with those worked out by hand.
+  `ClaimUnverifiable` is no longer reported.
+- **C ABI.** `AXIOLID_PROJECTION_PERSPECTIVE = 2` in the view that both calls
+  take. No layout and no symbol changes.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -175,15 +200,11 @@ The exact method of the Decision is made concrete as follows.
 
 - Code that names `OrthographicView` gets a deprecation warning until it
   moves to `View`.
-- Until P4 a registered visible-face provider can only decline perspective.
 
 **Follow-ups / risks to watch**
 
 - A provider that claims perspective must also decide the near-plane cap by
-  ray parity along the eye ray; the hidden-line fixtures arrived with P3, the
-  visible-face ones come with P4.
-- The C ABI (P5) needs its own enum value and a view struct field, and must
-  keep the 0.4 call signatures.
+  ray parity along the eye ray.
 
 ## Relation to existing code
 
@@ -193,9 +214,10 @@ The exact method of the Decision is made concrete as follows.
   (`MeshVisibleFaces::supports_projection`), `conformance/perspective.rs`.
 - `crates/execution/dispatch`: `hidden_lines.rs`, `visible_faces.rs` (routing,
   `register_perspective_conformant`), `view_checks.rs` (`validate_view`).
-- `crates/algorithms/discrete/hidden-lines`: `view.rs`
-  (`require_orthographic` for the face providers, `Vert::perspective`),
+- `crates/algorithms/discrete/hidden-lines`: `view.rs` (`Vert::perspective`),
   `recipe.rs` (the eye-ray reading of each constraint), `caps.rs`,
-  `occlusion.rs`, `provider.rs`, `faces/provider.rs`.
+  `occlusion.rs`, `provider.rs`, `faces/side.rs` (the inverse distance),
+  `faces/segments.rs` (`Lines`).
 - `scripts/probe_perspective_routing_mutants.py`,
-  `scripts/probe_perspective_lines_mutants.py`.
+  `scripts/probe_perspective_lines_mutants.py`,
+  `scripts/probe_perspective_faces_mutants.py`.

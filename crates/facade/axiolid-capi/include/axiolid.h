@@ -330,7 +330,7 @@ typedef struct {
 } AxiolidViewFrame;
 
 /**
- * Stable projection selector. Only orthographic is defined.
+ * Stable projection selector.
  */
 typedef int32_t AxiolidProjection;
 
@@ -605,6 +605,12 @@ typedef struct {
 #define AXIOLID_MESH_ROLE_SOLID 1
 
 #define AXIOLID_PROJECTION_ORTHOGRAPHIC 1
+
+/**
+ * Seen from an eye at the frame's origin, along its `-z`: the image of a point
+ * is `(x, y) / -z` in the frame. `has_near` must be 1 and `near` below zero.
+ */
+#define AXIOLID_PROJECTION_PERSPECTIVE 2
 
 #define AXIOLID_PROVIDER_PORTABLE 1
 

@@ -8,11 +8,12 @@
 //! its suite refuses every call with
 //! [`ApplicationErrorSource::ProviderConformance`]; there is no output.
 //!
-//! The hidden-line provider also claims perspective views (ADR 0107). That
-//! claim has its own suite, run once and only by a call whose view is
-//! perspective, so an orthographic call never pays for it; a failure is
-//! folded into the same refusal as the case `perspective claim`, as the
-//! dispatch registry does. Both providers claim see-through triangles (ADR
+//! Both providers also claim perspective views (ADR 0107). That claim has its
+//! own suite, run once and only by a call whose view is perspective, so an
+//! orthographic call never pays for it; a failure is folded into the same
+//! refusal as the case `perspective claim`, as the dispatch registry does. So
+//! it is for a view with a clip plane (ADR 0122), the case `clip-plane claim`.
+//! Both providers claim see-through triangles (ADR
 //! 0111) in the same way: that suite runs once and only by a call with a
 //! see-through triangle, and a failure is the case `see-through claim`. The
 //! suite of [`Application::cut_lines`] runs once and only when it is called,
@@ -26,6 +27,7 @@ use axiolid_contracts::{
 };
 use axiolid_hidden_lines::{ScalarHiddenLines, ScalarVisibleFaces};
 use axiolid_mesh_hidden_lines_contract::conformance::{
+    clip::ClipConformanceSuite,
     cut_lines::CutLineConformanceSuite,
     faces::{FaceConformanceFailure, FaceConformanceReport, FaceConformanceSuite},
     perspective::{PerspectiveConformanceReport, PerspectiveConformanceSuite},
@@ -95,6 +97,73 @@ fn perspective_report(report: PerspectiveConformanceReport) -> ProviderConforman
         });
     }
     ProviderConformanceReport::MeshHiddenLines(Box::new(folded))
+}
+
+/// The visible-face provider's verdict on its perspective claim.
+fn perspective_visible_faces_verdict() -> Result<(), &'static ProviderConformanceReport> {
+    static CELL: Verdict = OnceLock::new();
+    verified(&CELL, || {
+        let report = PerspectiveConformanceSuite::run_faces(&ScalarVisibleFaces::new());
+        let passed = report.claimed && report.is_success();
+        faces_claim("perspective claim", passed, &report)
+    })
+}
+
+/// The hidden-line provider's verdict on its clip-plane claim.
+fn clip_hidden_lines_verdict() -> Result<(), &'static ProviderConformanceReport> {
+    static CELL: Verdict = OnceLock::new();
+    verified(&CELL, || {
+        let report = ClipConformanceSuite::run(&ScalarHiddenLines::new());
+        let passed = report.claimed && report.is_success();
+        lines_claim("clip-plane claim", passed, &report)
+    })
+}
+
+/// The visible-face provider's verdict on its clip-plane claim.
+fn clip_visible_faces_verdict() -> Result<(), &'static ProviderConformanceReport> {
+    static CELL: Verdict = OnceLock::new();
+    verified(&CELL, || {
+        let report = ClipConformanceSuite::run_faces(&ScalarVisibleFaces::new());
+        let passed = report.claimed && report.is_success();
+        faces_claim("clip-plane claim", passed, &report)
+    })
+}
+
+/// The report on a claim of the hidden-line provider: when it did not pass,
+/// the failure `case` with what the claim's suite says.
+fn lines_claim(
+    case: &'static str,
+    passed: bool,
+    report: &dyn std::fmt::Display,
+) -> ProviderConformanceReport {
+    let mut folded = ConformanceReport::default();
+    if !passed {
+        let error = claim_error(case, report);
+        folded
+            .failures
+            .push(ConformanceFailure::ReturnedError { case, error });
+    }
+    ProviderConformanceReport::MeshHiddenLines(Box::new(folded))
+}
+
+/// [`lines_claim`] of the visible-face provider.
+fn faces_claim(
+    case: &'static str,
+    passed: bool,
+    report: &dyn std::fmt::Display,
+) -> ProviderConformanceReport {
+    let mut folded = FaceConformanceReport::default();
+    if !passed {
+        let error = claim_error(case, report);
+        folded
+            .failures
+            .push(FaceConformanceFailure::ReturnedError { case, error });
+    }
+    ProviderConformanceReport::MeshVisibleFaces(Box::new(folded))
+}
+
+fn claim_error(case: &str, report: &dyn std::fmt::Display) -> HiddenLineError {
+    HiddenLineError::request(GeomError::InvalidInput(format!("{case}: {report}")))
 }
 
 /// The visible-face provider's verdict, tied to its suite.
@@ -294,6 +363,9 @@ impl Application {
             if request.view.projection == ViewProjection::Perspective {
                 admit(perspective_hidden_lines_verdict())?;
             }
+            if request.view.clip.is_some() {
+                admit(clip_hidden_lines_verdict())?;
+            }
             if has_see_through(request.meshes) {
                 admit(see_through_hidden_lines_verdict())?;
             }
@@ -338,13 +410,20 @@ impl Application {
             )
         })?;
         if self.visible_faces_provider.is_some() {
-            visible_faces_verdict().map_err(|report| {
-                conformance_error(Operation::MeshVisibleFaces, provider, options, report)
-            })?;
-            if has_see_through(request.meshes) {
-                see_through_visible_faces_verdict().map_err(|report| {
+            let admit = |verdict: Result<(), &'static ProviderConformanceReport>| {
+                verdict.map_err(|report| {
                     conformance_error(Operation::MeshVisibleFaces, provider, options, report)
-                })?;
+                })
+            };
+            admit(visible_faces_verdict())?;
+            if request.view.projection == ViewProjection::Perspective {
+                admit(perspective_visible_faces_verdict())?;
+            }
+            if request.view.clip.is_some() {
+                admit(clip_visible_faces_verdict())?;
+            }
+            if has_see_through(request.meshes) {
+                admit(see_through_visible_faces_verdict())?;
             }
         }
         self.visible_faces
@@ -442,6 +521,43 @@ mod tests {
         let passed =
             perspective_report(PerspectiveConformanceSuite::run(&ScalarHiddenLines::new()));
         assert!(passed.is_success());
+    }
+
+    #[test]
+    fn the_shipped_providers_pass_the_suites_of_their_claims() {
+        for verdict in [
+            perspective_hidden_lines_verdict(),
+            perspective_visible_faces_verdict(),
+            clip_hidden_lines_verdict(),
+            clip_visible_faces_verdict(),
+        ] {
+            assert!(verdict.is_ok(), "{verdict:?}");
+        }
+    }
+
+    #[test]
+    fn a_claim_that_did_not_pass_is_a_failure_of_its_case() {
+        assert!(lines_claim("a claim", true, &"fine").is_success());
+        assert!(faces_claim("a claim", true, &"fine").is_success());
+        let ProviderConformanceReport::MeshHiddenLines(lines) =
+            lines_claim("a claim", false, &"why")
+        else {
+            panic!("a hidden-line report");
+        };
+        let ProviderConformanceReport::MeshVisibleFaces(faces) =
+            faces_claim("a claim", false, &"why")
+        else {
+            panic!("a visible-face report");
+        };
+        let says = |error: &HiddenLineError| error.error.to_string().contains("a claim: why");
+        assert!(matches!(
+            &lines.failures[..],
+            [ConformanceFailure::ReturnedError { case: "a claim", error }] if says(error)
+        ));
+        assert!(matches!(
+            &faces.failures[..],
+            [FaceConformanceFailure::ReturnedError { case: "a claim", error }] if says(error)
+        ));
     }
 
     #[test]

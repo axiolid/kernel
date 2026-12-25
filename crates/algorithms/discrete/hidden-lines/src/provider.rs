@@ -350,6 +350,7 @@ fn cut(
         ranges,
         mut escalations,
         total_triangles,
+        ..
     } = prepare(
         request.meshes,
         &request.view,
