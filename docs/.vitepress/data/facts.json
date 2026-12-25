@@ -310,10 +310,10 @@
       "description": "Metric properties: area, volume, centroid, moments of inertia.",
       "layer": "algorithms",
       "path": "crates/algorithms/query/measure",
-      "released": "0.3.22",
-      "released_date": "2026-12-24",
+      "released": "0.3.23",
+      "released_date": "2026-12-25",
       "role": "algorithm.query",
-      "version": "0.3.22"
+      "version": "0.3.23"
     },
     "axiolid-mesh": {
       "description": "Triangle meshes: the discrete representation every backend consumes.",
@@ -355,10 +355,10 @@
       "description": "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch.",
       "layer": "execution",
       "path": "crates/execution/compile",
-      "released": "0.3.69",
+      "released": "0.3.70",
       "released_date": "2026-12-25",
       "role": "execution.orchestration",
-      "version": "0.3.69"
+      "version": "0.3.70"
     },
     "axiolid-mesh-compile-contract": {
       "description": "Portable graph-to-mesh compilation contract",
@@ -427,10 +427,10 @@
       "description": "General polynomial and rational B-spline analysis and transformation algorithms",
       "layer": "algorithms",
       "path": "crates/algorithms/parametric/nurbs",
-      "released": "0.3.18",
-      "released_date": "2026-12-24",
+      "released": "0.3.19",
+      "released_date": "2026-12-25",
       "role": "algorithm.parametric",
-      "version": "0.3.18"
+      "version": "0.3.19"
     },
     "axiolid-overlay": {
       "description": "Deterministic validated planar overlay contract",

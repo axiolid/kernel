@@ -5064,6 +5064,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-measure
 
+### 0.3.23 - 2026-12-25
+
+### Fixed
+
+- `FaceDomain::contains` answered `Some(false)` for a point within rounding of the seam of a face that
+  goes all the way round, as the wall of a pin does (#570).
+- `FaceDomain` cut a face off below an edge that turns right in the middle of its B-spline or lifted pcurve, as a
+  symmetric arch does: its bounds and the points it held were wrong there (#569).
+
 ### 0.3.22 - 2026-12-24
 
 ### Added
@@ -5894,6 +5903,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.70 - 2026-12-25
+
+### Fixed
+
+- A run of sections at stations, solid or sheet, that meets itself far away is refused as invalid input: more than a turn on
+  the flat, a ramp that does not clear itself in a turn, a later leg through an earlier one. The mesh compiler
+  built such bodies with walls through each other (#407).
 
 ### 0.3.69 - 2026-12-25
 
@@ -9430,6 +9447,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-nurbs
+
+### 0.3.19 - 2026-12-25
+
+### Added
+
+- `surface_contours`: where a viewer far away or at a point looks along a B-spline surface, every branch and
+  closed loop, as curves on it (#569).
+- `SurfaceRays`: many lines and points against one B-spline surface. `hits` gives crossings and touches with
+  their parameters, `nearest` the nearest point with its normal (#569).
 
 ### 0.3.18 - 2026-12-24
 

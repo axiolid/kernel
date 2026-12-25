@@ -8,7 +8,7 @@ Metric properties: area, volume, centroid, moments of inertia.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.22 (2026-12-24) |
+| Latest release | 0.3.23 (2026-12-25) |
 | crates.io | [`axiolid-measure`](https://crates.io/crates/axiolid-measure) |
 | Facade | [`axiolid`](./axiolid) feature `measure` |
 | Layer | algorithms (`algorithm.query`) |
@@ -42,11 +42,13 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.22 (2026-12-24):
+Latest release, 0.3.23 (2026-12-25):
 
-### Added
+### Fixed
 
-- `geodesics`: the shortest ways over a triangle mesh from some of its vertices to all others, exact but
-  for rounding, with their paths; `geodesics_within` stops at a distance or a number of windows (#130).
+- `FaceDomain::contains` answered `Some(false)` for a point within rounding of the seam of a face that
+  goes all the way round, as the wall of a pin does (#570).
+- `FaceDomain` cut a face off below an edge that turns right in the middle of its B-spline or lifted pcurve, as a
+  symmetric arch does: its bounds and the points it held were wrong there (#569).
 
 Full history: [`crates/algorithms/query/measure/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/measure/CHANGELOG.md)

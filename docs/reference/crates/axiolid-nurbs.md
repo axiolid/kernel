@@ -8,7 +8,7 @@ General polynomial and rational B-spline analysis and transformation algorithms.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.18 (2026-12-24) |
+| Latest release | 0.3.19 (2026-12-25) |
 | crates.io | [`axiolid-nurbs`](https://crates.io/crates/axiolid-nurbs) |
 | Facade | [`axiolid`](./axiolid) feature `nurbs` |
 | Layer | algorithms (`algorithm.parametric`) |
@@ -42,18 +42,13 @@ it uses `axiolid-evaluate` for evaluation rather than reimplementing it.
 
 ## Changes
 
-Latest release, 0.3.18 (2026-12-24):
+Latest release, 0.3.19 (2026-12-25):
 
 ### Added
 
-- `coons_surface`, `gordon_surface` and `Plate`: surfaces in a boundary of two to four curves, over a
-  network of curves, and as a thin plate through points and with slopes at its sides (#124).
-- `compatible_curves3` gives curves one degree and one knot vector without changing them, and
-  `loft_sections` lofts sections of unlike degrees and knots, rational ones too (#124).
-
-### Fixed
-
-- `loft_surface` took the first section's knots for all: with others of the same number the surface
-  missed those sections. It refuses them now, and `loft_sections` lofts them (#124).
+- `surface_contours`: where a viewer far away or at a point looks along a B-spline surface, every branch and
+  closed loop, as curves on it (#569).
+- `SurfaceRays`: many lines and points against one B-spline surface. `hits` gives crossings and touches with
+  their parameters, `nearest` the nearest point with its normal (#569).
 
 Full history: [`crates/algorithms/parametric/nurbs/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/parametric/nurbs/CHANGELOG.md)

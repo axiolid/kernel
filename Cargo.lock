@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-measure"
-version = "0.3.22"
+version = "0.3.23"
 dependencies = [
  "axiolid-brep",
  "axiolid-core",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.69"
+version = "0.3.70"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -725,7 +725,7 @@ version = "0.1.5"
 
 [[package]]
 name = "axiolid-nurbs"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",

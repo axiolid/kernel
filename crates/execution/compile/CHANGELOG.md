@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.70] - 2026-12-25
+
 ### Fixed
 
 - A run of sections at stations, solid or sheet, that meets itself far away is refused as invalid input: more than a turn on

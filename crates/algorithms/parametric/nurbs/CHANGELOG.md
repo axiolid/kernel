@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-25
+
 ### Added
 
 - `surface_contours`: where a viewer far away or at a point looks along a B-spline surface, every branch and
