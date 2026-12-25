@@ -107,3 +107,4 @@ Package names and paths in older accepted records describe the tree at the time 
 | [0120](./0120-offsets-and-drafts-give-a-solid-other-surfaces.md) | Offsets and drafts give a solid other surfaces |
 | [0121](./0121-mending-joins-and-unites-and-fits-nothing.md) | Mending joins and unites, and fits nothing |
 | [0122](./0122-clip-planes-are-sign-questions-and-cut-no-mesh.md) | Clip planes are sign questions and cut no mesh |
+| [0123](./0123-exact-hidden-lines-are-curves-cut-by-rays.md) | Exact hidden lines are curves, decided by rays between their meetings |

@@ -42,6 +42,7 @@ members = [
     "crates/algorithms/planar/triangulate",
     "crates/algorithms/planar/constraint2d",
     "crates/algorithms/query/collide",
+    "crates/algorithms/query/exact-hidden-lines",
     "crates/algorithms/query/intersection/linear",
     "crates/algorithms/query/intersection/ray-mesh",
     "crates/algorithms/query/spatial",
@@ -103,6 +104,7 @@ axiolid-nurbs = { path = "crates/algorithms/parametric/nurbs", version = "0.3.14
 axiolid-construct = { path = "crates/algorithms/construction/construct", version = "0.4.6" }
 axiolid-arrangement = { path = "crates/algorithms/planar/arrangement", version = "0.3.1" }
 axiolid-exact-arrangement = { path = "crates/algorithms/planar/exact-arrangement", version = "0.1.4" }
+axiolid-exact-hidden-lines = { path = "crates/algorithms/query/exact-hidden-lines", version = "0.1.0" }
 axiolid-profile = { path = "crates/representations/region/profile", version = "0.3.2" }
 axiolid-curve = { path = "crates/representations/analytic/curve", version = "0.3.13" }
 axiolid-linear = { path = "crates/representations/analytic/linear", version = "0.3.4", default-features = false }

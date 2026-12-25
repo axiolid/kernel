@@ -261,6 +261,13 @@ pub mod route {
     pub use axiolid_route::*;
 }
 
+/// Hidden-line drawings of exact B-reps: topology edges and smooth contours as
+/// curves, with nothing tessellated (ADR 0123).
+#[cfg(feature = "exact-hidden-lines")]
+pub mod exact_hidden_lines {
+    pub use axiolid_exact_hidden_lines::*;
+}
+
 /// Envelopes of piecewise-linear height fields over the plan, their switch
 /// curves and the closed solids between two of them (ADR 0113).
 #[cfg(feature = "height-field")]

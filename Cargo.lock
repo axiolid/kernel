@@ -100,6 +100,7 @@ dependencies = [
  "axiolid-curve",
  "axiolid-dispatch",
  "axiolid-evaluate",
+ "axiolid-exact-hidden-lines",
  "axiolid-field",
  "axiolid-field-ops",
  "axiolid-heal",
@@ -410,6 +411,22 @@ dependencies = [
  "axiolid-brep",
  "axiolid-contracts",
  "axiolid-model",
+]
+
+[[package]]
+name = "axiolid-exact-hidden-lines"
+version = "0.1.0"
+dependencies = [
+ "axiolid-brep",
+ "axiolid-brep-boolean",
+ "axiolid-construct",
+ "axiolid-core",
+ "axiolid-curve",
+ "axiolid-evaluate",
+ "axiolid-measure",
+ "axiolid-profile",
+ "axiolid-surface",
+ "axiolid-topology",
 ]
 
 [[package]]
