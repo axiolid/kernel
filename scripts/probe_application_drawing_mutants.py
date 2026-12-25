@@ -13,7 +13,8 @@ below), and the call sites are two lines each. The same holds for the
 perspective verdict consulted by a perspective call; its fold into a report
 is tested directly (`perspective_report`), and for the see-through verdicts
 consulted by a call with a see-through triangle (`see_through_report`,
-`see_through_faces_report`, ADR 0111).
+`see_through_faces_report`, ADR 0111), and those of a view with a clip plane
+and of faces in perspective (`lines_claim`, `faces_claim`).
 """
 import probe_lib
 
@@ -92,6 +93,10 @@ MUTANTS = [
     ('a failed see-through face suite is folded under another case', DRAWING,
      '        (!report.is_success()).then(|| FaceConformanceFailure::ReturnedError {\n            case: "see-through claim",',
      '        (!report.is_success()).then(|| FaceConformanceFailure::ReturnedError {\n            case: "see-through",', [LIB_TEST]),
+    ('a failed claim of the lines is a success', DRAWING,
+     '    let mut folded = ConformanceReport::default();\n    if !passed {', '    let mut folded = ConformanceReport::default();\n    if false && !passed {', [LIB_TEST]),
+    ('a failed claim of the faces is a success', DRAWING,
+     '    let mut folded = FaceConformanceReport::default();\n    if !passed {', '    let mut folded = FaceConformanceReport::default();\n    if false && !passed {', [LIB_TEST]),
     ('enabled features omit the provider', INTEGRATION,
      '    compiled_feature!(features, "hidden-lines-provider");\n', '', [INTEGRATION_TEST]),
 ]

@@ -463,17 +463,17 @@ mod drawing {
             }
         }
 
-        // Visible faces still refuse perspective, by routing.
+        // Its front is all that is seen of its faces.
         let faces = VisibleFaceRequest::new(&meshes, view, faces_limits());
-        let error = application
+        let outcome = application
             .visible_faces(&faces, &options())
-            .expect_err("no visible-face provider draws perspective");
-        let ApplicationErrorSource::HiddenLines(source) = *error.source else {
-            panic!("a drawing refusal");
-        };
-        assert!(
-            matches!(source.error, GeomError::Unsupported { .. }),
-            "{source}"
+            .expect("the front of the cube");
+        assert_eq!(outcome.regions.len(), 1);
+        let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+        let outer = &outcome.regions[0].outer;
+        assert_eq!(
+            outer.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(),
+            corners
         );
     }
 

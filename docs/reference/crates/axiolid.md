@@ -140,6 +140,8 @@ Latest release, 0.5.4 (2026-12-23):
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
+- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+  before its first use.
 
 ### Changed
 
