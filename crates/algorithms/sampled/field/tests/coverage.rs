@@ -160,9 +160,19 @@ fn hits_outside_the_local_bounds_are_reported_not_stored() {
     let frame = fixtures::z_up_frame();
     let config = fixtures::config(frame, Vec3::new(2.0, 2.0, 3.0), 1.0);
     // The slab sits above the configured local-z window.
-    let field = sample_triangles_cpu(&config, &fixtures::quad_at(frame, 9.0, 3.0)).unwrap();
+    let slab = fixtures::quad_at(frame, 9.0, 3.0);
+    let field = sample_triangles_cpu(&config, &slab).unwrap();
     assert_eq!(field.evidence().surface_hits, 0);
-    assert_eq!(field.evidence().out_of_bounds_hits, 8);
+    // One of its triangles over each of two cells, both over those on their
+    // common side.
+    assert_eq!(field.evidence().out_of_bounds_hits, 6);
+    // Beside the cells nothing is crossed, though its plane is (#210).
+    let beside = slab.map(|t| {
+        let by = frame.x * 50.0;
+        Triangle3::new(t.a + by, t.b + by, t.c + by)
+    });
+    let field = sample_triangles_cpu(&config, &beside).unwrap();
+    assert_eq!(field.evidence().out_of_bounds_hits, 0);
 }
 
 #[test]

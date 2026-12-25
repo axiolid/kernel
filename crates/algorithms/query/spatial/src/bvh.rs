@@ -465,6 +465,10 @@ where
         let Some(root) = self.root else {
             return;
         };
+        // Asked once: the boxes kept are finite and hold something.
+        if !ray.origin.is_finite() || !ray.direction.is_finite() {
+            return;
+        }
         let Some(root_distance) = ray_aabb_entry(ray, &self.nodes[root].bounds) else {
             return;
         };
@@ -619,14 +623,8 @@ fn penetrates(left: &Aabb, right: &Aabb, minimum: Scalar) -> bool {
     overlap.x >= minimum && overlap.y >= minimum && overlap.z >= minimum
 }
 
+/// Where a finite ray enters a finite box that is not empty.
 fn ray_aabb_entry(ray: &Ray3, bounds: &Aabb) -> Option<Scalar> {
-    if bounds.is_empty()
-        || !bounds.is_finite()
-        || !ray.origin.is_finite()
-        || !ray.direction.is_finite()
-    {
-        return None;
-    }
     let mut entry = Scalar::NEG_INFINITY;
     let mut exit = Scalar::INFINITY;
     for (origin, direction, min, max) in [

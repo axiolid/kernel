@@ -13,6 +13,8 @@ description = "Sampling, morphology, clearance, and navigation over Axiolid laye
 [features]
 default = []
 navigation = []
+# Share the rows of a sampled field out to the cores; the field is the same.
+parallel = []
 
 [dependencies]
 axiolid-core.workspace = true

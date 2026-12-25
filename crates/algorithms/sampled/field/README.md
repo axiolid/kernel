@@ -12,6 +12,9 @@ cargo add axiolid-field-ops
 
 ## Design notes
 
-There is no GPU coverage provider. The CPU sampler is per-cell independent work over a flat
-triangle slice, so a batch provider can be added once a benchmark on an agreed workload shows it
-pays; without that evidence it would be complexity with no measured benefit.
+The sampler goes row by row and asks each triangle only at the cells its plan reaches; the opt-in
+`parallel` feature shares the rows out to the cores and gives the same field to the last bit.
+`sample_triangles_linear` asks every triangle at every cell and is the reference both are compared with.
+
+There is no GPU coverage provider. Rows are independent, so a batch provider can be added once a
+benchmark on an agreed workload shows it pays; without that evidence it would be complexity with no measured benefit.
