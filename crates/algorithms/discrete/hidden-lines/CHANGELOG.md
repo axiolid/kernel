@@ -9,6 +9,16 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-25
+
+### Added
+
+- Hidden lines, cut lines and visible faces of views cut by several clip planes, such as a section box (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
+
 ## [0.1.12] - 2026-12-25
 
 ### Added

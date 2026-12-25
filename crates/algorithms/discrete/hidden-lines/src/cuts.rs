@@ -49,8 +49,9 @@ const LINE_SCRATCH_BYTES: usize = 2 * CROSSING_SCRATCH_BYTES;
 pub(crate) enum Source {
     Crossing(usize, usize),
     Cap(usize),
-    ClipCap(usize),
-    /// Where the caps of one mesh meet, by its position in the request.
+    /// By a clip plane, at this position in the view.
+    ClipCap(u32, usize),
+    /// Where two caps of one mesh meet, by its position in the request.
     CapEdge(usize),
 }
 
@@ -602,9 +603,9 @@ impl<'a> Cuts<'a> {
         Ok(decide(&crease, &mut 0)? == Ordering::Greater)
     }
 
-    /// The edges shared by the caps in the near plane and in the clip plane, by
-    /// mesh. `caps` are those of the near plane, `outlines` the lines found for
-    /// both.
+    /// The edges shared by the caps in two planes, here the near plane and a clip
+    /// plane, by mesh. `caps` are those of the first, `outlines` the lines found
+    /// for all. Other planes may cut the edges, as they do any line.
     ///
     /// The outline of a solid's near cap crosses the clip plane an even number
     /// of times; between the first and the second crossing, and so on, the line
@@ -660,7 +661,7 @@ impl<'a> Cuts<'a> {
             let mut drawn = Vec::<[Point; 2]>::new();
             for line in outlines {
                 let of_mesh = match line.source {
-                    Source::Cap(t) | Source::ClipCap(t) => cap.tris.contains(&t),
+                    Source::Cap(t) | Source::ClipCap(_, t) => cap.tris.contains(&t),
                     _ => false,
                 };
                 if of_mesh {
@@ -749,7 +750,7 @@ impl<'a> Cuts<'a> {
         &self,
         caps: &[Cap],
         kind: Kind,
-        source: fn(usize) -> Source,
+        source: impl Fn(usize) -> Source,
         spent: &mut Spent<'_>,
         options: &ExecutionOptions,
         out: &mut Vec<Line>,

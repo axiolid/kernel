@@ -17,9 +17,9 @@ use axiolid_core::{Aabb2, Frame3, Point2, Point3, Tolerance, Vec3};
 use axiolid_dispatch::MeshHiddenLinesRegistry;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::{
-    EdgeKind, EdgeSelection, FaceGroup, HiddenLineError, HiddenLineEvidence, HiddenLineLimits,
-    HiddenLineMesh, HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment, MeshHiddenLines,
-    MeshId, MeshRole, Occlusion, SourceEdge, View, ViewProjection, Visibility,
+    ClipPlane, EdgeKind, EdgeSelection, FaceGroup, HiddenLineError, HiddenLineEvidence,
+    HiddenLineLimits, HiddenLineMesh, HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment,
+    MeshHiddenLines, MeshId, MeshRole, Occlusion, SourceEdge, View, ViewProjection, Visibility,
 };
 
 fn cube() -> TriMesh {
@@ -102,6 +102,7 @@ struct Recorder {
     behaviour: Behaviour,
     perspective: bool,
     see_through: bool,
+    clip_planes: usize,
 }
 
 impl Recorder {
@@ -113,6 +114,7 @@ impl Recorder {
             behaviour,
             perspective: false,
             see_through: false,
+            clip_planes: 0,
         }
     }
 
@@ -164,6 +166,14 @@ fn segment(mesh: MeshId, vertices: [u32; 2]) -> HiddenLineSegment {
 impl MeshHiddenLines for Recorder {
     fn supports_projection(&self, projection: ViewProjection) -> bool {
         projection == ViewProjection::Orthographic || self.perspective
+    }
+
+    fn supports_clip(&self) -> bool {
+        self.clip_planes > 0
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        self.clip_planes
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
@@ -836,6 +846,44 @@ fn a_provider_refusal_keeps_its_mesh_through_dispatch() {
     .hidden_lines(&request, &options())
     .unwrap_err();
     assert_eq!(error.mesh, Some(MeshId(1)));
+}
+
+/// A provider is never given more clip planes than it says it takes.
+#[test]
+fn more_clip_planes_than_a_provider_takes_go_past_it() {
+    let cube = cube();
+    let meshes = [mesh(1, MeshRole::Solid, &cube)];
+    let plane = ClipPlane {
+        point: Point3::ZERO,
+        normal: Vec3::X,
+    };
+    for count in 0..=3 {
+        let cut = view().with_clips(&vec![plane; count]).expect("few enough");
+        let request = HiddenLineRequest::new(&meshes, cut, selection(), limits());
+        let calls = [counter(), counter(), counter()];
+        let mut registry = MeshHiddenLinesRegistry::new();
+        for (takes, calls) in calls.iter().enumerate() {
+            let mut recorder = Recorder::new("recorder", calls, well_behaved);
+            recorder.clip_planes = takes;
+            // The one that takes least is asked first.
+            registry.register(10 - takes as i32, recorder);
+        }
+        let outcome = registry.hidden_lines(&request, &options());
+        let asked: Vec<usize> = calls.iter().map(calls_of).collect();
+        match count {
+            0..=2 => {
+                outcome.expect("drawn");
+                let mut only = vec![0; 3];
+                only[count] = 1;
+                assert_eq!(asked, only);
+            }
+            _ => {
+                let error = outcome.expect_err("none takes three").error;
+                assert!(matches!(error, GeomError::Unsupported { .. }), "{error}");
+                assert_eq!(asked, [0; 3]);
+            }
+        }
+    }
 }
 
 #[test]

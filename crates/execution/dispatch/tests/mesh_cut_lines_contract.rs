@@ -10,9 +10,9 @@ use axiolid_core::{Frame3, Point2, Tolerance, Vec3};
 use axiolid_dispatch::MeshHiddenLinesRegistry;
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::{
-    CutLine, CutLineEvidence, CutLineOutcome, CutLineSelection, CutLineSource, EdgeSelection,
-    HiddenLineError, HiddenLineLimits, HiddenLineMesh, HiddenLineOutcome, HiddenLineRequest,
-    MeshHiddenLines, MeshId, MeshRole, SourceTriangle, View, Visibility,
+    ClipPlane, CutLine, CutLineEvidence, CutLineOutcome, CutLineSelection, CutLineSource,
+    EdgeSelection, HiddenLineError, HiddenLineLimits, HiddenLineMesh, HiddenLineOutcome,
+    HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, SourceTriangle, View, Visibility,
 };
 
 fn triangle(mesh: u64, triangle: u32) -> SourceTriangle {
@@ -48,6 +48,14 @@ impl Backend for Fixed {
 }
 
 impl MeshHiddenLines for Fixed {
+    fn supports_clip(&self) -> bool {
+        true
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        3
+    }
+
     fn hidden_lines(
         &self,
         _: &HiddenLineRequest<'_>,
@@ -104,6 +112,17 @@ fn ask(
     hidden: bool,
     max_lines: usize,
 ) -> Result<CutLineOutcome, HiddenLineError> {
+    ask_cut(registry, selection, hidden, max_lines, 0)
+}
+
+/// [`ask`] of a view cut by so many clip planes.
+fn ask_cut(
+    registry: &MeshHiddenLinesRegistry,
+    selection: CutLineSelection,
+    hidden: bool,
+    max_lines: usize,
+    planes: usize,
+) -> Result<CutLineOutcome, HiddenLineError> {
     let quad = TriMesh::new(
         vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y],
         vec![0, 1, 2, 0, 2, 3],
@@ -115,6 +134,11 @@ fn ask(
         y: Vec3::Y,
         z: Vec3::Z,
     });
+    let plane = ClipPlane {
+        point: Vec3::ZERO,
+        normal: Vec3::X,
+    };
+    let view = view.with_clips(&vec![plane; planes]).expect("few enough");
     let edges = EdgeSelection::new(None).with_hidden(hidden);
     let limits = HiddenLineLimits::new(8, 100, 100, 1000, max_lines);
     let request = HiddenLineRequest::new(&meshes, view, edges, limits);
@@ -196,4 +220,53 @@ fn an_answer_that_breaks_the_contract_is_refused() {
     let error = ask(&fixed(|_| {}), all, true, 2).expect_err("over the limit");
     let resource = "hidden-line output segments";
     assert_eq!(error.error, GeomError::BudgetExceeded { resource });
+}
+
+/// Lines on caps are named by planes the view has, in the planes' order, and
+/// caps share an edge only where two planes cut.
+#[test]
+fn lines_on_caps_name_planes_of_the_view() {
+    fn further(plane: u32) -> CutLine {
+        let triangle = triangle(9, 0);
+        line(CutLineSource::FurtherClipCap { plane, triangle })
+    }
+    fn first() -> CutLine {
+        let triangle = triangle(9, 1);
+        line(CutLineSource::ClipCap { triangle })
+    }
+    fn shared() -> CutLine {
+        line(CutLineSource::CapEdge { mesh: MeshId(9) })
+    }
+    fn set(o: &mut CutLineOutcome, lines: [CutLine; 3]) {
+        o.lines = lines.to_vec();
+        o.evidence.visible_lines = 3;
+        o.evidence.hidden_lines = 0;
+    }
+    let cases: [(&str, usize, bool, Break); 7] = [
+        ("two caps and their edge", 2, true, |o| {
+            set(o, [first(), further(1), shared()]);
+        }),
+        ("three planes", 3, true, |o| {
+            set(o, [first(), further(1), further(2)]);
+        }),
+        ("a plane past the last", 2, false, |o| {
+            set(o, [first(), further(1), further(2)]);
+        }),
+        ("the first plane as a further one", 2, false, |o| {
+            set(o, [first(), further(0), further(1)]);
+        }),
+        ("planes out of order", 3, false, |o| {
+            set(o, [first(), further(2), further(1)]);
+        }),
+        ("a shared edge before a cap", 2, false, |o| {
+            set(o, [first(), shared(), further(1)]);
+        }),
+        ("a shared edge of one plane", 1, false, |o| {
+            set(o, [first(), first(), shared()]);
+        }),
+    ];
+    for (name, planes, sound, change) in cases {
+        let answer = ask_cut(&fixed(change), CutLineSelection::all(), true, 3, planes);
+        assert_eq!(answer.is_ok(), sound, "{name}: {answer:?}");
+    }
 }

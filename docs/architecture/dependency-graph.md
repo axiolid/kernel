@@ -33,6 +33,7 @@ graph TD
     axiolid_exact["axiolid-exact\nalgorithm.reference"]
     axiolid_exact_arrangement["axiolid-exact-arrangement\nalgorithm.planar"]
     axiolid_exact_compile_contract["axiolid-exact-compile-contract\ncontract.operation"]
+    axiolid_exact_hidden_lines["axiolid-exact-hidden-lines\nalgorithm.query"]
     axiolid_field["axiolid-field\nrepresentation.sampled"]
     axiolid_field_ops["axiolid-field-ops\nalgorithm.sampled"]
     axiolid_fixtures["axiolid-fixtures\nrepresentation.fixtures"]
@@ -87,6 +88,7 @@ graph TD
     axiolid --> axiolid_curve
     axiolid --> axiolid_dispatch
     axiolid --> axiolid_evaluate
+    axiolid --> axiolid_exact_hidden_lines
     axiolid --> axiolid_field
     axiolid --> axiolid_field_ops
     axiolid --> axiolid_heal
@@ -250,6 +252,16 @@ graph TD
     axiolid_exact_compile_contract --> axiolid_brep
     axiolid_exact_compile_contract --> axiolid_contracts
     axiolid_exact_compile_contract --> axiolid_model
+    axiolid_exact_hidden_lines --> axiolid_brep
+    axiolid_exact_hidden_lines --> axiolid_brep_boolean
+    axiolid_exact_hidden_lines --> axiolid_construct
+    axiolid_exact_hidden_lines --> axiolid_core
+    axiolid_exact_hidden_lines --> axiolid_curve
+    axiolid_exact_hidden_lines --> axiolid_evaluate
+    axiolid_exact_hidden_lines --> axiolid_measure
+    axiolid_exact_hidden_lines --> axiolid_profile
+    axiolid_exact_hidden_lines --> axiolid_surface
+    axiolid_exact_hidden_lines --> axiolid_topology
     axiolid_field --> axiolid_core
     axiolid_field_ops --> axiolid_core
     axiolid_field_ops --> axiolid_field

@@ -57,7 +57,7 @@ MUTANTS = [
     ('the constructor accepts near zero', C, '        if !near.is_finite() || near >= 0.0 {', '        if !near.is_finite() || near > 0.0 {', CONTRACT),
     ('the constructor accepts a positive near', C, '        if !near.is_finite() || near >= 0.0 {', '        if !near.is_finite() || near > 1.0 {', CONTRACT),
     ('the constructor accepts a non-finite near', C, '        if !near.is_finite() || near >= 0.0 {', '        if near >= 0.0 {', CONTRACT),
-    ('the constructor builds an orthographic view', C, '            projection: ViewProjection::Perspective,\n            clip: None,\n        })', '            projection: ViewProjection::Orthographic,\n            clip: None,\n        })', CONTRACT),
+    ('the constructor builds an orthographic view', C, '            projection: ViewProjection::Perspective,\n            clip: None,\n            further_clips: [None; MAX_CLIP_PLANES - 1],\n        })', '            projection: ViewProjection::Orthographic,\n            clip: None,\n            further_clips: [None; MAX_CLIP_PLANES - 1],\n        })', CONTRACT),
     # Default claim.
     ('hidden lines: the default claims every projection', C, DEFAULT_CLAIM, '        true\n    }\n', PROVIDERS),
     ('visible faces: the default claims every projection', F, DEFAULT_CLAIM, '        true\n    }\n', PROVIDERS),

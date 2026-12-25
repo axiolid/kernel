@@ -739,7 +739,7 @@ fn a_clip_plane_cuts_the_drawing() {
     let context = context();
     let cube = cube(context);
     let call = Call::new(vec![entry(cube, 7, AXIOLID_MESH_ROLE_SOLID)]);
-    let run = |clip: *const AxiolidClipPlane| {
+    let run = |clips: *const AxiolidClipPlane, clip_count: usize| {
         let mut result = AxiolidResultHandle::INVALID;
         let status = unsafe {
             axiolid_v0_4_hidden_lines_clipped(
@@ -747,7 +747,8 @@ fn a_clip_plane_cuts_the_drawing() {
                 call.meshes.as_ptr(),
                 call.meshes.len(),
                 &call.view,
-                clip,
+                clips,
+                clip_count,
                 &call.edges,
                 std::ptr::null(),
                 &call.limits,
@@ -759,14 +760,14 @@ fn a_clip_plane_cuts_the_drawing() {
     };
     let (status, plain) = call.run(context);
     assert_eq!(status, AxiolidStatus::Ok);
-    let (status, null) = run(std::ptr::null());
+    let (status, null) = run(std::ptr::null(), 0);
     assert_eq!(status, AxiolidStatus::Ok);
     assert_eq!(segments(context, plain), segments(context, null));
 
     // Kept where x + z <= 3: of the top, z = 2, up to x = 1.
     let (point, normal) = ([3.0, 0.0, 0.0], [1.0, 0.0, 1.0]);
     let clip = AxiolidClipPlane { point, normal };
-    let (status, cut) = run(&clip);
+    let (status, cut) = run(&clip, 1);
     assert_eq!(status, AxiolidStatus::Ok);
     let drawn = segments(context, cut);
     let of = |vertices: [u32; 2]| drawn.iter().filter(move |s| s.vertices == vertices);
@@ -779,12 +780,27 @@ fn a_clip_plane_cuts_the_drawing() {
         normal: [0.0; 3],
         ..clip
     };
-    assert_ne!(run(&none).0, AxiolidStatus::Ok);
+    assert_ne!(run(&none, 1).0, AxiolidStatus::Ok);
     let wild = AxiolidClipPlane {
         point: [f64::NAN; 3],
         ..clip
     };
-    assert_eq!(run(&wild).0, AxiolidStatus::InvalidArgument);
+    assert_eq!(run(&wild, 1).0, AxiolidStatus::InvalidArgument);
+
+    // As well where x >= 0.5: the edge is cut at both ends.
+    let other = AxiolidClipPlane {
+        point: [0.5, 0.0, 0.0],
+        normal: [-1.0, 0.0, 0.0],
+    };
+    let (status, both) = run([clip, other].as_ptr(), 2);
+    assert_eq!(status, AxiolidStatus::Ok);
+    let drawn = segments(context, both);
+    let top = drawn.iter().find(|s| s.vertices == [4, 5]).expect("drawn");
+    assert_eq!((top.start, top.end), ([0.5, 0.0], [1.0, 0.0]));
+    // A count without a list, and more than a view takes.
+    assert_eq!(run(std::ptr::null(), 1).0, AxiolidStatus::NullPointer);
+    assert_eq!(run([clip; 8].as_ptr(), 8).0, AxiolidStatus::Ok);
+    assert_eq!(run([clip; 9].as_ptr(), 9).0, AxiolidStatus::InvalidArgument);
 }
 
 /// The cube from 0 to 2 seen from an eye 4 above its top corner: its top is

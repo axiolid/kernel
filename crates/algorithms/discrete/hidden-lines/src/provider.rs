@@ -9,9 +9,11 @@ use axiolid_mesh_hidden_lines_contract::{
     CutLine, CutLineEvidence, CutLineOutcome, CutLineSelection, CutLineSource, EdgeKind,
     HiddenLineError, HiddenLineEvidence, HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment,
     MeshHiddenLines, Occlusion, SourceEdge, SourceTriangle, ViewProjection, Visibility,
+    MAX_CLIP_PLANES,
 };
 
 use crate::broad::{Broad, BroadPhase};
+use crate::caps::Cap;
 use crate::cuts::{Cuts, Line, Source, Spent};
 use crate::edges::{collect, DrawEdge, MeshEdges};
 use crate::groups::resolve_groups;
@@ -88,6 +90,10 @@ impl MeshHiddenLines for ScalarHiddenLines {
         true
     }
 
+    fn max_clip_planes(&self) -> usize {
+        MAX_CLIP_PLANES
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -131,7 +137,7 @@ fn draw(
         verts,
         tris,
         caps,
-        clip,
+        clips,
         ranges,
         mut escalations,
         total_triangles,
@@ -188,7 +194,7 @@ fn draw(
         far: request.view.far,
         region: request.region,
         caps: &caps,
-        clip: clip.as_ref(),
+        clips: &clips,
         broad: &broad,
         edge_on_occludes: true,
         perspective: request.view.projection == ViewProjection::Perspective,
@@ -346,7 +352,7 @@ fn cut(
         mut verts,
         tris,
         caps,
-        clip,
+        clips,
         ranges,
         mut escalations,
         total_triangles,
@@ -392,17 +398,26 @@ fn cut(
             let kind = Kind::BelowNear(near);
             cuts.outlines(&caps, kind, Source::Cap, &mut spent, options, &mut found)?;
         }
-        if let Some(clip) = &clip {
+        // Each plane with the solids it cuts, the near plane first.
+        let mut planes: Vec<(Kind, &[Cap])> = Vec::with_capacity(clips.len() + 1);
+        planes.extend(request.view.near.map(|n| (Kind::BelowNear(n), &caps[..])));
+        for clip in &clips {
             let kind = Kind::Clip { plane: clip.plane };
-            let source = Source::ClipCap;
+            let source = |t| Source::ClipCap(clip.index, t);
             cuts.outlines(&clip.caps, kind, source, &mut spent, options, &mut found)?;
-            if let Some(near) = request.view.near {
-                let planes = (Kind::BelowNear(near), kind);
-                let outlines = &found[evidence.intersections..];
-                let edges = cuts.cap_edges(&caps, planes, outlines, &mut spent, options)?;
-                found.extend(edges);
+            planes.push((kind, &clip.caps));
+        }
+        let outlines = &found[evidence.intersections..];
+        let mut edges = Vec::new();
+        for (i, &(first, caps)) in planes.iter().enumerate() {
+            for &(second, _) in &planes[i + 1..] {
+                let both = (first, second);
+                edges.extend(cuts.cap_edges(caps, both, outlines, &mut spent, options)?);
             }
         }
+        // By mesh, and of one mesh in the order of the planes.
+        edges.sort_by_key(|line| line.source);
+        found.extend(edges);
     }
     evidence.cap_outlines = found.len() - evidence.intersections;
     let triangle = |t: usize| {
@@ -426,9 +441,13 @@ fn cut(
                 let triangle = triangle(t);
                 (cuts.mesh_of(t), CutLineSource::Cap { triangle })
             }
-            Source::ClipCap(t) => {
+            Source::ClipCap(plane, t) => {
                 let triangle = triangle(t);
-                (cuts.mesh_of(t), CutLineSource::ClipCap { triangle })
+                let source = match plane {
+                    0 => CutLineSource::ClipCap { triangle },
+                    plane => CutLineSource::FurtherClipCap { plane, triangle },
+                };
+                (cuts.mesh_of(t), source)
             }
             Source::CapEdge(mesh) => {
                 let id = request.meshes[mesh].id;
@@ -452,7 +471,7 @@ fn cut(
         far: request.view.far,
         region: request.region,
         caps: &caps,
-        clip: clip.as_ref(),
+        clips: &clips,
         broad: &broad,
         edge_on_occludes: true,
         perspective,
@@ -537,6 +556,10 @@ impl MeshHiddenLines for ScanHiddenLines {
 
     fn supports_clip(&self) -> bool {
         true
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        MAX_CLIP_PLANES
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {

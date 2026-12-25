@@ -1,9 +1,9 @@
-//! Visible faces cut by a plane lying any way (#476).
+//! Visible faces cut by planes lying any way (#476), one or several (#566).
 //!
 //! Every scene is checked by rays in binary64 that share no code with the
 //! provider: along the ray of an image point the view keeps one stretch, from
-//! the nearer of the near depth and the clip plane to the farther of the far
-//! depth and the clip plane. What is seen is the plane the stretch starts on,
+//! the nearest of the near depth and the clip planes it faces to the farthest of
+//! the far depth and the others. What is seen is the plane the stretch starts on,
 //! where that point is inside a solid, or else the first triangle in it.
 
 mod common;
@@ -13,7 +13,7 @@ use axiolid_hidden_lines::{ScalarVisibleFaces, ScanVisibleFaces, UnprunedVisible
 use axiolid_mesh::TriMesh;
 use axiolid_mesh_hidden_lines_contract::conformance::clip::ClipConformanceSuite;
 use axiolid_mesh_hidden_lines_contract::{
-    FaceGroup, FaceSource, HiddenLineMesh, MeshId, MeshRole, View, VisibleFaceOutcome,
+    ClipPlane, FaceGroup, FaceSource, HiddenLineMesh, MeshId, MeshRole, View, VisibleFaceOutcome,
     VisibleRegion,
 };
 use common::topology::assert_valid_topology;
@@ -40,34 +40,40 @@ fn depth([a, b, c]: &[[f64; 3]; 3], q: Point2) -> Option<f64> {
     Some((u * a[2] + v * b[2] + w * c[2]) / area)
 }
 
+/// A plane `normal · p = distance` in view space, and the name of its cap.
+type Cut = ([f64; 3], f64, FaceSource);
+
 /// What is seen at `q`; `Err` where rounding could decide it.
 fn seen(
     meshes: &[Seen],
     (near, far): (Option<f64>, Option<f64>),
-    (normal, distance): ([f64; 3], f64),
+    cuts: &[Cut],
     q: Point2,
 ) -> Result<Option<(usize, FaceSource)>, ()> {
     let (mut top, mut source) = (near.unwrap_or(f64::INFINITY), FaceSource::Cap);
     let mut bottom = far.unwrap_or(f64::NEG_INFINITY);
-    let left = distance - normal[0] * q.x - normal[1] * q.y;
-    if normal[2].abs() < 1e-12 {
-        if left.abs() < EPS {
-            return Err(());
+    let (mut gone, mut unsure) = (false, false);
+    for &(normal, distance, cap) in cuts {
+        let left = distance - normal[0] * q.x - normal[1] * q.y;
+        if normal[2].abs() < 1e-12 {
+            unsure |= left.abs() < EPS;
+            gone |= left < 0.0;
+            continue;
         }
-        if left < 0.0 {
-            return Ok(None);
-        }
-    } else {
         let level = left / normal[2];
-        if (level - top).abs() < EPS || (level - bottom).abs() < EPS {
-            return Err(());
-        }
+        unsure |= (level - top).abs() < EPS || (level - bottom).abs() < EPS;
         if normal[2] > 0.0 && level < top {
-            (top, source) = (level, FaceSource::ClipCap);
+            (top, source) = (level, cap);
         }
         if normal[2] < 0.0 {
             bottom = bottom.max(level);
         }
+    }
+    if unsure || (top - bottom).abs() < EPS {
+        return Err(());
+    }
+    if gone {
+        return Ok(None);
     }
     if top <= bottom {
         return Ok(None);
@@ -137,7 +143,7 @@ fn unit(rng: &mut Lcg) -> f64 {
 fn regions_agree_with_rays() {
     let mut rng = Lcg(47_600);
     let (mut checked, mut unsure, mut caps, mut near_caps, mut along) = (0, 0, 0, 0, 0);
-    let mut both = 0;
+    let (mut both, mut further) = (0, 0);
     for seed in 0..60 {
         let boxes = scene(seed % 20);
         let views = views();
@@ -175,16 +181,33 @@ fn regions_agree_with_rays() {
         let all = || meshes.iter().flat_map(|m| m.triangles.iter().flatten());
         let low = [0, 1, 2].map(|k| all().map(|p| p[k]).fold(f64::INFINITY, f64::min));
         let high = [0, 1, 2].map(|k| all().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
-        for case in 0..6 {
+        // One plane, then two to six.
+        for case in 0..12 {
             let at = |t: f64| {
                 Point3::new(0.0, 0.0, 0.0)
                     + Vec3::from([0, 1, 2].map(|k| low[k] + (high[k] - low[k]) * t))
             };
-            let middle = at(0.5 + 0.2 * unit(&mut rng));
-            // The last case is a plane along the way the view looks.
-            let depth_of_normal = if case == 5 { 0.0 } else { unit(&mut rng) };
-            let normal = Vec3::new(unit(&mut rng), unit(&mut rng), depth_of_normal);
-            along += usize::from(case == 5);
+            let count = if case < 6 { 1 } else { case - 4 };
+            let planes: Vec<(Vec3, Vec3)> = (0..count.min(6))
+                .map(|k| {
+                    let middle = at(0.5 + 0.2 * unit(&mut rng));
+                    // One plane now and then is along the way the view looks.
+                    let level = if case % 6 == 5 && k == 0 {
+                        0.0
+                    } else {
+                        unit(&mut rng)
+                    };
+                    let normal = Vec3::new(unit(&mut rng), unit(&mut rng), level);
+                    // Several keep the middle, so that something is left.
+                    let normal = if count > 1 && normal.dot(middle - at(0.5)) < 0.0 {
+                        -normal
+                    } else {
+                        normal
+                    };
+                    (middle, normal)
+                })
+                .collect();
+            along += usize::from(case % 6 == 5);
             let mut view = View::new(frame);
             let near = (case % 2 == 1).then(|| low[2] + (high[2] - low[2]) * 0.7);
             let far = (case % 3 == 1).then(|| low[2] + (high[2] - low[2]) * 0.3);
@@ -195,7 +218,14 @@ fn regions_agree_with_rays() {
                 view = view.with_far(far);
             }
             let world = |v: Vec3| frame.x * v.x + frame.y * v.y + frame.z * v.z;
-            view = view.with_clip(frame.origin + world(middle), world(normal));
+            let clips: Vec<ClipPlane> = planes
+                .iter()
+                .map(|&(middle, normal)| ClipPlane {
+                    point: frame.origin + world(middle),
+                    normal: world(normal),
+                })
+                .collect();
+            view = view.with_clips(&clips).expect("few enough");
             let context = format!("scene {seed} {name}, case {case}");
             let outcome = try_faces(&ScalarVisibleFaces::new(), &entries, view, None)
                 .unwrap_or_else(|error| panic!("{context}: {error}"));
@@ -210,14 +240,25 @@ fn regions_agree_with_rays() {
             caps += count(FaceSource::ClipCap);
             near_caps += count(FaceSource::Cap);
             both += usize::from(count(FaceSource::ClipCap) > 0 && count(FaceSource::Cap) > 0);
-            let plane = (normal.to_array(), normal.dot(middle));
+            let cuts: Vec<Cut> = (0..)
+                .zip(&planes)
+                .map(|(k, (middle, normal))| {
+                    let cap = match k {
+                        0 => FaceSource::ClipCap,
+                        k => FaceSource::FurtherClipCap(k),
+                    };
+                    (normal.to_array(), normal.dot(*middle), cap)
+                })
+                .collect();
+            let of_further = |r: &&VisibleRegion| matches!(r.source, FaceSource::FurtherClipCap(_));
+            further += outcome.regions.iter().filter(of_further).count();
             for i in 0..40 {
                 for j in 0..40 {
                     let along = |k: usize, i: i32, off: f64| {
                         low[k] + (high[k] - low[k]) * (1.05 * (f64::from(i) + off) / 40.0 - 0.025)
                     };
                     let q = Point2::new(along(0, i, 0.4142), along(1, j, 0.732));
-                    let expected = seen(&meshes, (near, far), plane, q);
+                    let expected = seen(&meshes, (near, far), &cuts, q);
                     let Some(expected) = expected.ok().filter(|_| !beside_an_edge(&outcome, q))
                     else {
                         unsure += 1;
@@ -236,8 +277,9 @@ fn regions_agree_with_rays() {
             }
         }
     }
-    println!("{checked} checked, {unsure} unsure, caps {caps} and {near_caps}, {both} with both, {along} along");
+    println!("{checked} checked, {unsure} unsure, caps {caps} and {near_caps}, {both} with both, {along} along, {further} further caps");
     assert!(unsure * 10 < checked && caps > 100 && near_caps > 50 && both > 30);
+    assert!(further > 200, "{further}");
 }
 
 /// A plane parallel to the image is a near depth by another name.

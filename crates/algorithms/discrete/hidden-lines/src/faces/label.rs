@@ -3,7 +3,7 @@
 //! For one side of a piece the candidates are the triangles that cover the
 //! side point, are not removed and have a kept depth there
 //! (`far <= W <= near`, a tie with the bound counts), and the caps of the
-//! solids the near plane or the clip plane cuts whose ray parity at the point
+//! solids the near plane or a clip plane cuts whose ray parity at the point
 //! is odd. The
 //! frontmost have the greatest depth; every candidate of that depth is kept,
 //! because equal depth never occludes.
@@ -146,8 +146,9 @@ enum Surface {
     Triangle(usize),
     /// The cap of the solid `faces.caps[index]`, at depth `near`.
     Cap(usize),
-    /// The cap of a solid the clip plane cuts, by its index there.
-    ClipCap(usize),
+    /// The cap of a solid a clip plane cuts: which of `faces.clips`, and the
+    /// index there.
+    ClipCap(usize, usize),
 }
 
 /// The image box of a point, for queries at any depth between `w_lo` and
@@ -272,14 +273,19 @@ fn surfaces(
         faces.far.unwrap_or(f64::NEG_INFINITY),
         faces.near.unwrap_or(f64::INFINITY),
     );
-    // The clip plane, and what a depth less its own is not on the kept side.
-    let clip = faces.clip_depth.as_ref().zip(faces.clip.map(|clip| {
-        if clip.faces_viewer {
-            Ordering::Greater
-        } else {
-            Ordering::Less
-        }
-    }));
+    // Every clip plane that is a depth, and what a depth less its own is not on
+    // the kept side.
+    let clips = || {
+        let clips = faces.clips.iter().zip(&faces.clip_depths);
+        clips.enumerate().filter_map(|(at, (clip, depth))| {
+            let wrong = if clip.faces_viewer {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+            Some((at, depth.as_ref()?, wrong))
+        })
+    };
     for t in faces.broad.front_first(faces.tris, &query) {
         work.budget.count()?;
         let bounds = &faces.tris[t].bounds;
@@ -301,7 +307,10 @@ fn surfaces(
             let signs = signs_at(beside, &plane.above(far), &mut work.escalations)?;
             kept = both(kept, not(signs, Ordering::Less));
         }
-        if let Some((clip, wrong)) = clip.filter(|_| kept != [false; 2]) {
+        for (_, clip, wrong) in clips() {
+            if kept == [false; 2] {
+                break;
+            }
             let signs = signs_at(beside, &plane.in_front_of(clip), &mut work.escalations)?;
             kept = both(kept, not(signs, wrong));
         }
@@ -316,7 +325,7 @@ fn surfaces(
     }
     if let Some(near) = faces.near.filter(|_| !faces.caps.is_empty()) {
         let mut asked = asked;
-        if let Some((clip, wrong)) = clip {
+        for (_, clip, wrong) in clips() {
             let signs = signs_at(beside, &clip.below(near), &mut work.escalations)?;
             asked = both(asked, not(signs, wrong));
         }
@@ -342,9 +351,16 @@ fn surfaces(
             push(odd, Surface::Cap(index));
         }
     }
-    let facing = faces.clip.filter(|c| c.faces_viewer && !c.caps.is_empty());
-    if let Some((clip, plane)) = facing.zip(faces.clip_depth.as_ref()) {
+    for (which, plane, _) in clips() {
+        let clip = &faces.clips[which];
+        if !clip.faces_viewer || clip.caps.is_empty() {
+            continue;
+        }
         let mut asked = asked;
+        for (_, other, wrong) in clips().filter(|(other, ..)| *other != which) {
+            let signs = signs_at(beside, &plane.in_front_of(other), &mut work.escalations)?;
+            asked = both(asked, not(signs, wrong));
+        }
         if let Some(near) = faces.near {
             // In one plane with the near plane, the cap is that one's.
             let signs = signs_at(beside, &plane.below(near), &mut work.escalations)?;
@@ -368,7 +384,7 @@ fn surfaces(
                     })
                 };
                 let odd = cap_parity(faces, beside, (cap, &beyond), asked, counted, work)?;
-                push(odd, Surface::ClipCap(index));
+                push(odd, Surface::ClipCap(which, index));
             }
         }
     }
@@ -405,7 +421,7 @@ fn label_side(
                 .entry((faces.mesh_of[t], FaceSource::Group(faces.group_of[t])))
                 .or_default()
                 .push(t),
-            Surface::Cap(_) | Surface::ClipCap(_) => {
+            Surface::Cap(_) | Surface::ClipCap(..) => {
                 grouped.entry(key_of(faces, surface)).or_default();
             }
         }
@@ -431,9 +447,13 @@ fn key_of(faces: &Faces<'_>, surface: Surface) -> Key {
     match surface {
         Surface::Triangle(t) => (faces.mesh_of[t], FaceSource::Group(faces.group_of[t])),
         Surface::Cap(index) => (faces.mesh_of[faces.caps[index].tris.start], FaceSource::Cap),
-        Surface::ClipCap(index) => {
-            let caps = faces.clip.map_or(&[][..], |clip| &clip.caps);
-            (faces.mesh_of[caps[index].tris.start], FaceSource::ClipCap)
+        Surface::ClipCap(which, index) => {
+            let clip = &faces.clips[which];
+            let source = match clip.index {
+                0 => FaceSource::ClipCap,
+                further => FaceSource::FurtherClipCap(further),
+            };
+            (faces.mesh_of[clip.caps[index].tris.start], source)
         }
     }
 }
@@ -590,8 +610,7 @@ fn depth_order(
             .map(Some)
             .ok_or_else(|| GeomError::Degenerate("an edge-on triangle has no depth".into())),
         Surface::Cap(_) => Ok(None),
-        Surface::ClipCap(_) => faces
-            .clip_depth
+        Surface::ClipCap(which, _) => faces.clip_depths[which]
             .as_ref()
             .map(Some)
             .ok_or_else(|| GeomError::Degenerate("a cap without a clip plane".into())),
@@ -602,8 +621,12 @@ fn depth_order(
             .ok_or_else(|| GeomError::Degenerate("a cap without a near plane".into()))
     };
     let escalations = &mut work.escalations;
+    if let (Surface::ClipCap(x, _), Surface::ClipCap(y, _)) = (x, y) {
+        if x == y {
+            return Ok(Ordering::Equal);
+        }
+    }
     match (plane(x)?, plane(y)?) {
-        _ if matches!((x, y), (Surface::ClipCap(_), Surface::ClipCap(_))) => Ok(Ordering::Equal),
         (Some(a), Some(b)) => sign_at(side, &a.in_front_of(b), escalations),
         // `near - W`: positive when the cap is in front.
         (None, Some(b)) => sign_at(side, &b.below(near()?), escalations),

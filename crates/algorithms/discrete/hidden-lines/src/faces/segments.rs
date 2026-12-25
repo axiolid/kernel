@@ -132,7 +132,8 @@ pub(crate) fn plane_points(
 /// Which triangles belong to solids a plane cuts.
 struct Capped {
     near: Vec<bool>,
-    clip: Vec<bool>,
+    /// Per clip plane.
+    clips: Vec<Vec<bool>>,
 }
 
 impl Capped {
@@ -146,32 +147,30 @@ impl Capped {
         };
         Self {
             near: of(faces.caps),
-            clip: of(faces.clip.map_or(&[], |clip| &clip.caps)),
+            clips: faces.clips.iter().map(|clip| of(&clip.caps)).collect(),
         }
     }
 
     /// The planes that may cut triangle `t`, each positive on its kept side.
-    fn kinds(&self, faces: &Faces<'_>, t: usize) -> impl Iterator<Item = Kind> {
+    fn kinds<'k>(&'k self, faces: &'k Faces<'_>, t: usize) -> impl Iterator<Item = Kind> + 'k {
         let covers = faces.covers(t);
         let near = faces.near.filter(|_| covers || self.near[t]);
         let far = faces.far.filter(|_| covers);
-        let clip = faces.clip.filter(|_| covers || self.clip[t]);
-        [
-            near.map(Kind::BelowNear),
-            far.map(Kind::AboveFar),
-            clip.map(|clip| Kind::Clip { plane: clip.plane }),
-        ]
-        .into_iter()
-        .flatten()
+        let clips = faces.clips.iter().zip(&self.clips);
+        let clips = clips.filter(move |(_, cut)| covers || cut[t]);
+        [near.map(Kind::BelowNear), far.map(Kind::AboveFar)]
+            .into_iter()
+            .flatten()
+            .chain(clips.map(|(clip, _)| Kind::Clip { plane: clip.plane }))
     }
 }
 
-/// The segments where a triangle meets the near, the far or the clip plane.
+/// The segments where a triangle meets the near, the far or a clip plane.
 ///
 /// A triangle needs one with a vertex strictly on the removed side and two
 /// plane points. Triangles that cover area, and every triangle of a solid the
 /// near plane cuts (seen edge-on or not, since a wall seen edge-on carries
-/// the outline of the cap), contribute to the near plane; so for the clip
+/// the outline of the cap), contribute to the near plane; so for a clip
 /// plane.
 pub(crate) fn clip_segments(
     faces: &Faces<'_>,
@@ -267,8 +266,8 @@ impl<'a> Lines<'a> {
         })
     }
 
-    /// The lines inside solids where the clip plane meets the near plane or the
-    /// far plane: a cap in either ends there.
+    /// The lines inside solids where a clip plane meets the near plane, the far
+    /// plane or another clip plane: a cap in either ends there.
     pub(crate) fn cap_edges(
         &self,
         faces: &Faces<'_>,
@@ -277,20 +276,21 @@ impl<'a> Lines<'a> {
         options: &ExecutionOptions,
         out: &mut Vec<Segment>,
     ) -> Result<(), Error> {
-        let Some(clip) = faces.clip else {
-            return Ok(());
-        };
-        let planes = [
-            faces.near.map(|near| (faces.caps, Kind::BelowNear(near))),
-            faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far))),
-        ];
-        for (caps, kind) in planes.into_iter().flatten() {
-            let kinds = (kind, Kind::Clip { plane: clip.plane });
-            let found = self.spend(work, |cuts, spent| {
-                cuts.cap_edges(caps, kinds, &[], spent, options)
-            })?;
-            for line in found {
-                project(faces, points, line.ends, out)?;
+        for (index, clip) in faces.clips.iter().enumerate() {
+            let own = Kind::Clip { plane: clip.plane };
+            let near = faces.near.map(|near| (faces.caps, Kind::BelowNear(near)));
+            let far = faces.far.map(|far| (&clip.caps[..], Kind::AboveFar(far)));
+            let earlier = faces.clips[..index].iter().map(|other| {
+                let plane = other.plane;
+                (&other.caps[..], Kind::Clip { plane })
+            });
+            for (caps, kind) in near.into_iter().chain(far).chain(earlier) {
+                let found = self.spend(work, |cuts, spent| {
+                    cuts.cap_edges(caps, (kind, own), &[], spent, options)
+                })?;
+                for line in found {
+                    project(faces, points, line.ends, out)?;
+                }
             }
         }
         Ok(())

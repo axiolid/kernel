@@ -18,7 +18,7 @@ use axiolid_contracts::{ExecutionOptions, GeomError, GeomResult};
 use axiolid_core::{Aabb2, Frame3, SpaceFrame, Tolerance, Vec3};
 use axiolid_mesh::try_audit_mesh;
 use axiolid_mesh_hidden_lines_contract::{
-    HiddenLineError, HiddenLineMesh, MeshRole, View, ViewProjection,
+    HiddenLineError, HiddenLineMesh, MeshRole, View, ViewProjection, MAX_CLIP_PLANES,
 };
 
 use crate::caps::Cap;
@@ -73,9 +73,11 @@ pub(crate) struct MeshRange {
     pub triangles: Range<usize>,
 }
 
-/// The view's clip plane in the prepared scene.
+/// A clip plane of the view in the prepared scene.
 #[derive(Debug, Clone)]
 pub(crate) struct Clip {
+    /// Its position in the view's clip planes.
+    pub index: u32,
     /// Its row in [`Prepared::verts`].
     pub plane: u32,
     /// Whether it is seen from the removed side.
@@ -94,8 +96,8 @@ pub(crate) struct Prepared {
     pub tris: Vec<Tri>,
     /// The solids the near plane cuts.
     pub caps: Vec<Cap>,
-    /// The view's clip plane.
-    pub clip: Option<Clip>,
+    /// The view's clip planes, those that repeat an earlier one left out.
+    pub clips: Vec<Clip>,
     /// One range per request mesh.
     pub ranges: Vec<MeshRange>,
     /// Exact-tier decisions taken so far.
@@ -122,7 +124,7 @@ pub(crate) fn prepare(
     let memory = || HiddenLineError::from(GeomError::BudgetExceeded { resource: "memory" });
     let mut verts: Vec<Vert> = Vec::new();
     verts
-        .try_reserve_exact(total_vertices.saturating_add(1))
+        .try_reserve_exact(total_vertices.saturating_add(MAX_CLIP_PLANES))
         .map_err(|_| memory())?;
     let mut tris: Vec<Tri> = Vec::new();
     let mut caps: Vec<Cap> = Vec::new();
@@ -132,16 +134,20 @@ pub(crate) fn prepare(
         .map_err(|_| memory())?;
     let perspective = view.projection == ViewProjection::Perspective;
     let mut escalations = 0;
-    let mut clip = view.clip.as_ref().map(|plane| {
-        let row = Vert::clip_plane(plane, &view.frame);
-        let faces_viewer = row.faces_viewer(perspective);
-        verts.push(row);
-        Clip {
-            plane: 0,
-            faces_viewer,
-            caps: Vec::new(),
+    let mut clips: Vec<Clip> = Vec::new();
+    for (index, plane) in (0..).zip(view.clip_planes()) {
+        let row = Vert::clip_plane(&plane, &view.frame);
+        if verts.iter().any(|earlier| earlier.same_plane(&row)) {
+            continue;
         }
-    });
+        clips.push(Clip {
+            index,
+            plane: clips.len() as u32,
+            faces_viewer: row.faces_viewer(perspective),
+            caps: Vec::new(),
+        });
+        verts.push(row);
+    }
     for entry in meshes {
         let base = u32::try_from(verts.len()).map_err(|_| {
             HiddenLineError::from(GeomError::BudgetExceeded {
@@ -155,7 +161,10 @@ pub(crate) fn prepare(
             _ => Ok(false),
         };
         let cut_near = cut_by(view.near.map(Kind::BelowNear))?;
-        let cut_clip = cut_by(clip.as_ref().map(|c| Kind::Clip { plane: c.plane }))?;
+        let mut cut_clips = [false; MAX_CLIP_PLANES];
+        for (cut, clip) in cut_clips.iter_mut().zip(&clips) {
+            *cut = cut_by(Some(Kind::Clip { plane: clip.plane }))?;
+        }
         let first_triangle = tris.len();
         push_triangles(
             entry,
@@ -173,7 +182,7 @@ pub(crate) fn prepare(
         if cut_near {
             caps.push(cap());
         }
-        if let Some(clip) = clip.as_mut().filter(|_| cut_clip) {
+        for (clip, _) in clips.iter_mut().zip(cut_clips).filter(|(_, cut)| *cut) {
             clip.caps.push(cap());
         }
         ranges.push(MeshRange { base, triangles });
@@ -184,7 +193,7 @@ pub(crate) fn prepare(
         verts,
         tris,
         caps,
-        clip,
+        clips,
         ranges,
         escalations,
         total_triangles,
@@ -291,7 +300,7 @@ fn validate_shape(
         }
         _ => return Err(invalid(format!("{label} view projection is not known"))),
     }
-    if let Some(clip) = &view.clip {
+    for clip in view.clip_planes() {
         if !(clip.point.is_finite() && clip.normal.is_finite() && clip.normal != Vec3::ZERO) {
             return Err(invalid(format!(
                 "{label} clip plane needs a finite point and a finite normal that is not zero"

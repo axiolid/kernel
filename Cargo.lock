@@ -100,6 +100,7 @@ dependencies = [
  "axiolid-curve",
  "axiolid-dispatch",
  "axiolid-evaluate",
+ "axiolid-exact-hidden-lines",
  "axiolid-field",
  "axiolid-field-ops",
  "axiolid-heal",
@@ -355,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-dispatch"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "axiolid-backend-cpu",
  "axiolid-contracts",
@@ -410,6 +411,22 @@ dependencies = [
  "axiolid-brep",
  "axiolid-contracts",
  "axiolid-model",
+]
+
+[[package]]
+name = "axiolid-exact-hidden-lines"
+version = "0.1.0"
+dependencies = [
+ "axiolid-brep",
+ "axiolid-brep-boolean",
+ "axiolid-construct",
+ "axiolid-core",
+ "axiolid-curve",
+ "axiolid-evaluate",
+ "axiolid-measure",
+ "axiolid-profile",
+ "axiolid-surface",
+ "axiolid-topology",
 ]
 
 [[package]]
@@ -470,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-hidden-lines"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -648,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-hidden-lines-contract"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",

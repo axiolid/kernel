@@ -63,6 +63,10 @@ pub(crate) enum Kind {
     ClipAt { plane: u32, t: [u32; 3], neg: bool },
     /// `±g` at the point of the near plane over the image of `P`.
     ClipNear { plane: u32, near: f64, neg: bool },
+    /// `g` of the plane `other` at the point of `plane` over the image of `P`,
+    /// up to a positive factor. `plane` is seen from its removed side and
+    /// keeps `P`.
+    ClipOn { plane: u32, other: u32 },
     /// `|F'|²·g` at the point of the segment `CD` over the image of `P`.
     SegmentKept { plane: u32, from: u32, to: u32 },
     /// `bound - coordinate` (upper) or `coordinate - bound` (lower).
@@ -222,6 +226,15 @@ impl Constraint {
                 let level = scaled(d.sub(&n[2].mul(&T::from_f64(near))));
                 signed(neg, level.sub(&across))
             }
+            Kind::ClipOn { plane, other } => {
+                // `n_w` of `plane` is positive, and `rest / n_w` its depth here.
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let (m, e) = clip_plane::<T>(verts, other);
+                let rest = |n: &Vec3x<T>, d: T| {
+                    scaled(d).sub(&n[0].mul(&here(0))).sub(&n[1].mul(&here(1)))
+                };
+                rest(&m, e).mul(&n[2]).sub(&m[2].mul(&rest(&n, d)))
+            }
             Kind::SegmentKept { plane, from, to } => {
                 let (len2, along) = segment_terms(&c, &k, &here, from, to);
                 let start = clip_value::<T>(verts, plane, from);
@@ -379,6 +392,14 @@ impl Constraint {
                 signed(neg, value)
             }
             // At depth `near < 0`, times `-W_P`.
+            Kind::ClipOn { plane, other } => {
+                // The plane is met at `P·d / n·P`, where `d` and `n·P` are both
+                // negative: the eye is removed and `P` is not.
+                let (n, d) = clip_plane::<T>(verts, plane);
+                let (m, e) = clip_plane::<T>(verts, other);
+                let p = v(at);
+                d.mul(&dot3(&m, &p)).sub(&e.mul(&dot3(&n, &p)))
+            }
             Kind::ClipNear { plane, near, neg } => {
                 let (n, d) = clip_plane::<T>(verts, plane);
                 let p = v(at);

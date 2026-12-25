@@ -257,7 +257,7 @@ impl MeshHiddenLinesRegistry {
             let descriptor = entry.provider.descriptor();
             if matches_device(options.device(), descriptor.id, descriptor.target)
                 && entry.provider.supports_projection(request.view.projection)
-                && (request.view.clip.is_none() || entry.provider.supports_clip())
+                && request.view.clip_planes().count() <= entry.provider.max_clip_planes()
                 && (!see_through || entry.provider.supports_occlusion(Occlusion::SeeThrough))
             {
                 has_matching_provider = true;
@@ -288,7 +288,7 @@ impl MeshHiddenLinesRegistry {
             let descriptor = entry.provider.descriptor();
             if !matches_device(options.device(), descriptor.id, descriptor.target)
                 || !entry.provider.supports_projection(request.view.projection)
-                || (request.view.clip.is_some() && !entry.provider.supports_clip())
+                || request.view.clip_planes().count() > entry.provider.max_clip_planes()
                 || (see_through && !entry.provider.supports_occlusion(Occlusion::SeeThrough))
                 || !scratch_fits(
                     entry.provider.scratch_requirement(),
@@ -509,6 +509,7 @@ fn validate_cut_lines(
         ((triangle.triangle as usize) < count).then_some((position, triangle.triangle))
     };
     let see_through = has_see_through(request.meshes);
+    let planes = request.view.clip_planes().count();
     let mut previous = None;
     let (mut visible, mut hidden) = (0usize, 0usize);
     for line in &outcome.lines {
@@ -527,11 +528,16 @@ fn validate_cut_lines(
             {
                 place(triangle).map(|triangle| (2, triangle, triangle))
             }
+            CutLineSource::FurtherClipCap { plane, triangle }
+                if selection.caps && plane > 0 && (plane as usize) < planes =>
+            {
+                place(triangle).map(|triangle| (2 + plane as usize, triangle, triangle))
+            }
             CutLineSource::CapEdge { mesh }
-                if selection.caps && request.view.clip.is_some() && request.view.near.is_some() =>
+                if selection.caps && planes + usize::from(request.view.near.is_some()) > 1 =>
             {
                 let position = request.meshes.iter().position(|m| m.id == mesh);
-                position.map(|mesh| (3, (mesh, 0), (mesh, 0)))
+                position.map(|mesh| (usize::MAX, (mesh, 0), (mesh, 0)))
             }
             _ => return Err(violation("line of a kind that was not selected")),
         };

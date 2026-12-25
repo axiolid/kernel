@@ -1,4 +1,4 @@
-//! Conformance checks for providers that cut by a [`ClipPlane`](crate::ClipPlane)
+//! Conformance checks for providers that cut by a [`ClipPlane`]
 //! (#476).
 //!
 //! The claim is inferred from `supports_clip`, never from probing: a provider
@@ -9,6 +9,10 @@
 //! either side of the plane; an edge under a wall seen edge-on, from afar and,
 //! when it claims perspective, from an eye; the outline of the cube's cap; and the
 //! edge it shares with a cap at the near depth.
+//!
+//! One whose `max_clip_planes` is two or more also draws the cube, solid and as
+//! a surface, and the wall between two planes that both face the viewer, and
+//! the line their caps share (#566).
 
 use core::fmt;
 
@@ -17,9 +21,10 @@ use axiolid_core::{Frame3, Point2, Point3, Tolerance, Vec3};
 use axiolid_mesh::TriMesh;
 
 use crate::{
-    CutLineSelection, CutLineSource, EdgeSelection, FaceSource, HiddenLineError, HiddenLineLimits,
-    HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole, MeshVisibleFaces, View,
-    ViewProjection, Visibility, VisibleFaceLimits, VisibleFaceOutcome, VisibleFaceRequest,
+    ClipPlane, CutLineSelection, CutLineSource, EdgeSelection, FaceSource, HiddenLineError,
+    HiddenLineLimits, HiddenLineMesh, HiddenLineRequest, MeshHiddenLines, MeshId, MeshRole,
+    MeshVisibleFaces, View, ViewProjection, Visibility, VisibleFaceLimits, VisibleFaceOutcome,
+    VisibleFaceRequest,
 };
 
 /// One failure of the clip-plane suite.
@@ -149,6 +154,48 @@ fn from(origin: Point3) -> Frame3 {
     Frame3 { origin, x, y, z }
 }
 
+/// What is left between two planes.
+fn cases_between() -> Vec<Case> {
+    let plan = View::new(from(Point3::ZERO));
+    // z <= right - x and z <= left + x.
+    let between = |right: f64, left: f64| {
+        let plane = |x: f64, z: f64, across: f64| ClipPlane {
+            point: Point3::new(x, 0.0, z),
+            normal: Vec3::new(across, 0.0, 1.0),
+        };
+        let planes = [plane(right, 0.0, 1.0), plane(-left, 0.0, -1.0)];
+        plan.with_clips(&planes).expect("two planes")
+    };
+    vec![
+        Case {
+            // Under a cap up to x = 0.5, the top up to x = 1, and the other cap.
+            name: "an edge in a cube cut by two planes",
+            over: cube(),
+            role: MeshRole::Solid,
+            edge: [0.75, 0.5],
+            view: between(3.0, 1.5),
+            pieces: vec![(true, -1.0, 0.0), (false, 0.0, 2.0), (true, 2.0, 2.5)],
+        },
+        Case {
+            name: "an edge in a surface cut by two planes",
+            over: cube(),
+            role: MeshRole::Sheet,
+            edge: [0.75, 0.5],
+            view: between(3.0, 1.5),
+            pieces: vec![(true, -1.0, 0.5), (false, 0.5, 1.0), (true, 1.0, 2.5)],
+        },
+        Case {
+            // Its foot at z = 1 is left over x from 0.5 to 1.5.
+            name: "a wall seen edge-on cut by two planes",
+            over: wall(),
+            role: MeshRole::Sheet,
+            edge: [0.0, 0.0],
+            view: between(2.5, 0.5),
+            pieces: vec![(true, -0.5, 0.5), (false, 0.5, 1.5), (true, 1.5, 2.5)],
+        },
+    ]
+}
+
 fn cases() -> Vec<Case> {
     let plan = View::new(from(Point3::ZERO));
     let slope = Vec3::new(1.0, 0.0, 1.0);
@@ -275,7 +322,7 @@ impl ClipConformanceSuite {
         let options = ExecutionOptions::new(Tolerance::METRE);
         let claimed = provider.supports_clip();
         let mut failures = Vec::new();
-        let cases = cases();
+        let mut cases = cases();
         if !claimed {
             match with_request(&cases[0], |r| provider.hidden_lines(r, &options)) {
                 Ok(_) => failures.push(ClipConformanceFailure::UnclaimedButDrawn),
@@ -289,6 +336,10 @@ impl ClipConformanceSuite {
                 }
             }
             return ClipConformanceReport { failures, claimed };
+        }
+        let several = provider.max_clip_planes() >= 2;
+        if several {
+            cases.extend(cases_between());
         }
         for case in &cases {
             let perspective = case.view.projection == ViewProjection::Perspective;
@@ -345,32 +396,46 @@ impl ClipConformanceSuite {
                 failures.push(ClipConformanceFailure::ReturnedError { case, error });
             }
         }
-        // Cut at depth 1 as well: the caps share the line x = 1.5 there.
-        let mut both = cases.into_iter().next().expect("a case");
-        both.view = both
-            .view
-            .with_near(1.0)
-            .with_clip(Point3::new(2.5, 0.0, 0.0), Vec3::new(1.0, 0.0, 1.0));
-        match with_request(&both, |r| provider.cut_lines(r, selection, &options)) {
-            Ok(outcome) => {
-                let edges = outcome.lines.iter().filter(|line| {
-                    line.source == CutLineSource::CapEdge { mesh: MeshId(2) }
-                        && line.visibility == Visibility::Visible
-                });
-                let actual: f64 = edges.map(|line| line.start.distance(line.end)).sum();
-                if (actual - 2.0).abs() > LENGTH {
-                    let expected = 2.0;
-                    failures.push(ClipConformanceFailure::WrongCapEdge { expected, actual });
+        // Cut at depth 1 as well: the caps share the line x = 1.5 there. Two
+        // slanted planes share the line x = 0.75 over the same y.
+        let mut both = cases.swap_remove(0);
+        let slope = Vec3::new(1.0, 0.0, 1.0);
+        let view = both.view.with_clip(Point3::new(2.5, 0.0, 0.0), slope);
+        let mut views = vec![view.with_near(1.0)];
+        if several {
+            let planes = [2.5, -1.0].map(|x: f64| ClipPlane {
+                point: Point3::new(x, 0.0, 0.0),
+                normal: Vec3::new(x.signum(), 0.0, 1.0),
+            });
+            views.push(
+                View::new(view.frame)
+                    .with_clips(&planes)
+                    .expect("two planes"),
+            );
+        }
+        for view in views {
+            both.view = view;
+            match with_request(&both, |r| provider.cut_lines(r, selection, &options)) {
+                Ok(outcome) => {
+                    let edges = outcome.lines.iter().filter(|line| {
+                        line.source == CutLineSource::CapEdge { mesh: MeshId(2) }
+                            && line.visibility == Visibility::Visible
+                    });
+                    let actual: f64 = edges.map(|line| line.start.distance(line.end)).sum();
+                    if (actual - 2.0).abs() > LENGTH {
+                        let expected = 2.0;
+                        failures.push(ClipConformanceFailure::WrongCapEdge { expected, actual });
+                    }
                 }
-            }
-            Err(error)
-                if matches!(
-                    error.error,
-                    GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
-                ) => {}
-            Err(error) => {
-                let case = "the edge two caps share";
-                failures.push(ClipConformanceFailure::ReturnedError { case, error });
+                Err(error)
+                    if matches!(
+                        error.error,
+                        GeomError::Unsupported { .. } | GeomError::UnsupportedInput { .. }
+                    ) => {}
+                Err(error) => {
+                    let case = "the edge two caps share";
+                    failures.push(ClipConformanceFailure::ReturnedError { case, error });
+                }
             }
         }
         ClipConformanceReport { failures, claimed }
@@ -393,7 +458,12 @@ impl ClipConformanceSuite {
         let run = |view: View| {
             provider.visible_faces(&VisibleFaceRequest::new(&meshes, view, limits), &options)
         };
-        let cases = [
+        let plane = |normal: Vec3| ClipPlane {
+            point: Point3::new(0.0, 0.0, 3.0),
+            normal,
+        };
+        let planes = [plane(slope), plane(Vec3::new(0.0, 1.0, 1.0))];
+        let mut cases = vec![
             // The top up to x = 1, then the cap down to x = 2.
             (
                 "faces of a cut cube",
@@ -418,6 +488,14 @@ impl ClipConformanceSuite {
                 [3.0, 0.0, 0.0],
             ),
         ];
+        if provider.max_clip_planes() >= 2 {
+            // The top up to x = 1 and y = 1, and two caps that meet over x = y.
+            cases.push((
+                "faces of a cube cut by two planes",
+                plan.with_clips(&planes).expect("two planes"),
+                [1.0, 0.0, 3.0],
+            ));
+        }
         if !claimed {
             match run(cases[0].1) {
                 Ok(_) => failures.push(ClipConformanceFailure::UnclaimedButDrawn),
@@ -455,14 +533,14 @@ impl ClipConformanceSuite {
 }
 
 /// The areas of an outcome's regions: of triangles, caps at the near depth and
-/// caps in the clip plane.
+/// caps in clip planes.
 pub(super) fn areas(outcome: &VisibleFaceOutcome) -> [f64; 3] {
     let mut areas = [0.0; 3];
     for region in &outcome.regions {
         let kind = match region.source {
             FaceSource::Group(_) => 0,
             FaceSource::Cap => 1,
-            FaceSource::ClipCap => 2,
+            FaceSource::ClipCap | FaceSource::FurtherClipCap(_) => 2,
         };
         let holes: f64 = region.holes.iter().map(|hole| area(hole)).sum();
         // An outer ring turns one way, its holes the other.

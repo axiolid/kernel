@@ -196,9 +196,15 @@ pub struct View {
     pub far: Option<f64>,
     /// How points are projected to the image.
     pub projection: ViewProjection,
-    /// A plane that cuts the scene besides `near` and `far`.
+    /// A plane that cuts the scene besides `near` and `far`: the first of
+    /// [`clip_planes`](Self::clip_planes).
     pub clip: Option<ClipPlane>,
+    /// The planes after the first, without gaps.
+    further_clips: [Option<ClipPlane>; MAX_CLIP_PLANES - 1],
 }
+
+/// The most planes one [`View`] is cut by: a section box and two more.
+pub const MAX_CLIP_PLANES: usize = 8;
 
 /// The former name of [`View`], from when every view was orthographic (ADR
 /// 0107).
@@ -214,6 +220,7 @@ impl View {
             far: None,
             projection: ViewProjection::Orthographic,
             clip: None,
+            further_clips: [None; MAX_CLIP_PLANES - 1],
         }
     }
 
@@ -233,6 +240,7 @@ impl View {
             far: None,
             projection: ViewProjection::Perspective,
             clip: None,
+            further_clips: [None; MAX_CLIP_PLANES - 1],
         })
     }
 
@@ -242,11 +250,37 @@ impl View {
         self
     }
 
-    /// Cut the scene by a plane, and keep the side `normal` points away from.
-    /// A provider draws it only if it says so with `supports_clip`.
+    /// Cut the scene by a plane alone, and keep the side `normal` points away
+    /// from. A provider draws it only if it says so with `supports_clip`.
     pub const fn with_clip(mut self, point: Point3, normal: Vec3) -> Self {
         self.clip = Some(ClipPlane { point, normal });
+        self.further_clips = [None; MAX_CLIP_PLANES - 1];
         self
+    }
+
+    /// Cut the scene by each of `planes` (#566): geometry is kept where every
+    /// one of them keeps it, as in a section box or a stepped section. They
+    /// take the place of any plane set before. A provider draws as many as
+    /// `max_clip_planes` says.
+    ///
+    /// Refused are more than [`MAX_CLIP_PLANES`].
+    pub fn with_clips(mut self, planes: &[ClipPlane]) -> Result<Self, HiddenLineError> {
+        if planes.len() > MAX_CLIP_PLANES {
+            return Err(HiddenLineError::request(GeomError::InvalidInput(format!(
+                "a view is cut by at most {MAX_CLIP_PLANES} clip planes, not {}",
+                planes.len()
+            ))));
+        }
+        self.clip = planes.first().copied();
+        self.further_clips = core::array::from_fn(|k| planes.get(k + 1).copied());
+        Ok(self)
+    }
+
+    /// The planes that cut the scene besides `near` and `far`, in the order
+    /// given. Sources of caps name them by their position here.
+    pub fn clip_planes(&self) -> impl Iterator<Item = ClipPlane> + '_ {
+        let further = self.further_clips.iter().filter(|_| self.clip.is_some());
+        self.clip.iter().chain(further.flatten()).copied()
     }
 
     /// Keep only depths `W >= far`.
@@ -650,6 +684,13 @@ pub trait MeshHiddenLines: Backend {
         false
     }
 
+    /// How many clip planes the provider cuts by at once ([`View::with_clips`]).
+    /// The default is one where it [`supports_clip`](Self::supports_clip), so a
+    /// provider that reads only [`View::clip`] is never given more (#566).
+    fn max_clip_planes(&self) -> usize {
+        usize::from(self.supports_clip())
+    }
+
     /// Scratch needed beyond inputs and result.
     fn scratch_requirement(&self) -> ScratchRequirement {
         ScratchRequirement::Unbounded
@@ -763,6 +804,32 @@ mod tests {
         let old: crate::OrthographicView = crate::OrthographicView::new(plan_frame());
         let new: View = old;
         assert_eq!(new, View::new(plan_frame()));
+    }
+
+    #[test]
+    fn clip_planes_are_listed_in_order_and_replaced_as_one() {
+        let plane = |k: usize| ClipPlane {
+            point: Point3::splat(k as f64),
+            normal: Vec3::X,
+        };
+        let planes: Vec<ClipPlane> = (0..MAX_CLIP_PLANES).map(plane).collect();
+        let view = View::new(plan_frame());
+        assert_eq!(view.clip_planes().count(), 0);
+        for count in 0..=MAX_CLIP_PLANES {
+            let cut = view.with_clips(&planes[..count]).expect("few enough");
+            assert_eq!(cut.clip, planes[..count].first().copied());
+            assert!(cut.clip_planes().eq(planes[..count].iter().copied()));
+            let one = cut.with_clip(Point3::ZERO, Vec3::Z);
+            assert_eq!(one.clip_planes().count(), 1);
+            assert_eq!(cut.with_clips(&[]), Ok(view));
+        }
+        let more = [planes[0]; MAX_CLIP_PLANES + 1];
+        let error = view.with_clips(&more).expect_err("too many");
+        assert!(matches!(error.error, GeomError::InvalidInput(_)));
+        // Without the first there are none.
+        let mut none = view.with_clips(&planes[..3]).expect("few enough");
+        none.clip = None;
+        assert_eq!(none.clip_planes().count(), 0);
     }
 
     #[test]

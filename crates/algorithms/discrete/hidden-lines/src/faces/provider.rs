@@ -9,7 +9,7 @@ use axiolid_contracts::{
 use axiolid_exact_arrangement::{arrange, PairBudget, Segment};
 use axiolid_mesh_hidden_lines_contract::{
     FaceGroups, FaceSource, HiddenLineError, MeshVisibleFaces, Occlusion, ViewProjection,
-    VisibleFaceEvidence, VisibleFaceOutcome, VisibleFaceRequest,
+    VisibleFaceEvidence, VisibleFaceOutcome, VisibleFaceRequest, MAX_CLIP_PLANES,
 };
 
 use super::intersect::intersection_segments;
@@ -88,6 +88,10 @@ impl MeshVisibleFaces for ScalarVisibleFaces {
         true
     }
 
+    fn max_clip_planes(&self) -> usize {
+        MAX_CLIP_PLANES
+    }
+
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
         matches!(occlusion, Occlusion::Opaque | Occlusion::SeeThrough)
     }
@@ -134,6 +138,10 @@ impl MeshVisibleFaces for ScanVisibleFaces {
 
     fn supports_clip(&self) -> bool {
         true
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        MAX_CLIP_PLANES
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
@@ -184,6 +192,10 @@ impl MeshVisibleFaces for UnprunedVisibleFaces {
 
     fn supports_clip(&self) -> bool {
         true
+    }
+
+    fn max_clip_planes(&self) -> usize {
+        MAX_CLIP_PLANES
     }
 
     fn supports_occlusion(&self, occlusion: Occlusion) -> bool {
@@ -266,7 +278,7 @@ fn run(
         &mut segments,
     )?;
     let per_element = SCRATCH_PER_ELEMENT.saturating_mul(*total_triangles);
-    let lines = (faces.perspective || faces.clip.is_some())
+    let lines = (faces.perspective || !faces.clips.is_empty())
         .then(|| Lines::new(&faces, request.meshes, per_element));
     // In a perspective view a line is cut in space before it is projected.
     let from_eye = lines.as_ref().filter(|_| faces.perspective);
@@ -340,7 +352,7 @@ fn run(
     evidence.regions = regions.len();
     evidence.cap_regions = regions
         .iter()
-        .filter(|r| matches!(r.source, FaceSource::Cap | FaceSource::ClipCap))
+        .filter(|r| !matches!(r.source, FaceSource::Group(_)))
         .count();
     evidence.snap_displacement = built.snap_displacement;
     evidence.rerouted_edges = built.rerouted_edges;

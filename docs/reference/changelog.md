@@ -14,7 +14,9 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
-- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+- `exact_hidden_lines` re-exports `axiolid-exact-hidden-lines` under the `exact-hidden-lines` feature, which no bundle
+  includes: hidden lines of exact B-reps and their smooth contours (#475, ADR 0123).
+- Visible faces in perspective (#387), and drawings and visible faces cut by clip planes (#476, #566), each claim verified
   before its first use.
 
 ### Changed
@@ -987,9 +989,10 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ### Added
 
-- `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
-  way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
-- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view (#476).
+- `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a list of up to
+  eight planes lying any way, with caps (#476, #566). `abi_patch` is 2; existing symbols and layouts are unchanged.
+- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view; the
+  region's `group` is the position of the cap's plane (#476, #566).
 - `AXIOLID_PROJECTION_PERSPECTIVE`: hidden lines and visible faces seen from an eye (#387).
 
 ### 0.4.0 - 2026-11-13
@@ -2916,6 +2919,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-dispatch
 
+### 0.3.19 - 2026-12-25
+
+### Added
+
+- Views cut by several clip planes go to providers that take as many, and caps are checked against the plane they
+  name (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
+
 ### 0.3.18 - 2026-12-24
 
 ### Added
@@ -4237,6 +4251,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
   API documentation, its reference page and the source (ADR 0078).
 
 
+## axiolid-exact-hidden-lines
+
+### 0.1.0 - 2026-12-25
+
+### Added
+
+- `hidden_lines`: the edges of exact B-reps and the smooth contours of their
+  faces on planes, cylinders, elliptical cylinders, cones, spheres and tori,
+  under a parallel view, as curves cut where their visibility changes (#475,
+  ADR 0123).
+
+
 ## axiolid-field
 
 ### 0.3.4 - 2026-11-07
@@ -4447,6 +4473,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-hidden-lines
+
+### 0.1.13 - 2026-12-25
+
+### Added
+
+- Hidden lines, cut lines and visible faces of views cut by several clip planes, such as a section box (#566).
+
+### Changed
+
+- Requires `axiolid-mesh-hidden-lines-contract` 0.1.14.
 
 ### 0.1.12 - 2026-12-25
 
@@ -8531,6 +8567,19 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-hidden-lines-contract
+
+### 0.1.14 - 2026-12-25
+
+### Added
+
+- `View::with_clips`, `View::clip_planes` and `MAX_CLIP_PLANES`: a view cut by up to eight planes at once.
+  `max_clip_planes` on both provider traits says how many a provider takes; the default is what it said before.
+  `FaceSource::FurtherClipCap` and `CutLineSource::FurtherClipCap` name caps in planes after the first (#566).
+
+### Changed
+
+- `View::with_clip` takes the place of all planes set before.
+- `ClipConformanceSuite` draws between two planes where a provider claims two or more.
 
 ### 0.1.13 - 2026-12-25
 

@@ -72,8 +72,8 @@ pub(crate) fn hidden_by_caps(
     };
     // Equal depth does not occlude: not on the plane itself.
     let mut limits = vec![scene.constraint(Kind::BelowNear(near), true)];
-    if let Some(clip) = scene.clip {
-        // The cap is there only where the clip plane keeps it.
+    for clip in scene.clips {
+        // The cap is there only where every clip plane keeps it.
         let (plane, neg) = (clip.plane, false);
         limits.push(scene.constraint(Kind::ClipNear { plane, near, neg }, false));
     }
@@ -117,6 +117,12 @@ pub(crate) fn hidden_by_clip_caps(
     if let Some(near) = scene.near {
         let neg = true;
         limits.push(scene.constraint(Kind::ClipNear { plane, near, neg }, false));
+    }
+    // A plane that is not seen from its removed side keeps all in front of a
+    // point it keeps.
+    for other in scene.facing_clips().filter(|other| other.plane != plane) {
+        let other = other.plane;
+        limits.push(scene.constraint(Kind::ClipOn { plane, other }, false));
     }
     let plane = CapPlane {
         caps: &clip.caps,

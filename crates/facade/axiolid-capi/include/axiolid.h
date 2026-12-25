@@ -202,7 +202,8 @@ enum AxiolidFaceSource
    */
   AxiolidFaceSource_Cap = 2,
   /**
-   * The cap of a solid cut by the clip plane; `group` is 0.
+   * The cap of a solid cut by a clip plane; `group` is the plane's position
+   * in the list, from 0.
    */
   AxiolidFaceSource_ClipCap = 3,
   AxiolidFaceSource_Unknown = 255,
@@ -520,7 +521,8 @@ typedef struct {
    */
   size_t triangle_count;
   /**
-   * The face group when `source` is `Group`, otherwise 0.
+   * The face group when `source` is `Group`, the plane's position when it is
+   * `ClipCap`, otherwise 0.
    */
   uint32_t group;
   AxiolidFaceSource source;
@@ -748,8 +750,9 @@ AxiolidStatus axiolid_v0_4_hidden_lines(AxiolidContextHandle context,
                                         AxiolidResultHandle *out_result);
 
 /**
- * [`axiolid_v0_4_hidden_lines`] of a view cut by a plane that lies any way,
- * besides the view's depth range. A null `clip` cuts nothing.
+ * [`axiolid_v0_4_hidden_lines`] of a view cut by planes that lie any way,
+ * besides the view's depth range: it keeps what every one of `clip_count`
+ * planes keeps, at most 8. With a count of zero `clips` may be null.
  * # Safety
  * Every non-null pointer must be aligned and valid for the documented read or write extent.
  */
@@ -757,7 +760,8 @@ AxiolidStatus axiolid_v0_4_hidden_lines_clipped(AxiolidContextHandle context,
                                                 const AxiolidViewMesh *meshes,
                                                 size_t mesh_count,
                                                 const AxiolidView *view,
-                                                const AxiolidClipPlane *clip,
+                                                const AxiolidClipPlane *clips,
+                                                size_t clip_count,
                                                 const AxiolidEdgeSelection *edges,
                                                 const AxiolidImageBox *region,
                                                 const AxiolidHiddenLineLimits *limits,
@@ -936,8 +940,9 @@ AxiolidStatus axiolid_v0_4_visible_faces(AxiolidContextHandle context,
                                          AxiolidResultHandle *out_result);
 
 /**
- * [`axiolid_v0_4_visible_faces`] of a view cut by a plane that lies any way,
- * besides the view's depth range. A null `clip` cuts nothing.
+ * [`axiolid_v0_4_visible_faces`] of a view cut by planes that lie any way,
+ * besides the view's depth range: it keeps what every one of `clip_count`
+ * planes keeps, at most 8. With a count of zero `clips` may be null.
  * # Safety
  * Every non-null pointer must be aligned and valid for the documented read or write extent.
  */
@@ -945,7 +950,8 @@ AxiolidStatus axiolid_v0_4_visible_faces_clipped(AxiolidContextHandle context,
                                                  const AxiolidViewMesh *meshes,
                                                  size_t mesh_count,
                                                  const AxiolidView *view,
-                                                 const AxiolidClipPlane *clip,
+                                                 const AxiolidClipPlane *clips,
+                                                 size_t clip_count,
                                                  const AxiolidImageBox *region,
                                                  const AxiolidVisibleFaceLimits *limits,
                                                  AxiolidTolerance tolerance_value,

@@ -107,7 +107,8 @@ impl FaceGroups<'_> {
 
 /// What a visible region is a region of.
 ///
-/// The derived order puts every `Group` before `Cap`, and that before `ClipCap`.
+/// The derived order puts every `Group` before `Cap`, that before `ClipCap`, and
+/// that before every `FurtherClipCap`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FaceSource {
@@ -119,8 +120,12 @@ pub enum FaceSource {
     Cap,
     /// As [`Cap`](Self::Cap), in the view's clip plane
     /// ([`View::with_clip`](crate::View::with_clip)) where that is seen from its
-    /// removed side.
+    /// removed side. Of several planes, the first.
     ClipCap,
+    /// As [`ClipCap`](Self::ClipCap), in the clip plane at this position in
+    /// [`View::clip_planes`](crate::View::clip_planes), 1 or more (#566). Of two
+    /// planes that are one, the cap is in the earlier.
+    FurtherClipCap(u32),
 }
 
 /// Hard bounds for one visible-face request.
@@ -426,7 +431,8 @@ impl VisibleFaceOutcome {
 /// Provider obligations beyond the types:
 ///
 /// - a [`FaceSource::Cap`] region exists only for a [`MeshRole::Solid`](crate::MeshRole::Solid) that
-///   `view.near` cuts, a [`FaceSource::ClipCap`] region only for one that `view.clip` cuts, and neither
+///   `view.near` cuts, a [`FaceSource::ClipCap`] region only for one that `view.clip` cuts, a
+///   [`FaceSource::FurtherClipCap`] region only for one the plane it names cuts, and none of them
 ///   has `triangles`;
 /// - regions of one source never overlap; regions of different sources
 ///   overlap only where they tie in depth, and a drawing that composites the
@@ -465,6 +471,12 @@ pub trait MeshVisibleFaces: Backend {
     /// [`MeshHiddenLines::supports_clip`](crate::MeshHiddenLines::supports_clip).
     fn supports_clip(&self) -> bool {
         false
+    }
+
+    /// How many clip planes the provider cuts by at once; see
+    /// [`MeshHiddenLines::max_clip_planes`](crate::MeshHiddenLines::max_clip_planes).
+    fn max_clip_planes(&self) -> usize {
+        usize::from(self.supports_clip())
     }
 
     /// Whether the provider honours triangles of this occlusion. The default

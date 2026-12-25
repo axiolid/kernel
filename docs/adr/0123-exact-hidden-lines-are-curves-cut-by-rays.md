@@ -1,0 +1,90 @@
+# 0123 — Exact hidden lines are curves, decided by rays between their meetings
+
+- **Status:** Accepted
+- **Date:** 2026-12-25
+- **Deciders:** Friedrich Schrödter
+- **Supersedes:** —
+
+## Context
+
+Issue #475. Hidden lines exist for triangle meshes (ADR 0090). A curved face
+reaches them as facets, so a drawing shows a facet edge as silhouette where the
+surface turns away smoothly, and either all facet edges or none of the edges
+the model has. An exact B-rep knows its edges, and its surfaces say where they
+turn away from the viewer.
+
+The mesh provider decides every question exactly on rational numbers. Contours
+of cylinders, cones, spheres and tori and their image crossings are algebraic
+of degree up to eight, and the edges of a B-rep are binary64 curves that lie on
+their faces only to rounding or to the tolerance they were made to. An exact
+decision about such input would be exact about noise.
+
+## Decision
+
+**Curves are drawn as curves. Where the visibility may change is searched with
+certified bounds, and each stretch between is decided by rays against the
+surfaces, within a stated tolerance.** The crate is
+`axiolid-exact-hidden-lines`.
+
+- **What is drawn.** Topology edges, and the contour of each face: rulings,
+  circles, and on a torus the closed form `(cos v, sin v) ~ (d_z, -d . e(u))`,
+  a curve type of this crate. An edge whose faces pass smoothly, or a seam, is
+  drawn only where it lies on the contour, and then stands for it.
+- **Where visibility changes.** At image crossings with edges and contours, at
+  the points where an edge runs onto a contour of its own face (roots of
+  `n . d` along the edge, so to rounding), at a torus contour's cusps, and
+  where a curve goes through a face of another body. Crossings are searched by
+  subdivision with the certified chord bounds of `axiolid-evaluate`, so none
+  farther apart than the tolerance is overlooked.
+- **What decides a stretch.** Rays at five places of it, against the surfaces'
+  polynomials (degree four at most) and the certified face domains of
+  `axiolid-measure`. Disagreement means a change was not named; it is located
+  by bisection and counted in the evidence.
+- **The meaning is that of ADR 0090:** faces are closed, touching covers,
+  equal depth does not. Equal is taken within the tolerance here.
+- **The resolution is reported.** Images touch over the square root of
+  rounding, so stretches below the larger of the tolerance and that length are
+  given to a neighbour, and the evidence says how long that is.
+- **It is an opt-in leaf** (`exact-hidden-lines` in the facade), an algorithm
+  crate with its own request and result. It joins `application` by an amendment
+  of ADR 0105, which then moves the request into a contract crate with a
+  conformance suite and a registry, once a second need shows what the two
+  drawings should share.
+
+## Alternatives considered
+
+| Option | Why not |
+| --- | --- |
+| Tessellate and mark smooth facet edges | The outline is a chain of facet edges off the contour by the chord error, and visibility flickers along it. |
+| Exact arithmetic on algebraic numbers | Decides on the noise of the input's own rounding, at a high cost. |
+| Quantitative invisibility propagated along edges, as Appel's method | One wrong step spoils the rest of a chain; a ray for each stretch is independent. |
+| Extend the mesh contract | Its pieces are straight segments between rounded rational points and its promise is that no tolerance decides. Neither holds here. |
+| Approximate the torus's contour by a B-spline | It has a closed form. |
+
+## Consequences
+
+**Positive**
+
+- A drawing of a pin has six pieces instead of hundreds, each a line or an arc
+  a drawing format can take as such.
+- The result can be checked against signed distances that share no code with
+  it, and is (`tests/oracle.rs`).
+
+**Negative / costs**
+
+- Changes of visibility are placed within a tolerance, not exactly.
+- Bodies with a B-spline surface are refused whole.
+
+**Follow-ups / risks to watch**
+
+- Contours of B-spline surfaces, perspective views, clip planes, and the lines
+  in which overlapping bodies cross: separate issues.
+
+## Relation to existing code
+
+- `crates/algorithms/query/exact-hidden-lines`: `contour.rs` (torus), `shape.rs`
+  (surfaces and rays), `track.rs` (image meetings), `scene.rs` (edges, contours),
+  `draw.rs` (visibility).
+- `crates/algorithms/query/measure/src/exact_domain.rs`: `FaceDomain`.
+- `crates/algorithms/parametric/evaluate/src/bound.rs`: `chord_bound3`.
+- `scripts/probe_exact_hidden_lines_mutants.py`.

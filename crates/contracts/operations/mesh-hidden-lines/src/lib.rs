@@ -43,6 +43,7 @@ pub use contract::{
     ClipPlane, EdgeKind, EdgeSelection, HiddenLineEvidence, HiddenLineLimits, HiddenLineMesh,
     HiddenLineOutcome, HiddenLineRequest, HiddenLineSegment, HiddenLineSource, MeshHiddenLines,
     MeshId, MeshRole, Occlusion, SourceEdge, TriangleOcclusion, View, ViewProjection, Visibility,
+    MAX_CLIP_PLANES,
 };
 pub use cut_lines::{
     CutLine, CutLineEvidence, CutLineOutcome, CutLineSelection, CutLineSource, SourceTriangle,
