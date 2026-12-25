@@ -198,6 +198,15 @@
       "role": "contract.operation",
       "version": "0.3.3"
     },
+    "axiolid-exact-hidden-lines": {
+      "description": "Hidden-line drawings of exact B-reps: topology edges and smooth contours as curves, not facets",
+      "layer": "algorithms",
+      "path": "crates/algorithms/query/exact-hidden-lines",
+      "released": "0.1.0",
+      "released_date": "2026-12-25",
+      "role": "algorithm.query",
+      "version": "0.1.0"
+    },
     "axiolid-field": {
       "description": "Frame-neutral layered spatial-field values and validated sampling configuration.",
       "layer": "representations",
@@ -643,6 +652,7 @@
           "axiolid-evaluate",
           "axiolid-exact",
           "axiolid-exact-arrangement",
+          "axiolid-exact-hidden-lines",
           "axiolid-field-ops",
           "axiolid-heal",
           "axiolid-height-field",
@@ -696,6 +706,6 @@
         "title": "Facade"
       }
     ],
-    "total": 65
+    "total": 66
   }
 }

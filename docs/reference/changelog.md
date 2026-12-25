@@ -14,7 +14,9 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
-- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+- `exact_hidden_lines` re-exports `axiolid-exact-hidden-lines` under the `exact-hidden-lines` feature, which no bundle
+  includes: hidden lines of exact B-reps and their smooth contours (#475, ADR 0123).
+- Visible faces in perspective (#387), and drawings and visible faces cut by clip planes (#476, #566), each claim verified
   before its first use.
 
 ### Changed
@@ -987,9 +989,10 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ### Added
 
-- `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a plane lying any
-  way, with caps (#476). `abi_patch` is 2; existing symbols and layouts are unchanged.
-- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view (#476).
+- `axiolid_v0_4_hidden_lines_clipped` and `AxiolidClipPlane`: hidden lines of a view cut by a list of up to
+  eight planes lying any way, with caps (#476, #566). `abi_patch` is 2; existing symbols and layouts are unchanged.
+- `axiolid_v0_4_visible_faces_clipped` and `AxiolidFaceSource::ClipCap`: visible faces of such a view; the
+  region's `group` is the position of the cap's plane (#476, #566).
 - `AXIOLID_PROJECTION_PERSPECTIVE`: hidden lines and visible faces seen from an eye (#387).
 
 ### 0.4.0 - 2026-11-13
@@ -4235,6 +4238,18 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 - The crates.io page is this crate's own `README.md`, with links to its
   API documentation, its reference page and the source (ADR 0078).
+
+
+## axiolid-exact-hidden-lines
+
+### 0.1.0 - 2026-12-25
+
+### Added
+
+- `hidden_lines`: the edges of exact B-reps and the smooth contours of their
+  faces on planes, cylinders, elliptical cylinders, cones, spheres and tori,
+  under a parallel view, as curves cut where their visibility changes (#475,
+  ADR 0123).
 
 
 ## axiolid-field

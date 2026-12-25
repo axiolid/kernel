@@ -4,7 +4,7 @@
 
 # Crate reference
 
-Axiolid publishes 65 crates, each versioned and released on its own. The [`axiolid`](./crates/axiolid) facade re-exports them behind features; every crate can also be used directly. [Selecting a package](./selecting-packages) says which to start from.
+Axiolid publishes 66 crates, each versioned and released on its own. The [`axiolid`](./crates/axiolid) facade re-exports them behind features; every crate can also be used directly. [Selecting a package](./selecting-packages) says which to start from.
 
 Every page here is generated from the crate itself: its manifest, its crate documentation and its changelog. Sections follow the layers of the [crate map](/architecture/crate-map).
 
@@ -62,6 +62,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-evaluate`](./crates/axiolid-evaluate) | `algorithm.parametric` | 0.3.30 | Analytic and spline curve/surface evaluation, jets, and inversion |
 | [`axiolid-exact`](./crates/axiolid-exact) | `algorithm.reference` | 0.1.5 | Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c) |
 | [`axiolid-exact-arrangement`](./crates/axiolid-exact-arrangement) | `algorithm.planar` | 0.1.5 | Exact arrangement of straight segments on rational points, with face tracing |
+| [`axiolid-exact-hidden-lines`](./crates/axiolid-exact-hidden-lines) | `algorithm.query` | 0.1.0 | Hidden-line drawings of exact B-reps: topology edges and smooth contours as curves, not facets |
 | [`axiolid-field-ops`](./crates/axiolid-field-ops) | `algorithm.sampled` | 0.3.4 | Sampling, morphology, clearance, and navigation over Axiolid layered fields. |
 | [`axiolid-heal`](./crates/axiolid-heal) | `algorithm.repair` | 0.3.4 | Explicit diagnosis and opt-in repair contracts for dirty geometry |
 | [`axiolid-height-field`](./crates/axiolid-height-field) | `algorithm.planar` | 0.1.0 | Exact envelopes of piecewise-linear height fields, their switch curves and the solids between them |

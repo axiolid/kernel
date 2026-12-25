@@ -45,6 +45,7 @@ Default: none.
 | `dispatch-mesh-section` | `mesh-section`, [`axiolid-dispatch`](./axiolid-dispatch), `axiolid-dispatch/mesh-section` |
 | `dispatch-pointcloud-reconstruction` | `pointcloud-reconstruction`, [`axiolid-dispatch`](./axiolid-dispatch), `axiolid-dispatch/pointcloud-reconstruction` |
 | `evaluate` | `curves`, `surfaces`, [`axiolid-evaluate`](./axiolid-evaluate) |
+| `exact-hidden-lines` | `measure`, `topology`, [`axiolid-exact-hidden-lines`](./axiolid-exact-hidden-lines) |
 | `field` | [`axiolid-field`](./axiolid-field) |
 | `field-navigation` | `field-ops`, `axiolid-field-ops/navigation` |
 | `field-ops` | `field`, [`axiolid-field-ops`](./axiolid-field-ops) |
@@ -99,6 +100,7 @@ Default: none.
 - [`axiolid-curve`](./axiolid-curve)
 - [`axiolid-dispatch`](./axiolid-dispatch)
 - [`axiolid-evaluate`](./axiolid-evaluate)
+- [`axiolid-exact-hidden-lines`](./axiolid-exact-hidden-lines)
 - [`axiolid-field`](./axiolid-field)
 - [`axiolid-field-ops`](./axiolid-field-ops)
 - [`axiolid-heal`](./axiolid-heal)
@@ -140,7 +142,9 @@ Latest release, 0.5.4 (2026-12-23):
 
 - `Application::cut_lines`: the lines of a hidden-line drawing on which no mesh has an edge, where
   triangles cross and where the near plane cuts a solid (#474).
-- Visible faces in perspective (#387), and drawings and visible faces cut by a clip plane (#476), each claim verified
+- `exact_hidden_lines` re-exports `axiolid-exact-hidden-lines` under the `exact-hidden-lines` feature, which no bundle
+  includes: hidden lines of exact B-reps and their smooth contours (#475, ADR 0123).
+- Visible faces in perspective (#387), and drawings and visible faces cut by clip planes (#476, #566), each claim verified
   before its first use.
 
 ### Changed

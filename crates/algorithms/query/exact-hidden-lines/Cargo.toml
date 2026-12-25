@@ -30,4 +30,4 @@ role = "algorithm.query"
 domain = "query.hidden-lines"
 public = true
 format-neutral = true
-allowed-internal-dependencies = ["axiolid-brep", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-measure", "axiolid-surface", "axiolid-topology"]
+allowed-internal-dependencies = ["axiolid-brep", "axiolid-brep-boolean", "axiolid-construct", "axiolid-core", "axiolid-curve", "axiolid-evaluate", "axiolid-measure", "axiolid-profile", "axiolid-surface", "axiolid-topology"]
