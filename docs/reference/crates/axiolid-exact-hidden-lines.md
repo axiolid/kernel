@@ -21,7 +21,8 @@ Hidden-line drawings of exact B-reps under a parallel or perspective view: the
 edges of the topology and the smooth contours of curved faces, each as the
 curve it is and cut where its visibility changes. Near and far depths and clip
 planes cut the bodies, with caps that hide, and the lines in which bodies cross
-are drawn on request. Nothing is tessellated, so a cylinder shows
+are drawn on request. Faces may lie on planes, cylinders, elliptical cylinders,
+cones, spheres, tori and B-spline surfaces. Nothing is tessellated, so a cylinder shows
 two rims and two rulings rather than a line for each facet.
 
 ## Depends on
@@ -32,6 +33,7 @@ two rims and two rulings rather than a line for each facet.
 - [`axiolid-curve`](./axiolid-curve)
 - [`axiolid-evaluate`](./axiolid-evaluate)
 - [`axiolid-measure`](./axiolid-measure)
+- [`axiolid-nurbs`](./axiolid-nurbs)
 - [`axiolid-surface`](./axiolid-surface)
 - [`axiolid-topology`](./axiolid-topology)
 
@@ -48,6 +50,7 @@ Latest release, 0.1.0 (2026-12-25):
 - `ExactView::perspective`, near and far depths, clip planes with caps that
   hide, and an image region, meaning what they mean in the mesh drawings. Cuts
   and the edges between caps are drawn as `PieceKind::Cut` (#570).
+- Faces on B-spline surfaces, whose contours are traced (#569).
 - `ExactDrawingOptions::with_crossings` draws the lines in which bodies cross
   (#570).
 

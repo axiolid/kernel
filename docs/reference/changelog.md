@@ -4264,6 +4264,7 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 - `ExactView::perspective`, near and far depths, clip planes with caps that
   hide, and an image region, meaning what they mean in the mesh drawings. Cuts
   and the edges between caps are drawn as `PieceKind::Cut` (#570).
+- Faces on B-spline surfaces, whose contours are traced (#569).
 - `ExactDrawingOptions::with_crossings` draws the lines in which bodies cross
   (#570).
 

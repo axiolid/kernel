@@ -424,6 +424,7 @@ dependencies = [
  "axiolid-curve",
  "axiolid-evaluate",
  "axiolid-measure",
+ "axiolid-nurbs",
  "axiolid-profile",
  "axiolid-surface",
  "axiolid-topology",

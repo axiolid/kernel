@@ -165,7 +165,7 @@ impl Scene<'_> {
                 continue;
             }
             let own = line.faces.contains(&k);
-            let mut hits = face.shape.hits(p, toward, self.grain);
+            let mut hits = face.shape.hits(p, toward, self.grain)?;
             // Hits the point itself is: it lies on the face there.
             let middle = |from: Scalar, to: Scalar| 0.5 * (from + to);
             // An edge lies on its faces within what the body was made to; a
@@ -207,7 +207,7 @@ impl Scene<'_> {
                 if self.sides.iter().any(out) {
                     continue;
                 }
-                let uv = face.shape.parameters(q);
+                let uv = hit.uv.unwrap_or_else(|| face.shape.parameters(q));
                 let held = face
                     .domain
                     .contains(uv)

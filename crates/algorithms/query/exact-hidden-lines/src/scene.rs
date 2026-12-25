@@ -92,6 +92,7 @@ struct RawEdge {
 
 /// A body as a whole.
 pub(crate) struct SceneBody {
+    id: BodyId,
     /// Its faces close, so a plane that cuts it leaves a cap.
     pub(crate) solid: bool,
     /// Its faces, as indices into [`Scene::faces`].
@@ -272,6 +273,7 @@ impl<'a> Scene<'a> {
             let ends = edges.iter().flat_map(|e| e.chords.iter().map(|c| c.at[0]));
             let count = ends.clone().count().max(1) as Scalar;
             scene.bodies.push(SceneBody {
+                id: drawn.id,
                 solid: !edges.is_empty() && edges.iter().all(|e| e.faces.len().is_multiple_of(2)),
                 faces: from..scene.faces.len(),
                 middle: ends.fold(Vec3::ZERO, |sum, p| sum + p / count),
@@ -322,11 +324,11 @@ impl<'a> Scene<'a> {
                     let (Some(curve), Some(interval)) = (curve, interval) else {
                         return Err(missing);
                     };
-                    Track {
-                        curve: DrawnCurve::Curve(curve.clone()),
-                        from: interval.start.min(interval.end),
-                        to: interval.start.max(interval.end),
-                    }
+                    Track::new(
+                        DrawnCurve::Curve(curve.clone()),
+                        interval.start.min(interval.end),
+                        interval.start.max(interval.end),
+                    )
                 }
                 None => {
                     let vertex = |v: axiolid_topology::VertexId| topology.vertices().get(v.index());
@@ -337,11 +339,7 @@ impl<'a> Scene<'a> {
                         origin: a.position,
                         direction: b.position - a.position,
                     };
-                    Track {
-                        curve: DrawnCurve::Curve(Curve3::Line(line)),
-                        from: 0.0,
-                        to: 1.0,
-                    }
+                    Track::new(DrawnCurve::Curve(Curve3::Line(line)), 0.0, 1.0)
                 }
             };
             self.raw.push(RawEdge {
@@ -470,11 +468,7 @@ impl<'a> Scene<'a> {
         }
         self.focus(&kept)?;
         for (edge, from, to) in kept {
-            let track = Track {
-                curve: edge.track.curve.clone(),
-                from,
-                to,
-            };
+            let track = edge.track.part(from, to);
             let spans = self.spans(&track)?;
             let ends = spans.iter().flat_map(|s| s.p);
             let first = spans.first().map_or(Vec3::ZERO, |s| s.p[0]);
@@ -601,7 +595,7 @@ impl<'a> Scene<'a> {
     ) -> Result<(bool, Vec<Scalar>), ExactDrawingError> {
         let (mut along, mut events) = (false, Vec::new());
         for &face in faces {
-            let shape = self.faces[face].shape;
+            let shape = &self.faces[face].shape;
             let lean = |t| {
                 let p = track.curve.at(t)?;
                 Ok(shape.normal(p).dot(self.lens.toward(p)))
@@ -678,7 +672,8 @@ impl<'a> Scene<'a> {
                 let bounds = (lo - margin, hi + margin);
                 let found = face
                     .shape
-                    .sections(side.point, side.normal, bounds, self.grain);
+                    .sections(side.point, side.normal, bounds, self.grain)
+                    .map_err(|why| self.refused(face, why))?;
                 let laid = Laid {
                     source: PieceSource::Cut { face: face.id, by },
                     kind: PieceKind::Cut,
@@ -694,9 +689,11 @@ impl<'a> Scene<'a> {
         for f in 0..self.faces.len() {
             let face = &self.faces[f];
             let (lo, hi) = face.domain.bounds();
-            let margin = 1e-3 * (hi.y - lo.y);
-            let v = (lo.y - margin, hi.y + margin);
-            let found = face.shape.contours(self.lens.sight(), v);
+            let margin = (hi - lo) * 1e-3;
+            let found = face
+                .shape
+                .contours(self.lens.sight(), (lo - margin, hi + margin))
+                .map_err(|why| self.refused(face, why))?;
             let laid = Laid {
                 source: PieceSource::Contour(face.id),
                 kind: PieceKind::Outline,
@@ -705,6 +702,14 @@ impl<'a> Scene<'a> {
             self.lay(f, found, laid)?;
         }
         Ok(())
+    }
+
+    fn refused(&self, face: &SceneFace<'_>, why: &'static str) -> ExactDrawingError {
+        ExactDrawingError::Face {
+            body: self.bodies[face.body].id,
+            face: face.id,
+            why,
+        }
     }
 
     /// Add the stretches of curves computed on a face's surface that are on
@@ -748,13 +753,25 @@ impl<'a> Scene<'a> {
             }
         }
         for (curve, range) in found {
+            // A traced curve may close, but it does not go on after its end.
             let closed = !matches!(
                 curve,
-                DrawnCurve::Curve(Curve3::Line(_)) | DrawnCurve::Cone(_)
+                DrawnCurve::Curve(Curve3::Line(_) | Curve3::ImplicitSection(_))
+                    | DrawnCurve::Cone(_)
             );
+            let whole = Track::new(curve.clone(), range.start, range.end);
+            let chords = self.chords(&whole)?;
             let mut cuts: Vec<Scalar> = Vec::new();
             for p in &stops {
-                let mut t = parameter(&curve, *p);
+                let mut t = match &curve {
+                    DrawnCurve::Curve(Curve3::ImplicitSection(_)) => {
+                        match self.along(&whole, &chords, *p)? {
+                            Some(t) => t,
+                            None => continue,
+                        }
+                    }
+                    _ => parameter(&curve, *p),
+                };
                 if matches!(curve, DrawnCurve::Cone(_)) {
                     t = angle_from(range.start, t);
                     if t > range.end {
@@ -765,12 +782,6 @@ impl<'a> Scene<'a> {
                     cuts.push(t);
                 }
             }
-            let whole = Track {
-                curve: curve.clone(),
-                from: range.start,
-                to: range.end,
-            };
-            let chords = self.chords(&whole)?;
             cuts.extend(self.plane_cuts(&whole, &chords, laid.plane)?);
             cuts.sort_by(Scalar::total_cmp);
             let (from, to) = match cuts.first() {
@@ -803,11 +814,7 @@ impl<'a> Scene<'a> {
                 }
                 Ok(true)
             };
-            let track = Track {
-                curve: curve.clone(),
-                from,
-                to,
-            };
+            let track = whole.part(from, to);
             let mut bisected = 0;
             let mut budget = Budget {
                 left: self.budget.left,
@@ -824,11 +831,7 @@ impl<'a> Scene<'a> {
             self.bisected += bisected;
             for (from, to, held) in parts {
                 if held {
-                    let track = Track {
-                        curve: curve.clone(),
-                        from,
-                        to,
-                    };
+                    let track = whole.part(from, to);
                     let body = self.faces[f].body;
                     self.push(track, laid.source, laid.kind, (body, None), vec![f])?;
                 }
@@ -848,7 +851,7 @@ impl<'a> Scene<'a> {
     ) -> Result<(), ExactDrawingError> {
         let spans = self.spans(&track)?;
         let (along, events) = if kind == PieceKind::Outline {
-            (true, self.cusps(&track, &spans)?)
+            (true, self.cusps(&track, &spans, &faces)?)
         } else {
             self.leaning(&track, &spans, &faces)?
         };
@@ -917,17 +920,13 @@ impl<'a> Scene<'a> {
         for f in self.bodies[body].faces.clone() {
             let hits = self.faces[f]
                 .shape
-                .hits(line.origin, line.direction, self.grain);
+                .hits(line.origin, line.direction, self.grain)?;
             for hit in hits {
                 cuts.extend([hit.from, hit.to]);
             }
         }
         let reach = 4.0 * self.size;
-        let track = Track {
-            curve: DrawnCurve::Curve(Curve3::Line(line)),
-            from: -reach,
-            to: reach,
-        };
+        let track = Track::new(DrawnCurve::Curve(Curve3::Line(line)), -reach, reach);
         let chords = self.chords(&track)?;
         cuts.extend(self.plane_cuts(&track, &chords, None)?);
         let ask = |t: Scalar| {
@@ -943,11 +942,7 @@ impl<'a> Scene<'a> {
         self.bisected += bisected;
         for (from, to, held) in parts {
             if held {
-                let track = Track {
-                    curve: track.curve.clone(),
-                    from,
-                    to,
-                };
+                let track = track.part(from, to);
                 self.push(track, source, PieceKind::Cut, (body, None), Vec::new())?;
             }
         }
@@ -980,18 +975,14 @@ impl<'a> Scene<'a> {
                         with: b.id,
                         at: edge.face_b,
                     };
-                    let track = Track {
-                        curve: DrawnCurve::Curve(edge.curve),
-                        from: edge.span.start.min(edge.span.end),
-                        to: edge.span.start.max(edge.span.end),
-                    };
+                    let track = Track::new(
+                        DrawnCurve::Curve(edge.curve),
+                        edge.span.start.min(edge.span.end),
+                        edge.span.start.max(edge.span.end),
+                    );
                     let faces: Vec<usize> = faces.into_iter().flatten().collect();
                     for (from, to) in self.kept_parts(&track)? {
-                        let track = Track {
-                            curve: track.curve.clone(),
-                            from,
-                            to,
-                        };
+                        let track = track.part(from, to);
                         let kind = PieceKind::Crossing;
                         self.push(track, source, kind, (i, Some(j)), faces.clone())?;
                     }
@@ -1028,13 +1019,13 @@ impl<'a> Scene<'a> {
         slack: Scalar,
     ) -> Result<Place, ExactDrawingError> {
         let faces = &self.faces[self.bodies[body].faces.clone()];
-        let holds = |face: &SceneFace<'_>, q: Point3| {
-            let uv = face.shape.parameters(q);
+        let holds = |face: &SceneFace<'_>, q: Point3, known: Option<axiolid_core::Point2>| {
+            let uv = known.unwrap_or_else(|| face.shape.parameters(q));
             let held = face.domain.contains(uv);
             held.map_err(|_| ExactDrawingError::Evaluation)
         };
         for face in faces {
-            if face.shape.distance(p).abs() <= slack && holds(face, p)? != Some(false) {
+            if face.shape.distance(p).abs() <= slack && holds(face, p, None)? != Some(false) {
                 return Ok(Place::On);
             }
         }
@@ -1043,11 +1034,11 @@ impl<'a> Scene<'a> {
         'rays: for d in ODD.map(Vec3::normalize) {
             let mut odd = false;
             for face in faces {
-                for hit in face.shape.hits(p, d, self.grain) {
+                for hit in face.shape.hits(p, d, self.grain)? {
                     if hit.from <= 0.0 {
                         continue;
                     }
-                    match holds(face, p + d * hit.from)? {
+                    match holds(face, p + d * hit.from, hit.uv)? {
                         Some(true) => odd = !odd,
                         Some(false) => {}
                         None => continue 'rays,
@@ -1064,6 +1055,43 @@ impl<'a> Scene<'a> {
         } else {
             Place::Outside
         })
+    }
+
+    /// Where a curve passes a point closer than the places on it are told
+    /// apart, by halving the chords near it.
+    fn along(
+        &self,
+        track: &Track,
+        chords: &[Chord],
+        p: Point3,
+    ) -> Result<Option<Scalar>, ExactDrawingError> {
+        let mut best: Option<(Scalar, Scalar)> = None;
+        for c in chords {
+            let [a, b] = c.at;
+            let way = b - a;
+            let f =
+                ((p - a).dot(way) / way.length_squared().max(Scalar::MIN_POSITIVE)).clamp(0.0, 1.0);
+            if (p - a - way * f).length() > c.off + self.joint {
+                continue;
+            }
+            // The distance has one low on a chord this short.
+            let off = |t: Scalar| Ok::<_, ExactDrawingError>((track.curve.at(t)? - p).length());
+            let [mut lo, mut hi] = c.t;
+            for _ in 0..60 {
+                let (l, h) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                if off(l)? <= off(h)? {
+                    hi = h;
+                } else {
+                    lo = l;
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            let gap = off(t)?;
+            if gap <= self.joint && best.is_none_or(|b| gap < b.1) {
+                best = Some((t, gap));
+            }
+        }
+        Ok(best.map(|b| b.0))
     }
 
     /// Whether a line goes through a point in space, to the tolerance.
@@ -1090,17 +1118,31 @@ impl<'a> Scene<'a> {
         Ok(false)
     }
 
-    /// Where a torus's contour runs along the view direction itself: its image
-    /// turns back there in a cusp, and it goes behind the torus or comes out.
-    fn cusps(&self, track: &Track, spans: &[Span]) -> Result<Vec<Scalar>, ExactDrawingError> {
-        let DrawnCurve::Torus(contour) = &track.curve else {
-            return Ok(Vec::new());
+    /// Where a contour runs along the view direction itself: its image turns
+    /// back there in a cusp, and it goes behind the surface or comes out. Lines
+    /// and circles have none.
+    fn cusps(
+        &self,
+        track: &Track,
+        spans: &[Span],
+        faces: &[usize],
+    ) -> Result<Vec<Scalar>, ExactDrawingError> {
+        let shape = match (&track.curve, faces) {
+            (DrawnCurve::Torus(contour), _) => Shape::torus_of(contour),
+            (DrawnCurve::Curve(Curve3::ImplicitSection(_)), &[f, ..]) => {
+                self.faces[f].shape.clone()
+            }
+            _ => return Ok(Vec::new()),
         };
-        let shape = Shape::torus_of(contour);
         let h = 1e-6;
         let sideways = |t: Scalar| {
-            let step = contour.point(t + h) - contour.point(t - h);
-            let p = contour.point(t);
+            let (a, b) = match track.curve {
+                // It goes on past its ends.
+                DrawnCurve::Torus(_) => (t - h, t + h),
+                _ => ((t - h).max(track.from), (t + h).min(track.to)),
+            };
+            let step = track.curve.at(b)? - track.curve.at(a)?;
+            let p = track.curve.at(t)?;
             Ok(step.dot(shape.normal(p).cross(self.lens.toward(p))) / h)
         };
         let places = places(spans.iter().map(|s| s.t), 720, 4);

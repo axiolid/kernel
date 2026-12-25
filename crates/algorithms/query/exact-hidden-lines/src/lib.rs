@@ -34,8 +34,9 @@
 //!   one face ([`PieceKind::Boundary`]);
 //! - the contour of a face, where its surface runs along the view direction
 //!   ([`PieceKind::Outline`]): rulings of cylinders, elliptical cylinders and
-//!   cones, circles of spheres, and of tori closed curves of their own
-//!   ([`TorusCurve`]). An edge its faces pass smoothly, or a seam, counts
+//!   cones, circles of spheres, of tori closed curves of their own
+//!   ([`TorusCurve`]), and of B-spline surfaces traced ones, all branches and
+//!   loops of them. An edge its faces pass smoothly, or a seam, counts
 //!   as outline where it lies on the contour;
 //! - where the near depth or a clip plane cuts a face, and where two of them
 //!   meet inside a solid ([`PieceKind::Cut`]): together the outlines of the
@@ -85,7 +86,8 @@
 //!
 //! # Refused
 //!
-//! By name ([`ExactDrawingError`]): B-spline surfaces, frames that are not
+//! By name ([`ExactDrawingError`]): B-spline surfaces that are not clamped,
+//! have a crease or a contour that is not regular in the view, frames that are not
 //! orthonormal, tori that cross themselves, faces without a surface, pcurves
 //! the face's domain cannot be read from, curves no chord bound is known for,
 //! views that keep nothing by their own terms, and, when crossings are asked
@@ -436,11 +438,7 @@ impl DrawnPiece {
         if !(tolerance.is_finite() && tolerance > 0.0) {
             return Err(ExactDrawingError::Invalid("the tolerance must be positive"));
         }
-        let track = track::Track {
-            curve: self.curve.clone(),
-            from: self.interval.start,
-            to: self.interval.end,
-        };
+        let track = track::Track::new(self.curve.clone(), self.interval.start, self.interval.end);
         let mut budget = track::Budget { left: 10_000_000 };
         let lens = lens::Lens::new(view, 1.0);
         let spans = track.spans(&lens, tolerance, &mut budget)?;

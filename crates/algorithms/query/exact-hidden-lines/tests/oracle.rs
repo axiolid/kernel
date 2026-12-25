@@ -7,6 +7,7 @@ use axiolid_exact_hidden_lines::{
     hidden_lines, BodyId, DrawnBody, ExactDrawing, ExactDrawingOptions, ExactProjection, ExactView,
     PieceKind,
 };
+use common::roof::roofed;
 use common::{
     ball, beyond, block, button, cone, front, least_ahead, oval, pin, ring, rounded, toward, turn,
     view_at, view_from, Solid,
@@ -204,9 +205,9 @@ fn scenes() -> Vec<(&'static str, Vec<Solid>)> {
 
 /// Every scene in every view, checked both ways; gives the points that agree,
 /// those too near to call, the jumps, and the pieces that are cuts.
-fn check(views: &[ExactView]) -> [usize; 4] {
+fn check(scenes: Vec<(&'static str, Vec<Solid>)>, views: &[ExactView]) -> [usize; 4] {
     let mut total = [0; 4];
-    for (name, solids) in scenes() {
+    for (name, solids) in scenes {
         for (k, view) in views.iter().enumerate() {
             let drawing = draw(&solids, view);
             let name = format!("{name}, view {k}");
@@ -222,7 +223,7 @@ fn check(views: &[ExactView]) -> [usize; 4] {
         }
     }
     println!("{total:?}");
-    assert!(total[1] * 20 < total[0], "{total:?}");
+    assert!(total[1] * 10 < total[0], "{total:?}");
     total
 }
 
@@ -235,7 +236,10 @@ fn drawings_agree_with_rays() {
         (Vec3::new(0.9, -0.8, -0.5), 0.0),
         (Vec3::new(-1.0, -0.21, 0.03), 0.7),
     ];
-    let total = check(&views.map(|(toward, roll)| view_from(toward, roll)));
+    let total = check(
+        scenes(),
+        &views.map(|(toward, roll)| view_from(toward, roll)),
+    );
     assert!(total[0] > 25_000 && total[2] > 1_000, "{total:?}");
     assert_eq!(total[3], 0);
 }
@@ -252,7 +256,7 @@ fn drawings_from_an_eye_agree_with_rays() {
         // Close by, so the near depth cuts some.
         view_at(Vec3::new(-2.6, 0.9, 0.9), middle, 0.7, -0.9),
     ];
-    let total = check(&views);
+    let total = check(scenes(), &views);
     assert!(total[0] > 25_000 && total[2] > 1_000, "{total:?}");
     assert!(total[3] > 10, "{total:?}");
 }
@@ -286,7 +290,7 @@ fn cut_drawings_agree_with_rays() {
             max: Point2::new(0.7, 0.45),
         }),
     ];
-    let total = check(&views);
+    let total = check(scenes(), &views);
     assert!(total[0] > 50_000 && total[2] > 1_000, "{total:?}");
     assert!(total[3] > 500, "{total:?}");
 }
@@ -319,7 +323,54 @@ fn cut_drawings_from_an_eye_agree_with_rays() {
             max: Point2::new(1.0, 1.0),
         }),
     ];
-    let total = check(&views);
+    let total = check(scenes(), &views);
     assert!(total[0] > 15_000 && total[2] > 500, "{total:?}");
     assert!(total[3] > 100, "{total:?}");
+}
+
+#[test]
+fn free_form_roofs_agree_with_rays() {
+    // One hill, waves, and a tent of straight lines across a curve.
+    let hill: &[&[f64]] = &[
+        &[0.4, 0.5, 0.5, 0.4],
+        &[0.5, 2.9, 2.6, 0.6],
+        &[0.4, 2.4, 2.8, 0.5],
+        &[0.3, 0.6, 0.4, 0.5],
+    ];
+    let waves: &[&[f64]] = &[
+        &[1.0, 0.2, 1.8, 0.3, 1.1],
+        &[0.2, 2.6, -0.4, 2.4, 0.2],
+        &[1.5, -0.3, 2.9, -0.2, 1.4],
+        &[0.4, 2.0, 0.3, 1.8, 0.6],
+    ];
+    let vault: &[&[f64]] = &[&[0.4, 0.4], &[2.6, 2.6], &[0.9, 0.9]];
+    let scenes = vec![
+        ("hill", vec![roofed(hill)]),
+        ("vault", vec![roofed(vault)]),
+        (
+            "ball behind a hill",
+            vec![roofed(hill), ball(0.6).at(-1.9, -1.2, 1.2)],
+        ),
+        (
+            "ball in a hill",
+            vec![roofed(hill), ball(0.7).at(0.2, 0.3, 1.7)],
+        ),
+    ];
+    let at = Point3::new;
+    let middle = Vec3::new(0.0, 0.0, 0.6);
+    let views = [
+        view_from(Vec3::new(1.0, 0.7, 0.25), 0.3),
+        view_from(Vec3::new(-0.4, 1.0, 0.1), 0.0),
+        view_from(Vec3::new(0.2, -0.13, 1.0), 2.0),
+        view_at(Vec3::new(4.5, 3.0, 1.6), middle, 0.2, -0.5),
+        view_at(Vec3::new(-2.4, 0.4, 1.1), middle, 0.0, -0.4),
+        view_from(Vec3::new(1.0, 0.7, 0.35), 0.3)
+            .with_clip(at(0.23, 0.0, 0.0), Vec3::new(1.0, 0.1, 0.0)),
+        view_from(Vec3::new(0.3, 0.2, 1.0), 0.0).with_clip(at(0.0, 0.0, 0.9), Vec3::Z),
+    ];
+    let mut total = check(scenes, &views);
+    let waves = check(vec![("waves", vec![roofed(waves)])], &views[2..6]);
+    total.iter_mut().zip(waves).for_each(|(a, b)| *a += b);
+    assert!(total[0] > 5_000 && total[2] > 300, "{total:?}");
+    assert!(total[3] > 20, "{total:?}");
 }

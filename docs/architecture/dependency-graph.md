@@ -259,6 +259,7 @@ graph TD
     axiolid_exact_hidden_lines --> axiolid_curve
     axiolid_exact_hidden_lines --> axiolid_evaluate
     axiolid_exact_hidden_lines --> axiolid_measure
+    axiolid_exact_hidden_lines --> axiolid_nurbs
     axiolid_exact_hidden_lines --> axiolid_profile
     axiolid_exact_hidden_lines --> axiolid_surface
     axiolid_exact_hidden_lines --> axiolid_topology

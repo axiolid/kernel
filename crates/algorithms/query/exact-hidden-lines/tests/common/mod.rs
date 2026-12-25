@@ -2,6 +2,8 @@
 //! code with the drawing.
 #![allow(dead_code)]
 
+pub mod roof;
+
 use axiolid_brep::ExactBRep;
 use axiolid_brep_boolean::boolean;
 use axiolid_construct::extrude::extrude_profile_exact;

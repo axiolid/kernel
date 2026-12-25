@@ -83,6 +83,21 @@ surfaces, within a stated tolerance.** The crate is
 Checked against rays through the bodies' distances cut by the planes, against
 drawings of bodies cut or joined beforehand, and a mutation probe.
 
+### Amendment: B-spline surfaces (#569)
+
+- **A contour is the zero set of one polynomial on each Bezier patch**, so the
+  tracer of ADR 0077 finds all of it: with the homogeneous point `(A, w)`, of
+  `d . (w A_u x A_v + w_u A_v x A + w_v A x A_u)` for a direction and of
+  `A . (A_u x A_v)`, with `A` from the eye, for an eye.
+- **Rays are asked by the thousand and mostly graze**, since every point of a
+  contour looks along the surface. The certified intersections of
+  `axiolid-nurbs` refuse a touch, so `SurfaceRays` reads a fold of the map from
+  parameters to the plane across the ray as a parabola, and its top says
+  whether the ray crosses twice, touches or passes by. It is numerical, not
+  certified, as every ray here.
+- **What the surface has no equation for is asked by its nearest point**:
+  distance, normal and parameters.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -105,11 +120,12 @@ drawings of bodies cut or joined beforehand, and a mutation probe.
 **Negative / costs**
 
 - Changes of visibility are placed within a tolerance, not exactly.
-- Bodies with a B-spline surface are refused whole.
+- Bodies with a B-spline surface that has a crease are refused whole.
 
 **Follow-ups / risks to watch**
 
-- Contours of B-spline surfaces: #569.
+- A contour that crosses itself in a view, on a B-spline surface, may be
+  refused as not regular.
 
 ## Relation to existing code
 

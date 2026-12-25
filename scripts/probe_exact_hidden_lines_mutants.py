@@ -29,7 +29,7 @@ MUTANTS = [
     # Where it changes.
     ("crossings of images overlooked", TRACK, "        out.extend(crossings);\n", "        let _ = crossings;\n"),
     ("crossings left at their chords", TRACK, "Ok(if better { t } else { t0 })", "Ok(if better && t < Scalar::NEG_INFINITY { t } else { t0 })"),
-    ("cusps overlooked", SCENE, "(true, self.cusps(&track, &spans)?)", "(true, Vec::new())"),
+    ("cusps overlooked", SCENE, "(true, self.cusps(&track, &spans, &faces)?)", "(true, Vec::new())"),
     ("an edge's crossings with its contour overlooked", SCENE, "events.extend(roots(", "drop(roots("),
     ("lines through other bodies overlooked", DRAW, "out.extend(roots(&off, &places, self.grain)?);", "roots(&off, &places, self.grain)?;"),
     ("changes between samples not located", SCENE, "if was != answer {", "if was != answer && t < Scalar::NEG_INFINITY {"),

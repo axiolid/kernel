@@ -1,8 +1,13 @@
 //! Curves with certified chords in a view, and where two of them meet there.
 
 use axiolid_core::{Point3, Scalar, Vec3};
+use axiolid_curve::Curve3;
 use axiolid_evaluate::bound::{chord_bound3, continuity_breaks3};
 use axiolid_evaluate::evaluate3;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::lens::Lens;
 use crate::{DrawnCurve, ExactDrawingError};
@@ -13,7 +18,13 @@ pub(crate) struct Track {
     pub(crate) curve: DrawnCurve,
     pub(crate) from: Scalar,
     pub(crate) to: Scalar,
+    /// Chord bounds asked for before, shared by all stretches of the curve. On
+    /// a traced curve one costs much more than a look, and a line is held
+    /// against many others.
+    known: Known,
 }
+
+type Known = Rc<RefCell<HashMap<(u64, u64), Option<Scalar>>>>;
 
 /// A stretch of a track and its chord in space: every point lies within
 /// `off` of the chord.
@@ -94,6 +105,40 @@ impl DrawnCurve {
 }
 
 impl Track {
+    pub(crate) fn new(curve: DrawnCurve, from: Scalar, to: Scalar) -> Self {
+        Self {
+            curve,
+            from,
+            to,
+            known: Known::default(),
+        }
+    }
+
+    /// Another stretch of the same curve.
+    pub(crate) fn part(&self, from: Scalar, to: Scalar) -> Self {
+        Self {
+            from,
+            to,
+            ..self.clone()
+        }
+    }
+
+    fn chord_bound(&self, a: Scalar, b: Scalar) -> Option<Scalar> {
+        if !matches!(
+            self.curve,
+            DrawnCurve::Curve(Curve3::ImplicitSection(_) | Curve3::PairSection(_))
+        ) {
+            return self.curve.chord_bound(a, b);
+        }
+        let key = (a.to_bits(), b.to_bits());
+        if let Some(bound) = self.known.borrow().get(&key) {
+            return *bound;
+        }
+        let bound = self.curve.chord_bound(a, b);
+        self.known.borrow_mut().insert(key, bound);
+        bound
+    }
+
     pub(crate) fn image(&self, lens: &Lens, t: Scalar) -> Result<Vec3, ExactDrawingError> {
         Ok(lens.image(self.curve.at(t)?))
     }
@@ -125,7 +170,7 @@ impl Track {
                     at: [p, q],
                     off,
                 };
-                let bound = self.curve.chord_bound(a, b);
+                let bound = self.chord_bound(a, b);
                 match bound.and_then(|off| made(chord(off))) {
                     Some(taken) => out.push(taken),
                     None if depth >= 40 => return Err(ExactDrawingError::Unbounded),
@@ -167,7 +212,7 @@ impl Track {
         let half = |t: [Scalar; 2], at: [Point3; 2]| {
             // Where no bound is known for a half, that of the whole still
             // holds off the whole's chord, whose middle strays as far again.
-            let off = self.curve.chord_bound(t[0], t[1]);
+            let off = self.chord_bound(t[0], t[1]);
             let off = off.unwrap_or(2.0 * s.chord.off);
             Span::of(lens, Chord { t, at, off }).unwrap_or(Span {
                 t,
@@ -389,7 +434,7 @@ mod tests {
     use super::*;
     use crate::ExactView;
     use axiolid_core::Frame3;
-    use axiolid_curve::{Curve3, Line3};
+    use axiolid_curve::Line3;
 
     #[test]
     fn a_place_in_the_image_is_the_place_on_the_curve() {
@@ -405,11 +450,7 @@ mod tests {
             origin: Point3::new(-1.0, 0.2, -1.0),
             direction: Vec3::new(4.0, 0.0, -8.0),
         };
-        let track = Track {
-            curve: DrawnCurve::Curve(Curve3::Line(line)),
-            from: 0.0,
-            to: 1.0,
-        };
+        let track = Track::new(DrawnCurve::Curve(Curve3::Line(line)), 0.0, 1.0);
         for view in [ExactView::new(frame), ExactView::perspective(frame, -0.5)] {
             let lens = Lens::new(&view, 5.0);
             let mut budget = Budget { left: 100 };

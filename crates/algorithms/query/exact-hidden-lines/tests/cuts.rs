@@ -10,6 +10,7 @@ use axiolid_exact_hidden_lines::{
     hidden_lines, BodyId, CutBy, DrawnBody, DrawnCurve, DrawnPiece, ExactDrawing,
     ExactDrawingError, ExactDrawingOptions, ExactView, PieceKind, PieceSource,
 };
+use common::roof::roofed;
 use common::{ball, block, cone, oval, pin, ring, turn, view_at, view_from, Solid};
 
 const AT: fn(f64, f64, f64) -> Point3 = Point3::new;
@@ -554,6 +555,21 @@ fn a_view_that_means_nothing_is_refused() {
     let away = plain().with_clip(AT(-9.0, 0.0, 0.0), Vec3::X);
     assert!(draw(&solid, &away).pieces.is_empty());
     assert!(draw(&solid, &eye(-50.0)).pieces.is_empty());
+}
+
+#[test]
+fn a_free_form_roof_is_drawn_the_same_far_from_the_origin() {
+    let roof: &[&[f64]] = &[&[0.4, 0.5, 0.4], &[0.6, 4.9, 0.5], &[0.3, 0.4, 0.5]];
+    let view = view_from(Vec3::new(1.0, 0.7, 0.3), 0.0);
+    let near = lengths(&draw(&[roofed(roof)], &view));
+    let far = lengths(&draw(
+        &[roofed(roof).at(450_000.0, 5_600_000.0, 120.0)],
+        &view,
+    ));
+    assert!(near[2] > 1.0, "{near:?}");
+    for (x, y) in near.into_iter().zip(far) {
+        assert!((x - y).abs() < 0.02 * (1.0 + x), "{near:?} {far:?}");
+    }
 }
 
 #[test]
