@@ -1,4 +1,4 @@
-"""Mutation probe for exact edge contact in the overlay (#272).
+"""Mutation probe for exact edge contact in the overlay (#272, #578).
 
 Operand validation and settling share one notion of when two boundary
 edges meet (`crates/algorithms/planar/overlay/src/contact.rs`): an end of
@@ -34,9 +34,17 @@ EDGE = ["-p", "axiolid-overlay", "--test", "edge_contact"]
 BOTH = [UNIT, EDGE]
 TIMEOUT = 1800
 
-ROUNDED_ON = "(b - a).perp_dot(p - a).abs() <= epsilon"
+ROUNDED_ON = "(b - a).perp_dot(p - a).abs() <= epsilon * (b - a).length()"
+DISTANCE = """        && certify(&Beyond {
+            a,
+            b,
+            c: p,
+            reach: epsilon,
+        })
+        .unwrap_or(Sign::Zero)
+            != Sign::Positive"""
 # The touching test before #272, rounded throughout.
-OLD_ON = ("(({b} - {a}).perp_dot({p} - {a}).abs() <= {e}"
+OLD_ON = ("(({b} - {a}).perp_dot({p} - {a}).abs() <= {e} * ({b} - {a}).length()"
           " && {p}.x >= {a}.x.min({b}.x) - {e} && {p}.x <= {a}.x.max({b}.x) + {e}"
           " && {p}.y >= {a}.y.min({b}.y) - {e} && {p}.y <= {a}.y.max({b}.y) + {e})")
 
@@ -63,15 +71,21 @@ MUTANTS = [
      '    opposite(side(a, b, c), side(a, b, d))', BOTH),
     # Touching.
     ('collinear ends touch outside the extent', C,
-     '    within_extent(a, b, p, epsilon)\n        && cross_sign(a, b, p, epsilon) != Sign::Positive',
-     '    true\n        && cross_sign(a, b, p, epsilon) != Sign::Positive', BOTH),
+     '    within_extent(a, b, p, epsilon)\n        && certify(&Beyond {',
+     '    true\n        && certify(&Beyond {', BOTH),
+    ('the cross product read as the distance (#578)', C,
+     '        let (rx, ry) = (reach.mul(&ux), reach.mul(&uy));',
+     '        let _ = (&ux, &uy);\n'
+     '        let (rx, ry) = (reach.clone(), T::from_f64(0.0));', BOTH),
+    ('the distance scaled by one side of the edge only', C,
+     '        let (rx, ry) = (reach.mul(&ux), reach.mul(&uy));',
+     '        let _ = &uy;\n'
+     '        let (rx, ry) = (reach.mul(&ux), T::from_f64(0.0));', BOTH),
     ('touching from the rounded cross product', C,
-     '        && cross_sign(a, b, p, epsilon) != Sign::Positive\n'
-     '        && cross_sign(a, b, p, -epsilon) != Sign::Negative',
+     DISTANCE,
      '        && ' + ROUNDED_ON, BOTH),
     ('touching only exactly on the line', C,
-     '        && cross_sign(a, b, p, epsilon) != Sign::Positive\n'
-     '        && cross_sign(a, b, p, -epsilon) != Sign::Negative',
+     DISTANCE,
      '        && side(a, b, p) == Sign::Zero', BOTH),
     ('an end on the other segment not checked from the first', C,
      '    on_segment(c, d, a, epsilon)\n        || on_segment(c, d, b, epsilon)\n',

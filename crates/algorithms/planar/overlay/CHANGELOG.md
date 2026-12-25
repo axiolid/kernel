@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Whether a corner touches an edge is asked of its distance to the edge, as documented. The distance times the edge's
+  length was compared with the tolerance, so `union_soup`, `overlay` and `Region::new` refused strips a few micrometres
+  long as `SelfIntersection` though their sides lay far beyond the tolerance from each other (#578). The same rule now
+  sees a corner within the tolerance of an edge longer than a metre, which it missed: such a ring is
+  refused as an operand, and settled in an output.
+
 ## [0.4.12] - 2026-12-25
 
 ### Added
