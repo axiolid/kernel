@@ -383,3 +383,45 @@ impl Meets<'_> {
         Ok(if better { t } else { t0 })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ExactView;
+    use axiolid_core::Frame3;
+    use axiolid_curve::{Curve3, Line3};
+
+    #[test]
+    fn a_place_in_the_image_is_the_place_on_the_curve() {
+        let frame = Frame3 {
+            origin: Point3::ZERO,
+            x: Vec3::X,
+            y: Vec3::Y,
+            z: Vec3::Z,
+        };
+        // From one before the eye to nine: halfway in the image is far from
+        // halfway along.
+        let line = Line3 {
+            origin: Point3::new(-1.0, 0.2, -1.0),
+            direction: Vec3::new(4.0, 0.0, -8.0),
+        };
+        let track = Track {
+            curve: DrawnCurve::Curve(Curve3::Line(line)),
+            from: 0.0,
+            to: 1.0,
+        };
+        for view in [ExactView::new(frame), ExactView::perspective(frame, -0.5)] {
+            let lens = Lens::new(&view, 5.0);
+            let mut budget = Budget { left: 100 };
+            let spans = track.spans(&lens, 1.0, &mut budget).expect("spans");
+            let [span] = spans[..] else {
+                panic!("a line is one span: {spans:?}");
+            };
+            for f in [0.0, 0.1, 0.5, 0.9, 1.0] {
+                let image = span.p[0] + (span.p[1] - span.p[0]) * f;
+                let there = track.image(&lens, span.at(&lens, f)).expect("a point");
+                assert!((there - image).length() < 1e-12, "{f}: {there} {image}");
+            }
+        }
+    }
+}

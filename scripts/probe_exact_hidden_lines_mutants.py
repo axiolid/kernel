@@ -41,7 +41,7 @@ MUTANTS = [
     ("a ring's contour without the tube's radius", SHAPE, "[minor, 0.0],\n", "[0.0, 0.0],\n"),
     ("a ring seen from its axis as from beside", SHAPE, "if out <= ALONG * major => {", "if out < 0.0 => {"),
     ("the ray to the eye runs along the view", LENS, "Sight::From(eye) => (eye - p).normalize_or_zero(),", "Sight::From(_) => self.view.frame.z,"),
-    ("the image's fraction taken for the curve's", LENS, "f * keys[0] / ((1.0 - f) * keys[1] + f * keys[0])", "f"),
+    ("the image's fraction taken for the curve's", LENS, "f * keys[1] / ((1.0 - f) * keys[0] + f * keys[1])", "f"),
     ("the image's distance bound without the slope", LENS, "self.screen * off * slope.hypot(1.0) / left", "0.01 * self.screen * off / left"),
     ("a chord at the eye has an image", LENS, "if near.is_nan() || left <= 0.5 * near {", "if near.is_nan() {"),
     # Curves of tori and cones.

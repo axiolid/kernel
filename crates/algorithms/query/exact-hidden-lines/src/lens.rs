@@ -104,7 +104,7 @@ impl Lens {
     pub(crate) fn along(&self, keys: [Scalar; 2], f: Scalar) -> Scalar {
         match self.view.projection {
             ExactProjection::Parallel => f,
-            ExactProjection::Perspective => f * keys[0] / ((1.0 - f) * keys[1] + f * keys[0]),
+            ExactProjection::Perspective => f * keys[1] / ((1.0 - f) * keys[0] + f * keys[1]),
         }
     }
 }
