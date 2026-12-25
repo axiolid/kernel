@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `weighted_straight_skeleton`: the straight skeleton of a polygon with holes whose edges move at speeds of
+  their own or stand still, which is the roof with a pitch or a gable for each edge (#572). `SkeletonError`
+  names speeds that are none, unlike neighbours on one line, parts no moving edge closes and faces that
+  are not one simple part.
+
 ## [0.4.10] - 2026-12-24
 
 ### Added

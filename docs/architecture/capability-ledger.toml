@@ -850,8 +850,8 @@ id = "F3"
 area = "planar"
 name = "straight skeleton"
 level = "implemented"
-summary = "axiolid-overlay straight_skeleton: a polygon with holes, every edge as fast, in f64: nodes with heights, arcs, and per edge the face it sweeps (a hipped roof). Events at one time are settled together; what rounding would decide is refused. Not covered: edges of unlike speed (roofs of several pitches, gables), the skeleton outside a polygon as a structure (mitred_offset goes outwards), exact arithmetic, and more than some thousand corners in reasonable time."
-evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::straight_skeleton", "crates/algorithms/planar/overlay/tests/skeleton.rs", "scripts/probe_straight_skeleton_mutants.py"]
+summary = "axiolid-overlay straight_skeleton: a polygon with holes, every edge as fast, in f64: nodes with heights, arcs, and per edge the face it sweeps (a hipped roof). Events at one time are settled together; what rounding would decide is refused. weighted_straight_skeleton gives every edge a speed of its own, zero included (roofs of several pitches, gables with their upright outline), and refuses by name neighbours of unlike speed on one line, parts no moving edge closes and faces that are not one simple part (#572). Not covered: negative speeds and speeds that change, the skeleton outside a polygon as a structure (mitred_offset goes outwards), exact arithmetic, and more than some thousand corners in reasonable time."
+evidence = ["crates/algorithms/planar/overlay/src/skeleton.rs::straight_skeleton", "crates/algorithms/planar/overlay/src/skeleton.rs::weighted_straight_skeleton", "crates/algorithms/planar/overlay/tests/skeleton.rs", "crates/algorithms/planar/overlay/tests/weighted_skeleton.rs", "scripts/probe_straight_skeleton_mutants.py"]
 occt = []
 cgal = ["Straight_skeleton_2"]
 

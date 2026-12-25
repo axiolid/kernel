@@ -98,7 +98,8 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
   corners; a rule engine takes it (`src/fill.rs`). It fills needles deeper than the
   disc too, each bounded by its own slab (#428).
   `scripts/probe_fast_morphology_mutants.py` lists the faults its tests must catch.
-- `straight_skeleton` and `mitred_offset` (`src/skeleton.rs`, #134) work in `f64`, not in the exact
+- `straight_skeleton`, `weighted_straight_skeleton` (a pitch or a gable for each edge, #572) and
+  `mitred_offset` (`src/skeleton.rs`, #134) work in `f64`, not in the exact
   core: places nearer than a billionth of the outline's size count as one, and all that happens at
   one time is settled together, so footprints with many equal distances need no tie-breaking. What
   rounding would have to decide is refused. `scripts/probe_straight_skeleton_mutants.py` lists the faults
