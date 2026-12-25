@@ -99,7 +99,7 @@ axiolid-minkowski = { path = "crates/algorithms/discrete/minkowski", version = "
 axiolid-refine = { path = "crates/algorithms/discrete/refine", version = "0.3.2" }
 axiolid-tetrahedralize = { path = "crates/algorithms/discrete/tetrahedralize", version = "0.1.3" }
 axiolid-levelset = { path = "crates/algorithms/sampled/levelset", version = "0.3.1" }
-axiolid-evaluate = { path = "crates/algorithms/parametric/evaluate", version = "0.3.29" }
+axiolid-evaluate = { path = "crates/algorithms/parametric/evaluate", version = "0.3.31" }
 axiolid-nurbs = { path = "crates/algorithms/parametric/nurbs", version = "0.3.19" }
 axiolid-construct = { path = "crates/algorithms/construction/construct", version = "0.4.6" }
 axiolid-arrangement = { path = "crates/algorithms/planar/arrangement", version = "0.3.1" }
@@ -113,19 +113,19 @@ axiolid-topology = { path = "crates/representations/topology", version = "0.3.2"
 axiolid-brep = { path = "crates/representations/brep", version = "0.3.9" }
 axiolid-tessellation-contract = { path = "crates/contracts/operations/tessellate", version = "0.3.3" }
 axiolid-collide = { path = "crates/algorithms/query/collide", version = "0.3.1" }
-axiolid-spatial = { path = "crates/algorithms/query/spatial", version = "0.3.8" }
+axiolid-spatial = { path = "crates/algorithms/query/spatial", version = "0.3.10" }
 axiolid-inspect = { path = "crates/algorithms/query/inspect", version = "0.3.17" }
 axiolid-measure = { path = "crates/algorithms/query/measure", version = "0.3.23" }
 axiolid-brep-boolean = { path = "crates/algorithms/construction/brep-boolean", version = "0.1.24" }
 axiolid-fixtures = { path = "crates/representations/fixtures", version = "0.3.1" }
-axiolid-overlay = { path = "crates/algorithms/planar/overlay", version = "0.4.11" }
+axiolid-overlay = { path = "crates/algorithms/planar/overlay", version = "0.4.12" }
 axiolid-project = { path = "crates/algorithms/planar/project", version = "0.4.0" }
 axiolid-height-field = { path = "crates/algorithms/planar/height-field", version = "0.1.0" }
 axiolid-route = { path = "crates/algorithms/planar/route", version = "0.4.0" }
 axiolid-triangulate = { path = "crates/algorithms/planar/triangulate", version = "0.3.8" }
 axiolid-constraint2d = { path = "crates/algorithms/planar/constraint2d", version = "0.1.2" }
 axiolid-field = { path = "crates/representations/sampled/field", version = "0.3.3" }
-axiolid-field-ops = { path = "crates/algorithms/sampled/field", version = "0.3.3", default-features = false }
+axiolid-field-ops = { path = "crates/algorithms/sampled/field", version = "0.3.5", default-features = false }
 i_overlay = "4.5.2"
 # Beside axiolid-spatial in one benchmark (#205), never shipped.
 nalgebra = { version = "0.35.0", default-features = false }
@@ -138,7 +138,7 @@ axiolid-numeric = { path = "crates/algorithms/numeric", version = "0.1.3" }
 axiolid-linear-intersection = { path = "crates/algorithms/query/intersection/linear", version = "0.3.1", default-features = false }
 axiolid-ray-mesh = { path = "crates/algorithms/query/intersection/ray-mesh", version = "0.4.0", default-features = false }
 axiolid-reference = { path = "crates/algorithms/reference", version = "0.3.23" }
-axiolid-mesh-compile = { path = "crates/execution/compile", version = "0.3.70" }
+axiolid-mesh-compile = { path = "crates/execution/compile", version = "0.3.71" }
 # axiolid-oracle is publish = false (test-only oracle crate, tools/oracle) and
 # only ever used as a dev-dependency. No version pin here: Cargo strips a
 # versionless path dev-dependency when packaging, so downstream crates that

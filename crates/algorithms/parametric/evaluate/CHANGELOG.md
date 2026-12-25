@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-25
+
 ### Added
 
 - `FrameLaw` certifies the frames along a chain in the plane (`Curve2::Chain` with an orthonormal start frame), its lines,

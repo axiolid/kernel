@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-evaluate"
-version = "0.3.30"
+version = "0.3.31"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-field-ops"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "axiolid-core",
  "axiolid-field",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.70"
+version = "0.3.71"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-overlay"
-version = "0.4.11"
+version = "0.4.12"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-spatial"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "axiolid-core",
 ]

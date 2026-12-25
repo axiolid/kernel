@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.71] - 2026-12-25
+
 ### Added
 
 - Sections and parts at stations along a chain in the plane, as a rail alignment with cubic transitions, carry a certified

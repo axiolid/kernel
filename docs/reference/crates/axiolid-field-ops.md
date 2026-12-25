@@ -8,7 +8,7 @@ Sampling, morphology, clearance, and navigation over Axiolid layered fields.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-25) |
 | crates.io | [`axiolid-field-ops`](https://crates.io/crates/axiolid-field-ops) |
 | Facade | [`axiolid`](./axiolid) feature `field-ops` |
 | Layer | algorithms (`algorithm.sampled`) |
@@ -44,11 +44,21 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-25):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `sample_triangles_linear`: the former sampler, which asks every triangle at every cell, as the reference (#210).
+- Feature `parallel`: the rows are shared out to the cores. The field is the same to the last bit (#210).
+
+### Changed
+
+- `sample_triangles_cpu` asks a triangle only at the cells its plan reaches, so the time goes with the triangles' sizes and not
+  with their number times the cells. The field is unchanged to the last bit (#210).
+
+### Fixed
+
+- `FieldEvidence::out_of_bounds_hits` counts where a triangle itself is crossed beyond the bounds, as documented. It counted
+  every cell at which the plane of any triangle was, however far from the triangle (#210).
 
 Full history: [`crates/algorithms/sampled/field/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/sampled/field/CHANGELOG.md)

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-25
+
 ### Added
 
 - `sample_triangles_linear`: the former sampler, which asks every triangle at every cell, as the reference (#210).

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-25
+
 ### Changed
 
 - `Bvh::visit_ray` asks once whether the ray is finite, not at every box: about a third less time over 50,000 boxes (#205).

@@ -3152,6 +3152,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-evaluate
 
+### 0.3.31 - 2026-12-25
+
+### Added
+
+- `FrameLaw` certifies the frames along a chain in the plane (`Curve2::Chain` with an orthonormal start frame), its lines,
+  arcs, curvature laws and parametric pieces such as cubic transitions: bounds, rates and the error at a station (#394).
+
+### Fixed
+
+- `ChainPositionTable::curvature2_on` read the value before a jump of a piece's curvature law whichever side was asked (#394).
+
 ### 0.3.30 - 2026-12-24
 
 ### Changed
@@ -4304,6 +4315,23 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-field-ops
+
+### 0.3.5 - 2026-12-25
+
+### Added
+
+- `sample_triangles_linear`: the former sampler, which asks every triangle at every cell, as the reference (#210).
+- Feature `parallel`: the rows are shared out to the cores. The field is the same to the last bit (#210).
+
+### Changed
+
+- `sample_triangles_cpu` asks a triangle only at the cells its plan reaches, so the time goes with the triangles' sizes and not
+  with their number times the cells. The field is unchanged to the last bit (#210).
+
+### Fixed
+
+- `FieldEvidence::out_of_bounds_hits` counts where a triangle itself is crossed beyond the bounds, as documented. It counted
+  every cell at which the plane of any triangle was, however far from the triangle (#210).
 
 ### 0.3.4 - 2026-11-07
 
@@ -5903,6 +5931,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.71 - 2026-12-25
+
+### Added
+
+- Sections and parts at stations along a chain in the plane, as a rail alignment with cubic transitions, carry a certified
+  deviation, and their folds are decided. They were unbounded by name (#394).
 
 ### 0.3.70 - 2026-12-25
 
@@ -9875,6 +9910,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-overlay
 
+### 0.4.12 - 2026-12-25
+
+### Added
+
+- `arrange_curves`: the arrangement of any segments and circular arcs in the plane, its vertices, edges and faces decided
+  exactly, touching and overlapping curves included, with the input curves each edge comes from, `locate` for a point
+  and the area of a face (#157).
+
 ### 0.4.11 - 2026-12-25
 
 ### Added
@@ -11725,6 +11768,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-spatial
+
+### 0.3.10 - 2026-12-25
+
+### Changed
+
+- `Bvh::visit_ray` asks once whether the ray is finite, not at every box: about a third less time over 50,000 boxes (#205).
 
 ### 0.3.9 - 2026-12-24
 

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-25
+
 ### Added
 
 - `arrange_curves`: the arrangement of any segments and circular arcs in the plane, its vertices, edges and faces decided
