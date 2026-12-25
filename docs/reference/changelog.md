@@ -4448,6 +4448,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-hidden-lines
 
+### 0.1.12 - 2026-12-25
+
+### Added
+
+- `ScalarVisibleFaces` draws perspective views, with a clip plane as well (#387).
+
 ### 0.1.11 - 2026-12-24
 
 ### Added
@@ -8525,6 +8531,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-hidden-lines-contract
+
+### 0.1.13 - 2026-12-25
+
+### Added
+
+- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
 
 ### 0.1.12 - 2026-12-24
 

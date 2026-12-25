@@ -8,7 +8,7 @@ Portable hidden-line drawing request, result, and conformance contract for trian
 
 | | |
 | --- | --- |
-| Latest release | 0.1.12 (2026-12-24) |
+| Latest release | 0.1.13 (2026-12-25) |
 | crates.io | [`axiolid-mesh-hidden-lines-contract`](https://crates.io/crates/axiolid-mesh-hidden-lines-contract) |
 | Facade | [`axiolid`](./axiolid) feature `mesh-hidden-lines` |
 | Layer | contracts (`contract.operation`) |
@@ -51,11 +51,10 @@ every answer is what it was.
 
 ## Changes
 
-Latest release, 0.1.12 (2026-12-24):
+Latest release, 0.1.13 (2026-12-25):
 
 ### Added
 
-- `CutLineSource::CapEdge`: the edge the caps in the near plane and the clip plane share inside a solid (#476).
-- `FaceSource::ClipCap`: a cap in the clip plane as a visible region. `ClipConformanceSuite::run_faces`.
+- `PerspectiveConformanceSuite::run_faces` verifies a claim by fixtures instead of refusing every one (#387).
 
 Full history: [`crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/operations/mesh-hidden-lines/CHANGELOG.md)
