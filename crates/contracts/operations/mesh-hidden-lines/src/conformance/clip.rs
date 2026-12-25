@@ -1,4 +1,4 @@
-//! Conformance checks for providers that cut by a [`ClipPlane`](crate::ClipPlane)
+//! Conformance checks for providers that cut by a [`ClipPlane`]
 //! (#476).
 //!
 //! The claim is inferred from `supports_clip`, never from probing: a provider
