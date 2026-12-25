@@ -4755,6 +4755,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-inspect
 
+### 0.3.17 - 2026-12-25
+
+### Changed
+
+- `boolean_agreement` takes a box where the result has an operand's own triangles, and no other operand matters, as
+  settled by one point. Away from the cut that is nearly all of it: a block less a sphere takes 0.3 s instead of 3.9 s, and
+  a slab less a torus of 72,000 triangles, which ran out of work, 1.8 s (#563). Where a result has an operand's triangles
+  it is no longer looked at whether that operand winds round its points once.
+
 ### 0.3.16 - 2026-12-24
 
 ### Changed
@@ -5879,6 +5888,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.69 - 2026-12-25
+
+### Changed
+
+- The deviation of a boolean's mesh is found from the closed-form distance of its triangles to the exact surfaces wherever
+  they cover it. Reports take a third to a sixth of the time, by the same rules as before: a block less a sphere of 0.5 m
+  1.3 s instead of 7.7 s, two cylinders crossing at 60 degrees 3.0 s instead of 17.5 s, a block less a cylinder 0.4 s
+  instead of 1.0 s (1 mm, development profile, #563).
+- A boolean with a large torus now says how far its bodies agree, where the comparison ran out of work.
 
 ### 0.3.68 - 2026-12-24
 

@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-inspect"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "axiolid-core",
  "axiolid-exact",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.68"
+version = "0.3.69"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",

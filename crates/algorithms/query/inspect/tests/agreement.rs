@@ -383,6 +383,73 @@ fn a_fin_does_not_cover_its_plane() {
     ));
 }
 
+/// Results made of the operands' own triangles, whole shells of them: right for one
+/// operator, and wrong by a shell that is missing, turned round, doubled or too many.
+#[test]
+fn shells_taken_from_the_operands_are_not_taken_on_trust() {
+    let ball = |x: f64, r: f64| {
+        let body = extrusion(&circle((0.0, 0.0), 1.0, 9, 1.0), &[], [-1.0, 1.0]);
+        moved(&body, move |q| {
+            p(x, 0.3, 0.1) + q.normalize() * r + p(0.0, 0.0, 0.01 * q.x)
+        })
+    };
+    let nothing = || TriMesh::new(Vec::new(), Vec::new());
+    let (a, apart, within) = (ball(0.0, 2.0), ball(5.0, 1.0), ball(0.1, 1.0));
+    let out = inside_out;
+    let shells = |b: &TriMesh| {
+        [
+            ("nothing", nothing()),
+            ("a", a.clone()),
+            ("b", b.clone()),
+            ("both", both(a.clone(), b)),
+            ("a less b", both(a.clone(), &out(b))),
+            ("b turned", out(b)),
+            ("a turned", out(&a)),
+            ("b less a", both(out(&a), b)),
+            ("b twice", both(both(a.clone(), b), b)),
+        ]
+    };
+    for (b, right) in [
+        // Side by side, and one in the other.
+        (
+            &apart,
+            [
+                (Union, "both"),
+                (Difference, "a"),
+                (Intersection, "nothing"),
+                (SymmetricDifference, "both"),
+            ],
+        ),
+        (
+            &within,
+            [
+                (Union, "a"),
+                (Difference, "a less b"),
+                (Intersection, "b"),
+                (SymmetricDifference, "a less b"),
+            ],
+        ),
+    ] {
+        for (operator, right) in right {
+            let operands = of(operator, solid(&a), solid(b));
+            for (name, result) in shells(b) {
+                let verdict = boolean_agreement(&result, &operands, 1e-3);
+                if name == right {
+                    assert!(verdict.is_ok(), "{operator:?}, {name}: {verdict:?}");
+                } else {
+                    assert!(
+                        matches!(
+                            verdict,
+                            Err(AgreementError::Differs { .. } | AgreementError::Stray { .. })
+                        ),
+                        "{operator:?}, {name}: {verdict:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Random drills through a plate, results checked against brute force: the
 /// result for one drill, offered for another, is refused exactly when a sampled
 /// point outside every prism tells the two apart.

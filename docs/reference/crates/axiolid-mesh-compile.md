@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.68 (2026-12-24) |
+| Latest release | 0.3.69 (2026-12-25) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -128,12 +128,14 @@ owns graph traversal and dispatch; the construction algorithms themselves
 
 ## Changes
 
-Latest release, 0.3.68 (2026-12-24):
+Latest release, 0.3.69 (2026-12-25):
 
 ### Changed
 
-- Deviation reports of booleans are faster: a block less a cylinder at a millimetre takes 0.5 s for 3.3 s, as its
-  search cuts long facets across alone (#563). Bounds of faces straight one way may differ within the
-  search's slack; they are certified as before.
+- The deviation of a boolean's mesh is found from the closed-form distance of its triangles to the exact surfaces wherever
+  they cover it. Reports take a third to a sixth of the time, by the same rules as before: a block less a sphere of 0.5 m
+  1.3 s instead of 7.7 s, two cylinders crossing at 60 degrees 3.0 s instead of 17.5 s, a block less a cylinder 0.4 s
+  instead of 1.0 s (1 mm, development profile, #563).
+- A boolean with a large torus now says how far its bodies agree, where the comparison ran out of work.
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)

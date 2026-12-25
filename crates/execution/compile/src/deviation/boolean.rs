@@ -34,6 +34,8 @@
 //!   centre says which (the straight-line homotopy from each pcurve span to
 //!   its chord stays within `slack` of the chord, so it never crosses the
 //!   centre and the winding parity is the exact loop's).
+//! - A cell under the feet of mesh triangles, each a closed-form distance off the
+//!   surface ([`foot`]), is within the largest of those ([`crate::certify`], #563).
 //! - A cell certainly outside is dropped; one within `slack` of the
 //!   boundary is kept and bounded whole, which bounds its part inside the
 //!   face. Only a cell certainly inside raises the lower bound.
@@ -246,7 +248,7 @@ use super::{
     EMPTY_RESULT, MESH_TO_EXACT, TOLERANCE_READINGS,
 };
 
-use crate::certify::{certify_affine, certify_within, Cell, Coverage, Patch};
+use crate::certify::{certify_affine, certify_within, Cell, Coverage, Over, Patch};
 use crate::ReferenceExactCompiler;
 
 mod foot;
@@ -719,6 +721,10 @@ impl ExactFace<'_> {
 }
 
 impl Patch for ExactFace<'_> {
+    fn over(&self, t: &[Point3; 3]) -> Option<Over> {
+        foot::Section::new(self.surface)?.over(t)
+    }
+
     fn jet(&self, x: Scalar, y: Scalar) -> Option<(Point3, Vec3, Vec3)> {
         let point = axiolid_reference::surface::evaluate(self.surface, x, y).ok()?;
         let (du, dv) = axiolid_reference::surface::partials(self.surface, x, y).ok()?;
@@ -759,10 +765,10 @@ struct Domain {
     slack: Scalar,
     lo: Point2,
     hi: Point2,
-    /// The surface is affine over the domain's box (a plane, #314): its
-    /// boundary cells are clipped ([`Self::clip`]), with each segment's
-    /// unit normal into the domain in `inward`.
+    /// The surface is affine over the domain's box (a plane, #314).
     affine: bool,
+    /// Each segment's unit normal into the domain, which its boundary cells are
+    /// clipped by ([`Self::clip`]); see [`followed_normals`] where not affine.
     inward: Vec<Vec2>,
     /// A plane's rings as its segments run them (#329), empty otherwise.
     rings: Vec<Vec<Point2>>,
@@ -958,7 +964,7 @@ impl Domain {
                 .map(|k| inward_normal(&segments, k))
                 .collect()
         } else {
-            Vec::new()
+            followed_normals(&segments, slack)
         };
         Self {
             segments,
@@ -989,6 +995,42 @@ impl Domain {
             .map(|(k, _)| k)
     }
 
+    /// A half-plane's part of the cell that holds what of it is within `slack`
+    /// of the domain, whatever segments come near it (#563).
+    ///
+    /// Take the side of the cell beyond every near segment, seen along the
+    /// segments' mean normal. No boundary comes within `slack` of it, so it is
+    /// wholly in the domain or wholly out, and one point says which.
+    fn beside(&self, lo: Point2, hi: Point2) -> Option<Vec<Vec<Point2>>> {
+        let near: Vec<usize> = self.near(lo, hi).collect();
+        let grown = Point2::splat(self.slack + self.rounding);
+        let sum = near.iter().fold(Vec2::ZERO, |sum, &k| {
+            let [a, b] = self.segments[k];
+            sum + self.inward[k] * (b - a).length()
+        });
+        let along = sum.normalize_or_zero();
+        if along == Vec2::ZERO {
+            return None;
+        }
+        // The least level of a near segment's part in the grown cell.
+        let mut least = Scalar::INFINITY;
+        for &k in &near {
+            let [a, b] = self.segments[k];
+            let (from, to) = in_box(a, b, lo - grown, hi + grown);
+            least = least
+                .min(along.dot(a + (b - a) * from))
+                .min(along.dot(a + (b - a) * to));
+        }
+        let level = least - self.slack - self.rounding;
+        let whole = [lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)];
+        let out = clip_half(&whole, along * level, -along, 0.0);
+        if out.is_empty() {
+            return None;
+        }
+        let middle = out.iter().fold(Point2::ZERO, |sum, p| sum + *p) / out.len() as Scalar;
+        (!self.inside(middle)).then(|| vec![clip_half(&whole, along * level, along, 0.0)])
+    }
+
     /// The cell's part within `slack` of the domain, as convex pieces
     /// (#314), when one segment or two at a shared corner come within
     /// `slack` of it; `None` (bound the cell whole) otherwise.
@@ -1003,11 +1045,14 @@ impl Domain {
     /// the same of the half-planes moved out by `slack`: a mitred offset,
     /// which holds the rounded one. Each piece is the cell clipped by
     /// them, and a union gives one piece per half-plane.
+    ///
+    /// On a surface that bends, whose trims are chords of curves, many segments
+    /// meet a cell: [`Self::beside`] gives one piece for them all.
     fn clip(&self, x: (Scalar, Scalar), y: (Scalar, Scalar)) -> Option<Vec<Vec<Point2>>> {
-        if !self.affine {
-            return None;
-        }
         let (lo, hi) = (Point2::new(x.0, y.0), Point2::new(x.1, y.1));
+        if !self.affine {
+            return self.beside(lo, hi);
+        }
         let mut near = self.near(lo, hi);
         let first = near.next()?;
         let second = near.next();
@@ -1136,6 +1181,50 @@ fn split(
     let m = 0.5 * (a + b);
     split(curve, a, m, delta, depth + 1, params, chord)?;
     split(curve, m, b, delta, depth + 1, params, chord)
+}
+
+/// The stretch of the segment `a -> b` in a box, as fractions of it; all of it
+/// where it only comes near.
+fn in_box(a: Point2, b: Point2, lo: Point2, hi: Point2) -> (Scalar, Scalar) {
+    let (mut from, mut to): (Scalar, Scalar) = (0.0, 1.0);
+    let along = b - a;
+    for k in 0..2 {
+        if along[k] != 0.0 {
+            let (p, q) = ((lo[k] - a[k]) / along[k], (hi[k] - a[k]) / along[k]);
+            from = from.max(p.min(q));
+            to = to.min(p.max(q));
+        }
+    }
+    if from <= to {
+        (from, to)
+    } else {
+        (0.0, 1.0)
+    }
+}
+
+/// Each segment's unit normal on the domain's side, by following the loops, which
+/// keep it on one side; which side is asked where a loop begins and after a segment
+/// no longer than `least`, whose own is zero. Only as good as the loops are clean:
+/// what is taken from them is confirmed by an even-odd test.
+fn followed_normals(segments: &[[Point2; 2]], least: Scalar) -> Vec<Vec2> {
+    let mut normals: Vec<Vec2> = Vec::with_capacity(segments.len());
+    let mut left = true;
+    for (k, &[a, b]) in segments.iter().enumerate() {
+        let along = b - a;
+        let length = along.length();
+        let normal = if length > least {
+            Vec2::new(-along.y, along.x) / length
+        } else {
+            Vec2::ZERO
+        };
+        if normal != Vec2::ZERO
+            && (k == 0 || segments[k - 1][1] != a || normals[k - 1] == Vec2::ZERO)
+        {
+            left = inward_normal(segments, k).dot(normal) > 0.0;
+        }
+        normals.push(if left { normal } else { -normal });
+    }
+    normals
 }
 
 /// The unit normal of segment `k` into the domain: its left normal when
@@ -1593,6 +1682,53 @@ mod tests {
                 "{clipped} cells, {corners} at corners"
             );
         }
+    }
+
+    /// Where many short chords of a curved trim meet a cell, the one piece still holds
+    /// all of the domain there, and leaves out most of what is beyond the trim.
+    #[test]
+    fn a_cell_beside_many_chords_is_clipped_by_a_half_plane() {
+        let ring = |radius: Scalar, turn: Scalar| -> Vec<Point2> {
+            (0..240)
+                .map(|k| {
+                    let angle = turn * Scalar::from(k) * core::f64::consts::TAU / 240.0;
+                    Point2::new(radius * angle.cos(), radius * angle.sin())
+                })
+                .collect()
+        };
+        // Outwards the domain is round, about the hole it is hollow.
+        let rings = [ring(2.0, 1.0), ring(1.0, -1.0)];
+        let slack = 1e-3;
+        let domain = Domain::from_rings(&rings, slack, 0.0, 4.0, false);
+        let (mut clipped, mut beyond, mut left) = (0, 0, 0);
+        for i in -22..22 {
+            for j in -22..22 {
+                let (x0, y0) = (Scalar::from(i) * 0.1, Scalar::from(j) * 0.1);
+                let (x, y) = ((x0, x0 + 0.1), (y0, y0 + 0.1));
+                if domain.coverage(x, y) != Coverage::Boundary {
+                    continue;
+                }
+                let Some(pieces) = domain.clip(x, y) else {
+                    continue;
+                };
+                clipped += 1;
+                for s in 0..=20 {
+                    for t in 0..=20 {
+                        let step = Vec2::new(s.into(), t.into()) / 200.0;
+                        let p = Point2::new(x0, y0) + step;
+                        let held = pieces.iter().any(|piece| in_piece(p, piece, 1e-12));
+                        if domain.inside(p) || to_polygon(p, &domain) <= slack {
+                            assert!(held, "{p} of the cell at {x0} {y0}");
+                        } else {
+                            beyond += 1;
+                            left += usize::from(!held);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(clipped > 80, "{clipped}");
+        assert!(left * 10 > beyond * 7, "{left} of {beyond}");
     }
 
     /// A plane's slack is the chord bound its flattening reached (#314):

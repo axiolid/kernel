@@ -63,6 +63,11 @@
 //! does, as every piece along a trim does, is covered up to there (#468), so a
 //! mesh that is the exact result settles at once.
 //!
+//! Where the patch says how a triangle lies over its surface ([`Patch::over`]), a cell
+//! under the feet of the triangles about it is bounded by their distance alone,
+//! however many they are and however the surface bends ([`cover`], #563). A cell
+//! then need not shrink to a facet's edges, only to where the triangles end.
+//!
 //! The patches need not be a surface: they may be a mesh's triangles and the
 //! target a witness mesh built on an exact result, which bounds the mesh's
 //! distance to that result ([`certify_affine_capped`], #329).
@@ -73,7 +78,10 @@ use std::collections::BinaryHeap;
 use axiolid_core::{Point2, Point3, Scalar, Vec3};
 use axiolid_mesh::TriMesh;
 
+mod cover;
 mod flat;
+
+pub(crate) use cover::Over;
 
 /// A parameterised piece of the exact surface.
 pub(crate) trait Patch {
@@ -95,6 +103,12 @@ pub(crate) trait Patch {
     /// exactly zero: the patch is affine there, so its image is the
     /// polygons mapped by its jet, with no Taylor remainder.
     fn clip(&self, _x: (Scalar, Scalar), _y: (Scalar, Scalar)) -> Option<Vec<Vec<Point2>>> {
+        None
+    }
+
+    /// How a mesh triangle lies over the surface, where each of its points has
+    /// one foot there and the feet turn the same way ([`cover`]).
+    fn over(&self, _triangle: &[Point3; 3]) -> Option<Over> {
         None
     }
 }
@@ -265,7 +279,7 @@ fn certify_with(
     enough: Scalar,
     search: Search,
 ) -> Option<Scalar> {
-    let index = TriangleIndex::with_flatness(mesh, search.flatness)?;
+    let index = TriangleIndex::with_flatness(mesh, search.flatness, enough)?;
     let mut lower: Scalar = 0.0;
     let mut heap = BinaryHeap::with_capacity(cells.len());
     let mut work = 0_usize;
@@ -513,6 +527,38 @@ fn evaluate(
             return upper.is_finite().then_some((upper, centre));
         }
     }
+    // Under the feet of the triangles about it a cell is within their distance,
+    // whatever its size ([`cover`], #563).
+    if [a, b, c] != [0.0; 3] {
+        let origin = Point2::new(mid(cell.x), mid(cell.y));
+        let image = |p: Point2| q + du * (p.x - origin.x) + dv * (p.y - origin.y);
+        let whole = || {
+            let (x, y) = (cell.x, cell.y);
+            vec![[(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)]
+                .map(Point2::from)
+                .to_vec()]
+        };
+        let pieces = match coverage {
+            Coverage::Boundary => patch.clip(cell.x, cell.y).unwrap_or_else(whole),
+            _ => whole(),
+        };
+        let pieces: Vec<Vec<Point3>> = pieces
+            .iter()
+            .map(|piece| piece.iter().map(|&p| image(p)).collect())
+            .collect();
+        let around = cover::Around {
+            patch: cell.patch,
+            centre: q,
+            reach,
+            stray: e2,
+            normal: du.cross(dv).normalize_or_zero(),
+            pieces: &pieces,
+            candidates: &candidates,
+        };
+        if let Some(upper) = index.cover.bound(index, &around, |t| patch.over(t)) {
+            return Some((upper, centre));
+        }
+    }
     // The lattice of the pieces' corners.
     let side = PIECES + 1;
     let mut points = Vec::with_capacity(side * side);
@@ -581,6 +627,7 @@ pub(crate) struct TriangleIndex {
     nodes: Vec<Node>,
     order: Vec<usize>,
     flat: flat::Flat,
+    cover: cover::Cover,
     /// The rounding of the mesh's coordinates, [`ROUNDING_ULPS`] of its
     /// scale: an affine search ([`certify_affine`]) stops there.
     rounding: Scalar,
@@ -605,11 +652,12 @@ const LEAF: usize = 8;
 impl TriangleIndex {
     #[cfg(test)]
     pub(crate) fn new(mesh: &TriMesh) -> Option<Self> {
-        Self::with_flatness(mesh, 0.0)
+        Self::with_flatness(mesh, 0.0, 0.0)
     }
 
-    /// [`Self::new`] with flat regions up to `flatness` thick.
-    fn with_flatness(mesh: &TriMesh, flatness: Scalar) -> Option<Self> {
+    /// [`Self::new`] with flat regions up to `flatness` thick, and cells covered
+    /// by triangles up to `enough` off their surface ([`cover`]).
+    fn with_flatness(mesh: &TriMesh, flatness: Scalar, enough: Scalar) -> Option<Self> {
         let (triangles, ids): (Vec<[Point3; 3]>, Vec<[u32; 3]>) = mesh
             .indices
             .as_chunks::<3>()
@@ -644,6 +692,7 @@ impl TriangleIndex {
             triangles,
             nodes: Vec::new(),
             flat,
+            cover: cover::Cover::new(&ids, enough, 64.0 * Scalar::EPSILON * scale),
             rounding: ROUNDING_ULPS * Scalar::EPSILON * scale,
         };
         let count = index.order.len();
