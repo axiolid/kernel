@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `ContentTable` and `ContentId`, with the `serde` feature: which nodes, of any graphs, hold the same thing to the last
+  bit, all they are built from included (#213).
+
 ## [0.3.20] - 2026-12-23
 
 ### Added

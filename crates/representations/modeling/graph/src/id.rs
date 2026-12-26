@@ -99,7 +99,9 @@ impl Drop for WireBrand {
 #[cfg(feature = "serde")]
 impl serde::Serialize for NodeId {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u32(self.index)
+        // Both encodings write a newtype as what it holds; the name lets
+        // `crate::content` tell a reference from a number.
+        serializer.serialize_newtype_struct(crate::content::REFERENCE, &self.index)
     }
 }
 

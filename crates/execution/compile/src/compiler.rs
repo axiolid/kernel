@@ -110,8 +110,8 @@ enum Decided {
 /// `Enter` schedules dependency discovery; `Exit` runs after every dependency
 /// already has a mesh, which is what replaces the recursive call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct EvalKey {
-    id: NodeId,
+pub(crate) struct EvalKey {
+    pub(crate) id: NodeId,
     linear_bits: u64,
     angular_bits: u64,
     /// The chord budget in this node's local space (#165). Part of the
@@ -188,6 +188,26 @@ impl EvalKey {
         }
     }
 
+    /// All but the node.
+    #[cfg(feature = "cache")]
+    pub(crate) fn budget_bits(self) -> [u64; 5] {
+        let Self {
+            id: _,
+            linear_bits,
+            angular_bits,
+            chord_bits,
+            placed_bits,
+            shrink_bits,
+        } = self;
+        [
+            linear_bits,
+            angular_bits,
+            chord_bits,
+            placed_bits,
+            shrink_bits,
+        ]
+    }
+
     fn budget(self) -> Budget {
         Budget {
             tolerance: self.tolerance(),
@@ -236,11 +256,55 @@ enum Measure<'m> {
 struct Cache {
     built: std::collections::HashMap<EvalKey, Built>,
     regions: crate::regions::RegionMemo,
+    /// What outlives the compilation, and its record (#213).
+    #[cfg(feature = "cache")]
+    kept: Option<crate::cached::Kept>,
 }
 
 impl Cache {
     fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether `key` has its mesh, from this compilation or an earlier one.
+    fn has(&mut self, key: &EvalKey) -> bool {
+        if self.built.contains_key(key) {
+            return true;
+        }
+        #[cfg(feature = "cache")]
+        if let Some(built) = self.kept.as_mut().and_then(|kept| kept.recall(key)) {
+            self.built.insert(*key, built);
+            return true;
+        }
+        false
+    }
+
+    /// Keep what was built for `key`, work on which began at `began`.
+    fn put(&mut self, key: EvalKey, built: Built, began: Option<std::time::Instant>) {
+        #[cfg(feature = "cache")]
+        if let (Some(kept), Some(began)) = (self.kept.as_mut(), began) {
+            kept.keep(&key, &built, began.elapsed());
+        }
+        let _ = began;
+        self.built.insert(key, built);
+    }
+
+    /// Count the time since `began` for `key`, whose mesh is still to come.
+    fn charge(&mut self, key: EvalKey, began: Option<std::time::Instant>) {
+        #[cfg(feature = "cache")]
+        if let (Some(kept), Some(began)) = (self.kept.as_mut(), began) {
+            kept.charge(key, began.elapsed());
+        }
+        let _ = (key, began);
+    }
+
+    /// The time, where a record is kept.
+    fn clock(&self) -> Option<std::time::Instant> {
+        #[cfg(feature = "cache")]
+        if self.kept.is_some() {
+            return Some(std::time::Instant::now());
+        }
+        None
     }
 }
 
@@ -724,9 +788,10 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             *at = key.id;
             match step {
                 Step::Enter(key) => {
-                    if cache.contains_key(&key) {
+                    if cache.has(&key) {
                         continue;
                     }
+                    let began = cache.clock();
                     let node = self.node(graph, key.id)?;
                     let factor = match node {
                         GeometryNode::SolidOperation(SolidOperation::Boolean { .. }) => {
@@ -747,6 +812,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                         node,
                         (key, factor),
                     )?;
+                    cache.charge(key, began);
                     // Exit runs after every dependency, so push it first.
                     stack.push(Step::Exit(key));
                     for dep in deps {
@@ -759,6 +825,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                     if cache.contains_key(&key) {
                         continue;
                     }
+                    let began = cache.clock();
                     let budget = key.budget();
                     let node = self.node(graph, key.id)?;
                     if matches!(node, GeometryNode::InstanceAtStation(_)) {
@@ -778,6 +845,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                             self.placement_retry(graph, node, key, cache, accuracy)?
                         {
                             slot.insert(room);
+                            cache.charge(key, began);
                             stack.push(Step::Exit(key));
                             stack.push(Step::Enter(EvalKey::new(
                                 source,
@@ -805,7 +873,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                         (cache, &Regions::new(graph, &cache.regions)),
                         (measure, root),
                     )?;
-                    cache.insert(key, built);
+                    cache.put(key, built, began);
                 }
             }
         }
@@ -2673,6 +2741,32 @@ fn unsupported_operation(node: &GeometryNode) -> Operation {
         GeometryNode::Profile(_) => Operation::ProfileTriangulation,
         GeometryNode::BRep(_) | GeometryNode::PolygonMesh(_) => Operation::Tessellation,
         _ => Operation::GraphCompilation,
+    }
+}
+
+#[cfg(feature = "cache")]
+impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
+    /// [`MeshCompiler::compile_mesh_reported`] of each root, with what `kept` holds
+    /// from before; it comes back with what was built, whether or not a root is
+    /// refused.
+    pub(crate) fn compile_kept(
+        &self,
+        graph: &GeometryGraph,
+        roots: &[NodeId],
+        options: &ExecutionOptions,
+        kept: crate::cached::Kept,
+    ) -> (GeomResult<Vec<CompileOutcome>>, crate::cached::Kept) {
+        let mut cache = Cache::new();
+        cache.kept = Some(kept);
+        let mut compile = |root: &NodeId| {
+            let built = self.evaluate(graph, *root, options, &mut cache, Measure::Skip)?;
+            let fates = built.fates.into_vec();
+            Ok(CompileOutcome::tracked(built.mesh, fates).with_closure(built.closure))
+        };
+        let outcomes = self
+            .admit_budget(options)
+            .and_then(|()| roots.iter().map(&mut compile).collect());
+        (outcomes, cache.kept.unwrap_or_default())
     }
 }
 

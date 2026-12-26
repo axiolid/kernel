@@ -32,6 +32,10 @@ owns graph traversal and dispatch; the construction algorithms themselves
 (profile flattening, extrusion, revolution, sweeps) belong to
 `axiolid-construct`.
 
+With the `cache` feature, `CachedMeshCompiler` keeps its meshes from one
+compilation to the next, builds only what an edit changed, and says how long
+each node took.
+
 ## Design notes
 
 - The caller always supplies the tolerance through `ExecutionOptions`;
@@ -102,6 +106,14 @@ owns graph traversal and dispatch; the construction algorithms themselves
   mesh are both empty is certified at `0`, widened by its readings
   (`deviation::EMPTY_RESULT`). An emptiness the general boolean reads only
   within the tolerance is refused, not absorbed.
+
+## Features
+
+Default: none.
+
+| Feature | Enables |
+| --- | --- |
+| `cache` | `axiolid-model/serde` |
 
 ## Depends on
 

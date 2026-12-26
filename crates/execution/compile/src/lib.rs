@@ -4,6 +4,8 @@
 
 mod bounded;
 mod brep;
+#[cfg(feature = "cache")]
+mod cached;
 mod certify;
 mod channels;
 mod contact;
@@ -32,6 +34,8 @@ use axiolid_contracts::BackendId;
 pub const BACKEND_ID: BackendId = BackendId::new("scalar-compile");
 
 mod compiler;
+#[cfg(feature = "cache")]
+pub use cached::{CachedCompile, CachedMeshCompiler, NodeWork};
 pub use compiler::ReferenceMeshCompiler;
 pub use contact::UNMERGED_UNION_CONTACT;
 pub use deviation::{DeviationBound, DeviationContribution, DeviationPath, DeviationReport};

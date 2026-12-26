@@ -20,12 +20,12 @@ use axiolid_curve::{
 use axiolid_mesh::{AttributeChannel, Blend, NormalAttribute, PolygonFace, PolygonMesh, TriMesh};
 use axiolid_model::wire::{self, FormatVersion, WireError, FORMAT_NAME, FORMAT_VERSION};
 use axiolid_model::{
-    BasisEnd, CurveRelation, CurveSegment, CurveStation, GeometryGraph, GeometryGraphBuilder,
-    GeometryNode, GraphError, Instance, InstanceAtStation, MasterRepresentation, NodeId,
-    OpenProfile, OrientedCurveStation, PointOnCurve, PointOnSurface, RuledSide, RunStation,
-    SeamSide, Section, SectionAtStation, SolidOperation, Station, StationFrame, StationOffsets,
-    StationOrientation, StationedOpenSection, StationedSection, SurfaceRelation, SurfaceSides,
-    Transition, TrimSelector, TrimmingPreference,
+    BasisEnd, ContentId, ContentTable, CurveRelation, CurveSegment, CurveStation, GeometryGraph,
+    GeometryGraphBuilder, GeometryNode, GraphError, Instance, InstanceAtStation,
+    MasterRepresentation, NodeId, OpenProfile, OrientedCurveStation, PointOnCurve, PointOnSurface,
+    RuledSide, RunStation, SeamSide, Section, SectionAtStation, SolidOperation, Station,
+    StationFrame, StationOffsets, StationOrientation, StationedOpenSection, StationedSection,
+    SurfaceRelation, SurfaceSides, Transition, TrimSelector, TrimmingPreference,
 };
 use axiolid_primitive::{HalfSpace, Primitive};
 use axiolid_profile::{
@@ -3400,4 +3400,123 @@ fn a_half_space_bounded_along_z_round_trips_and_is_validated() {
         ),
         "a half-space as the boundary"
     );
+}
+
+/// Every way down to a number, text or flag in `value`, as JSON pointers.
+fn leaves(value: &Value, at: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                leaves(field, &format!("{at}/{name}"), out);
+            }
+        }
+        Value::Array(items) => {
+            for (k, item) in items.iter().enumerate() {
+                leaves(item, &format!("{at}/{k}"), out);
+            }
+        }
+        _ => out.push(at.to_owned()),
+    }
+}
+
+#[test]
+fn a_content_is_the_same_for_the_same_node_and_no_other() {
+    let (graph, _) = fixture();
+    let ids = |graph: &GeometryGraph| -> Vec<NodeId> { graph.iter().map(|(id, _)| id).collect() };
+    let mut table = ContentTable::new();
+    let mut contents = |graph: &GeometryGraph| -> Vec<ContentId> {
+        let all = ids(graph);
+        let of = table.identify(graph, &all);
+        all.iter()
+            .map(|&id| *of.get(id).expect("every node kind has a content"))
+            .collect()
+    };
+    let first = contents(&graph);
+    // Another graph with the same nodes.
+    let text = graph.to_json().unwrap();
+    assert_eq!(first, contents(&GeometryGraph::from_json(&text).unwrap()));
+    let payload: Value = serde_json::from_str(&text).unwrap();
+    // Every number in turn a little off: that node's content is another, and every
+    // earlier node's is the one it was.
+    let mut paths = Vec::new();
+    leaves(&payload["graph"]["nodes"], "/graph/nodes", &mut paths);
+    let (mut changed, mut references) = (0, 0);
+    for path in paths {
+        let mut other = payload.clone();
+        let leaf = other.pointer_mut(&path).expect("a leaf");
+        let Some(number) = leaf.as_f64() else {
+            continue;
+        };
+        let reference = leaf.is_u64();
+        *leaf = if reference {
+            (number as u64 + 1).into()
+        } else {
+            number.next_up().into()
+        };
+        // Some numbers cannot be changed alone: a vector of length one, say.
+        let Ok(other) = GeometryGraph::from_json(&other.to_string()) else {
+            continue;
+        };
+        let node: usize = path.split('/').nth(3).unwrap().parse().unwrap();
+        let now = contents(&other);
+        assert_eq!(now[..node], first[..node], "{path}");
+        assert_ne!(now[node], first[node], "{path}");
+        changed += 1;
+        references += usize::from(reference);
+    }
+    assert!(changed > 1_000 && references > 50, "{changed} {references}");
+}
+
+#[test]
+fn a_content_tells_signs_of_zero_apart_and_is_never_given_twice() {
+    let graph = |x: f64| {
+        let mut builder = GeometryGraphBuilder::new();
+        let point = builder
+            .push(GeometryNode::Point3(Point3::new(x, 0.0, 0.0)))
+            .unwrap();
+        let group = builder.push(GeometryNode::Collection(vec![point])).unwrap();
+        (builder.finish(vec![group]).unwrap(), group)
+    };
+    let mut table = ContentTable::new();
+    let of = |table: &mut ContentTable, x: f64| {
+        let (graph, group) = graph(x);
+        *table.identify(&graph, &[group]).get(group).unwrap()
+    };
+    let (plus, minus) = (of(&mut table, 0.0), of(&mut table, -0.0));
+    assert_ne!(plus, minus, "through the point below");
+    assert_eq!(table.len(), 4);
+    assert!(table.bytes() > 0 && !table.is_empty());
+    // With the group its point stays, or the group would not be known again.
+    table.retain(&std::iter::once(plus).collect());
+    assert_eq!(table.len(), 2);
+    assert_eq!(of(&mut table, 0.0), plus);
+    let again = of(&mut table, -0.0);
+    assert!(again != plus && again != minus);
+}
+
+#[test]
+fn a_content_tells_kinds_with_the_same_numbers_apart() {
+    let mut b = GeometryGraphBuilder::new();
+    let place = Point3::new(1.0, 2.0, 3.0);
+    let point = b.push(GeometryNode::Point3(place)).unwrap();
+    let vector = b.push(GeometryNode::Vector3(place)).unwrap();
+    let ball = Primitive::Sphere { radius: 1.0 };
+    let balls = [0, 1].map(|_| b.push(GeometryNode::Primitive(ball)).unwrap());
+    let mut boolean = |operator, left, right| {
+        let operation = SolidOperation::Boolean {
+            left,
+            right,
+            operator,
+        };
+        b.push(GeometryNode::SolidOperation(operation)).unwrap()
+    };
+    let union = boolean(BooleanOperator::Union, balls[0], balls[1]);
+    let again = boolean(BooleanOperator::Union, balls[1], balls[0]);
+    let less = boolean(BooleanOperator::Difference, balls[0], balls[1]);
+    let all = [point, vector, union, again, less];
+    let graph = b.finish(all.to_vec()).unwrap();
+    let of = ContentTable::new().identify(&graph, &all);
+    assert_ne!(of.get(point), of.get(vector));
+    assert_ne!(of.get(union), of.get(less));
+    assert_eq!(of.get(union), of.get(again), "the balls are the same");
 }

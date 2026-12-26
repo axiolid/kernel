@@ -10,6 +10,12 @@ readme = "README.md"
 authors.workspace = true
 description = "Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch."
 
+[features]
+default = []
+# A compiler that keeps results from one compilation to the next (#213). It
+# tells nodes apart by the graph's wire form, which brings serde.
+cache = ["axiolid-model/serde"]
+
 [dependencies]
 axiolid-core.workspace = true
 axiolid-mesh.workspace = true
@@ -44,6 +50,10 @@ axiolid-mesh-boolean-boolmesh.workspace = true
 axiolid-brep-audit.workspace = true
 axiolid-mesh-section-contract.workspace = true
 axiolid-dispatch = { workspace = true, features = ["mesh-section"] }
+
+[[test]]
+name = "cached"
+required-features = ["cache"]
 
 [package.metadata.axiolid]
 architecture-version = 1

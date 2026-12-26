@@ -50,7 +50,7 @@ axiolid-height-field.workspace = true
 axiolid-inspect.workspace = true
 axiolid-mesh-hidden-lines-contract.workspace = true
 axiolid-measure = { workspace = true, features = ["exact"] }
-axiolid-mesh-compile.workspace = true
+axiolid-mesh-compile = { workspace = true, features = ["cache"] }
 # The boolean deviation benchmark (#314) compiles meshes with boolmesh.
 axiolid-mesh-boolean-boolmesh.workspace = true
 axiolid-mesh-compile-contract.workspace = true
@@ -218,4 +218,8 @@ harness = false
 
 [[bench]]
 name = "levelset"
+harness = false
+
+[[bench]]
+name = "recompile"
 harness = false
