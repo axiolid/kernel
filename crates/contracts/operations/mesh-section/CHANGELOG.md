@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-26
+
 ### Added
 
 - `MeshPlaneSection::section_batch`: many requests on one mesh in one call, each answered as if asked alone, in the

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-26
+
 ### Changed
 
 - Sampling is up to four times as fast: 2.6 million cells under 32 triangles take 0.24 s, from 0.94 s, under 320,000

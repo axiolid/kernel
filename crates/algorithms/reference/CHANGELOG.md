@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-26
+
 ### Changed
 
 - `ScalarSection` answers a batch of sections whose planes are parallel in one sweep over the mesh: 100 contours of a

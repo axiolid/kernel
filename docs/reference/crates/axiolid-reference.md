@@ -8,7 +8,7 @@ Portable scalar reference implementation and certified predicates.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.23 (2026-12-23) |
+| Latest release | 0.3.24 (2026-12-26) |
 | crates.io | [`axiolid-reference`](https://crates.io/crates/axiolid-reference) |
 | Facade | [`axiolid`](./axiolid) feature `portable-provider` |
 | Layer | algorithms (`algorithm.reference`) |
@@ -49,17 +49,11 @@ evaluation should depend on those directly.
 
 ## Changes
 
-Latest release, 0.3.23 (2026-12-23):
+Latest release, 0.3.24 (2026-12-26):
 
 ### Changed
 
-- `ScalarSection::section_request` returns exact points rounded once and rings that lie as the
-  exact ones do (#435). Coordinates change in the last places in a turned frame; where bodies
-  touch, their rings share vertices bit for bit and an edge may gain the vertex it bends at. A
-  region, hole or chain thinner than the rounding is dropped and counted, where the request was
-  refused as collapsed. A small section takes about 18 microseconds longer.
-- `ScalarSection` splits an in-plane region where its boundary meets itself at a vertex, and
-  takes a `Both` region that does as the cut region it is, which it refused (#478, ADR 0093).
-- Requires `axiolid-exact-arrangement` 0.1.4 and `axiolid-mesh-section-contract` 0.3.11.
+- `ScalarSection` answers a batch of sections whose planes are parallel in one sweep over the mesh: 100 contours of a
+  ground of 200,000 triangles take 3.2 s, from 15 s one by one (#214).
 
 Full history: [`crates/algorithms/reference/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/reference/CHANGELOG.md)

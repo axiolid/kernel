@@ -103,10 +103,10 @@
       "description": "Common backend-neutral execution and diagnostic contracts",
       "layer": "contracts",
       "path": "crates/contracts/common/base",
-      "released": "0.3.7",
-      "released_date": "2026-11-07",
+      "released": "0.3.8",
+      "released_date": "2026-12-26",
       "role": "contract.common",
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "axiolid-core": {
       "description": "Geometry data types and tolerance policy. No algorithms, no backends.",
@@ -157,10 +157,10 @@
       "description": "Provider registration, ordering, fallback, and execution policy",
       "layer": "execution",
       "path": "crates/execution/dispatch",
-      "released": "0.3.19",
-      "released_date": "2026-12-25",
+      "released": "0.3.20",
+      "released_date": "2026-12-26",
       "role": "execution.dispatch",
-      "version": "0.3.19"
+      "version": "0.3.20"
     },
     "axiolid-evaluate": {
       "description": "Analytic and spline curve/surface evaluation, jets, and inversion",
@@ -211,19 +211,19 @@
       "description": "Frame-neutral layered spatial-field values and validated sampling configuration.",
       "layer": "representations",
       "path": "crates/representations/sampled/field",
-      "released": "0.3.5",
+      "released": "0.3.6",
       "released_date": "2026-12-26",
       "role": "representation.sampled",
-      "version": "0.3.5"
+      "version": "0.3.6"
     },
     "axiolid-field-ops": {
       "description": "Sampling, morphology, clearance, and navigation over Axiolid layered fields.",
       "layer": "algorithms",
       "path": "crates/algorithms/sampled/field",
-      "released": "0.3.6",
+      "released": "0.3.7",
       "released_date": "2026-12-26",
       "role": "algorithm.sampled",
-      "version": "0.3.6"
+      "version": "0.3.7"
     },
     "axiolid-fixtures": {
       "description": "Shared adversarial and degenerate geometry fixtures with provenance",
@@ -391,10 +391,10 @@
       "description": "Portable mesh plane-section request, result, and evidence contract",
       "layer": "contracts",
       "path": "crates/contracts/operations/mesh-section",
-      "released": "0.3.11",
-      "released_date": "2026-12-23",
+      "released": "0.3.12",
+      "released_date": "2026-12-26",
       "role": "contract.operation",
-      "version": "0.3.11"
+      "version": "0.3.12"
     },
     "axiolid-minkowski": {
       "description": "Minkowski sum and difference of planar-faced solids",
@@ -517,10 +517,10 @@
       "description": "Portable scalar reference implementation and certified predicates",
       "layer": "algorithms",
       "path": "crates/algorithms/reference",
-      "released": "0.3.23",
-      "released_date": "2026-12-23",
+      "released": "0.3.24",
+      "released_date": "2026-12-26",
       "role": "algorithm.reference",
-      "version": "0.3.23"
+      "version": "0.3.24"
     },
     "axiolid-refine": {
       "description": "Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdivision surfaces",
