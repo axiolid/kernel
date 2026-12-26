@@ -8,7 +8,7 @@ Reference pointcloud reconstruction: signed-distance field from samples, extract
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-26) |
 | crates.io | [`axiolid-pointcloud-reconstruction-sdf`](https://crates.io/crates/axiolid-pointcloud-reconstruction-sdf) |
 | Facade | [`axiolid`](./axiolid) feature `pointcloud-provider` |
 | Layer | providers (`provider.pointcloud`) |
@@ -38,11 +38,11 @@ replace it behind the same contract.
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-26):
 
-### Added
+### Changed
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- Reconstruction of points without normals looks only at space near the points. The mesh is the same, and
+  captures of a larger extent no longer run over the sample budget (#206).
 
 Full history: [`crates/providers/pointcloud/sdf/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/providers/pointcloud/sdf/CHANGELOG.md)

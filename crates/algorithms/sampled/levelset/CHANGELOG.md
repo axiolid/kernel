@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
 ### Added
 
 - `level_set_bounded`: the mesh of `level_set`, to the last bit, for a field of known steepness, such as a distance, from

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.72] - 2026-12-26
+
 ### Fixed
 
 - A node of the graph that the compiled root does not reach no longer changes its mesh, or refuses it. A placed copy of the

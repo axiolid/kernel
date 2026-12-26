@@ -8,7 +8,7 @@ Format-neutral geometry item tree. The currency between a format reader and a ke
 
 | | |
 | --- | --- |
-| Latest release | 0.3.20 (2026-12-23) |
+| Latest release | 0.3.21 (2026-12-26) |
 | crates.io | [`axiolid-model`](https://crates.io/crates/axiolid-model) |
 | Facade | [`axiolid`](./axiolid) feature `model` |
 | Layer | representations (`representation.graph`) |
@@ -55,15 +55,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.20 (2026-12-23):
+Latest release, 0.3.21 (2026-12-26):
 
 ### Added
 
-- `NodeFamily`: the kind of a node, of a relation or a solid operation the kind of that, with a name
-  and `NodeFamily::ALL`; `family()` on `GeometryNode`, `CurveRelation`, `SurfaceRelation` and
-  `SolidOperation` (#212, ADR 0116).
-- `GeometryGraph::reachable`: what a set of roots is built from, each node once and after those it
-  refers to. `NodeTable`: a value per node of one graph, kept beside it, for what an importer knows
-  of a node (#211).
+- `ContentTable` and `ContentId`, with the `serde` feature: which nodes, of any graphs, hold the same thing to the last
+  bit, all they are built from included (#213).
 
 Full history: [`crates/representations/modeling/graph/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/modeling/graph/CHANGELOG.md)

@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-26
+
 ### Added
 
 - `LayeredField::from_filled` and `LayeredField::filled`: a field from, and as, its cells that hold a layer (#576).

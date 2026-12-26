@@ -8,7 +8,7 @@ Frame-neutral layered spatial-field values and validated sampling configuration.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.4 (2026-11-07) |
+| Latest release | 0.3.5 (2026-12-26) |
 | crates.io | [`axiolid-field`](https://crates.io/crates/axiolid-field) |
 | Facade | [`axiolid`](./axiolid) feature `field` |
 | Layer | representations (`representation.sampled`) |
@@ -30,11 +30,15 @@ live in `axiolid-field-ops`.
 
 ## Changes
 
-Latest release, 0.3.4 (2026-11-07):
+Latest release, 0.3.5 (2026-12-26):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `LayeredField::from_filled` and `LayeredField::filled`: a field from, and as, its cells that hold a layer (#576).
+
+### Changed
+
+- `LayeredField` stores only the cells that hold a layer, an empty one costs two bits. `LayeredField::cells` still
+  answers with every cell: the first call builds that list, which the field then keeps (#576).
 
 Full history: [`crates/representations/sampled/field/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/representations/sampled/field/CHANGELOG.md)

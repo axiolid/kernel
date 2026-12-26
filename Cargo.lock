@@ -445,14 +445,14 @@ dependencies = [
 
 [[package]]
 name = "axiolid-field"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "axiolid-core",
 ]
 
 [[package]]
 name = "axiolid-field-ops"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "axiolid-core",
  "axiolid-field",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-levelset"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "ahash",
  "axiolid-core",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-compile"
-version = "0.3.71"
+version = "0.3.72"
 dependencies = [
  "axiolid-brep",
  "axiolid-brep-audit",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-model"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "axiolid-core",
  "axiolid-curve",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-pointcloud-reconstruction-sdf"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-spatial"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "axiolid-core",
 ]

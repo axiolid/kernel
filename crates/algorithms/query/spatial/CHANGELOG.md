@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-26
+
 ### Added
 
 - `Octree`: the cells of a grid that hold something, found by asking about blocks of cells and stored as blocks, with

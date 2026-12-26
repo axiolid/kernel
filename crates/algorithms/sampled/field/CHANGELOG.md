@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-26
+
 ### Changed
 
 - Sampling and `PlanarMask::from_field` take memory and time for the cells that hold a layer. A building of ten floors on

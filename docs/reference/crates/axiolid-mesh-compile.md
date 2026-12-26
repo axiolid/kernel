@@ -8,7 +8,7 @@ Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch
 
 | | |
 | --- | --- |
-| Latest release | 0.3.71 (2026-12-25) |
+| Latest release | 0.3.72 (2026-12-26) |
 | crates.io | [`axiolid-mesh-compile`](https://crates.io/crates/axiolid-mesh-compile) |
 | Layer | execution (`execution.orchestration`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_mesh_compile/index.html) · [docs.rs](https://docs.rs/axiolid-mesh-compile) |
@@ -141,11 +141,22 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.71 (2026-12-25):
+Latest release, 0.3.72 (2026-12-26):
+
+### Fixed
+
+- A node of the graph that the compiled root does not reach no longer changes its mesh, or refuses it. A placed copy of the
+  first of several flush cuts ended their chain, and the next cut was refused as a tangent void (#581). A cut
+  that a further cut reads and something else as well is built for each, also between the roots of one call.
+- How far the search for oblique curved faces and the reading of nested half-space intersections go no longer depends on nodes
+  elsewhere in the graph.
 
 ### Added
 
-- Sections and parts at stations along a chain in the plane, as a rail alignment with cubic transitions, carry a certified
-  deviation, and their folds are decided. They were unbounded by name (#394).
+- `CachedMeshCompiler`, with the `cache` feature: a compiler that keeps its meshes from one call to the next, by the
+  content of the nodes, so that after an edit only the changed node and what stands on it are built. The
+  results are those of `ReferenceMeshCompiler` to the last bit. In a building of 200 walls with 1,000 openings an edited wall
+  takes 19 ms, a compilation afresh 3.6 s. Each call lists the nodes it built with the time and triangles of each, and
+  those it kept (#213).
 
 Full history: [`crates/execution/compile/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/execution/compile/CHANGELOG.md)
