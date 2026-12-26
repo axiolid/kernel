@@ -188,6 +188,7 @@ dependencies = [
  "axiolid-height-field",
  "axiolid-hidden-lines",
  "axiolid-inspect",
+ "axiolid-levelset",
  "axiolid-measure",
  "axiolid-mesh",
  "axiolid-mesh-boolean-boolmesh",
@@ -535,6 +536,7 @@ dependencies = [
  "axiolid-core",
  "axiolid-measure",
  "axiolid-mesh",
+ "axiolid-spatial",
  "thiserror",
 ]
 

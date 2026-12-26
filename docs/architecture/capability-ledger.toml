@@ -982,8 +982,8 @@ id = "G5"
 area = "point-sets"
 name = "isosurface extraction (marching cubes, dual contouring)"
 level = "implemented"
-summary = "Level-set surface extraction from a signed scalar field (marching-cubes family); closes correctly even when the surface reaches the sample-grid bounds."
-evidence = ["crates/algorithms/sampled/levelset/src/lib.rs", "crates/algorithms/sampled/levelset/tests/extract.rs::a_surface_reaching_the_bounds_still_closes"]
+summary = "Level-set surface extraction from a signed scalar field (marching-cubes family); closes correctly even when the surface reaches the sample-grid bounds. A field of stated steepness, such as a distance, is asked near the surface only, by an octree over the grid, and gives the same mesh to the last bit (level_set_bounded, #206)."
+evidence = ["crates/algorithms/sampled/levelset/src/lib.rs::level_set_bounded", "crates/algorithms/sampled/levelset/tests/bounded.rs", "scripts/probe_bounded_level_set_mutants.py", "crates/algorithms/sampled/levelset/src/lib.rs", "crates/algorithms/sampled/levelset/tests/extract.rs::a_surface_reaching_the_bounds_still_closes"]
 occt = []
 cgal = ["Isosurfacing_3"]
 
@@ -1023,11 +1023,11 @@ id = "H1"
 area = "spatial"
 name = "BVH / spatial index"
 level = "scoped"
-summary = "Bvh for objects (general, IMPL — same as G8) and PointIndex for points (uniform grid, not an orthtree/adaptive octree — see G7's narrowing, which applies here too). No adaptive Orthtree-equivalent structure exists."
-evidence = ["crates/algorithms/query/spatial/src/bvh.rs::Bvh", "crates/algorithms/query/spatial/src/points.rs::PointIndex"]
+summary = "Bvh for objects (general, IMPL — same as G8) and PointIndex for points (uniform grid, not an orthtree/adaptive octree — see G7's narrowing, which applies here too). Octree over the cells of a grid, most of them empty (#206): blocks are asked about before the cells in them and stored as blocks, with lookup by cell and coarser levels of detail; the adaptive extraction of G5 stands on it. An orthtree over points, for neighbour queries, is not provided."
+evidence = ["crates/algorithms/query/spatial/src/octree.rs::Octree", "crates/algorithms/query/spatial/tests/octree.rs", "crates/algorithms/query/spatial/src/bvh.rs::Bvh", "crates/algorithms/query/spatial/src/points.rs::PointIndex"]
 occt = ["src/FoundationClasses/TKMath/BVH"]
 cgal = ["AABB_tree", "Orthtree"]
-scope_rationale = "The object BVH is general. Point search is the grid of G7 for the same reason; an adaptive orthtree is only worth it for widely varying query radii, and no consumer has them."
+scope_rationale = "The object BVH is general. Point search is the grid of G7 for the same reason; an adaptive orthtree over points is only worth it for widely varying query radii, and no consumer has them."
 
 [[capability]]
 id = "H2"

@@ -142,6 +142,7 @@ graph TD
     axiolid_benchmark --> axiolid_height_field
     axiolid_benchmark --> axiolid_hidden_lines
     axiolid_benchmark --> axiolid_inspect
+    axiolid_benchmark --> axiolid_levelset
     axiolid_benchmark --> axiolid_measure
     axiolid_benchmark --> axiolid_mesh
     axiolid_benchmark --> axiolid_mesh_boolean_boolmesh
@@ -302,6 +303,7 @@ graph TD
     axiolid_levelset --> axiolid_core
     axiolid_levelset --> axiolid_measure
     axiolid_levelset --> axiolid_mesh
+    axiolid_levelset --> axiolid_spatial
     axiolid_linear --> axiolid_core
     axiolid_linear_intersection --> axiolid_core
     axiolid_linear_intersection --> axiolid_guarantees

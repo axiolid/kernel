@@ -44,7 +44,7 @@ use axiolid_contracts::{
     ExecutionTarget, GeomResult, ScratchRequirement,
 };
 use axiolid_core::{Aabb, Point3, Scalar, Vec3};
-use axiolid_levelset::level_set;
+use axiolid_levelset::{level_set, level_set_bounded};
 use axiolid_mesh::audit_mesh;
 use axiolid_pointcloud::PointCloud;
 use axiolid_pointcloud_reconstruction_contract::{
@@ -215,7 +215,16 @@ impl PointcloudReconstruction for SdfReconstruction {
 
         options.check_cancelled()?;
 
-        let mesh = match level_set(field, padded, edge_length, 0.0) {
+        // Without normals the field is the distance to the nearest sample, which
+        // changes by no more than the way gone: blocks of space away from the
+        // samples are ruled out whole, and the mesh is the same (#206). Blended
+        // tangent planes have no such bound.
+        let extracted = if used_normals {
+            level_set(field, padded, edge_length, 0.0)
+        } else {
+            level_set_bounded(field, 1.0, padded, edge_length, 0.0)
+        };
+        let mesh = match extracted {
             Ok(mesh) => mesh,
             Err(error) => {
                 return Ok(Reconstruction::Refused(

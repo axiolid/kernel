@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- Reconstruction of points without normals looks only at space near the points. The mesh is the same, and
+  captures of a larger extent no longer run over the sample budget (#206).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added

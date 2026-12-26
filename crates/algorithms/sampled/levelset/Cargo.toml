@@ -13,6 +13,7 @@ readme = "README.md"
 ahash.workspace = true
 axiolid-core.workspace = true
 axiolid-mesh.workspace = true
+axiolid-spatial.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
@@ -25,4 +26,4 @@ role = "algorithm.sampled"
 domain = "sampled.levelset"
 public = true
 format-neutral = true
-allowed-internal-dependencies = ["axiolid-core", "axiolid-measure", "axiolid-mesh"]
+allowed-internal-dependencies = ["axiolid-core", "axiolid-measure", "axiolid-mesh", "axiolid-spatial"]
