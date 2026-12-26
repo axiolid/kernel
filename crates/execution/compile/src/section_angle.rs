@@ -86,6 +86,7 @@ use axiolid_reference::bound::SurfaceBoundOracle;
 use axiolid_surface::Surface;
 use axiolid_topology::Orientation;
 
+use crate::compiler::WalkLimit;
 use crate::ReferenceExactCompiler;
 
 /// The smallest factor a curved operand's chord is shrunk by: at most four
@@ -824,7 +825,7 @@ impl Face {
 /// The faces of everything under `id`, in the frame of the boolean above
 /// it: the leaves compiled exactly and placed by the chain of instances
 /// above them, and the planes of half-spaces. Empty where the walk is
-/// longer than the graph is large (a shared sub-graph read through too many
+/// longer than [`WalkLimit`] (a shared sub-graph read through too many
 /// paths), as for [`crate::compiler`]'s regions: unreadable contributes
 /// nothing.
 fn inventory(
@@ -834,11 +835,12 @@ fn inventory(
     leaves: &mut LeafCache,
 ) -> Vec<Face> {
     let mut faces = Vec::new();
+    let mut limit = WalkLimit::new(graph, id);
     let mut work = vec![(id, Transform3::IDENTITY)];
     let mut visits = 0_usize;
     while let Some((mut id, mut transform)) = work.pop() {
         visits += 1;
-        if visits > graph.len() {
+        if limit.passed(visits) {
             return Vec::new();
         }
         while let Some(node) = graph.get(id) {

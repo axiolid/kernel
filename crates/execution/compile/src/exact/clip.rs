@@ -154,6 +154,7 @@ use axiolid_profile::{Contour, ContourProfile, Profile, ProfileSegment, Rectangl
 
 use super::boolean::{at_zero_tolerance, emptiness_is_exact, remap_boolean_error};
 use super::{remap_construction_error, unsupported, Body, ExactCompilation};
+use crate::compiler::WalkLimit;
 use crate::half_space_boundary::PrismAxis;
 
 /// A boolean tool that is a half-space, read through its placements.
@@ -338,12 +339,13 @@ impl ExactCompilation<'_> {
     }
 
     /// The leaves of the region `id`, through its instances, each placed by
-    /// the instances above it (#326), left operand first. `id` must be a
-    /// region ([`Self::is_region`]). Iterative, and bounded by the graph's
-    /// size: a graph that shares a sub-region is read through many paths.
-    fn region(&self, id: NodeId) -> GeomResult<Region> {
+    /// the instances above it (#326), left operand first. `region` must be one
+    /// ([`Self::is_region`]). Iterative, and bounded ([`WalkLimit`]): a graph
+    /// that shares a sub-region is read through many paths.
+    fn region(&self, region: NodeId) -> GeomResult<Region> {
         let mut leaves = Vec::new();
-        let mut work = vec![(id, Transform3::IDENTITY)];
+        let mut limit = WalkLimit::new(self.graph, region);
+        let mut work = vec![(region, Transform3::IDENTITY)];
         while let Some((mut id, mut placement)) = work.pop() {
             loop {
                 let node = self.graph.get(id).ok_or_else(|| {
@@ -368,9 +370,9 @@ impl ExactCompilation<'_> {
                             GeomError::InvalidInput(format!("operand {id:?} is not a half-space"))
                         })?;
                         leaf.placement = placement * leaf.placement;
-                        if leaves.len() >= self.graph.len() {
+                        if limit.passed(leaves.len() + 1) {
                             return Err(unsupported(
-                                "exact half-space intersection with more half-spaces than its graph has nodes",
+                                "exact half-space intersection with far more half-spaces than nodes",
                             ));
                         }
                         leaves.push(leaf);

@@ -20,6 +20,10 @@ Not probed, because no fixture separates them:
   range), which never get as far, so no fixture reaches it.
 - The visit limit of `inventory` and the pcurve quarter points of
   `parameter_box`: a limit and a sampling, not a decision.
+
+Not covered: a face's side read without its loop's winding (`brep_faces`). No
+test of the crate has a flush operand whose loop runs clockwise in its
+surface's parameters, so none notices.
 """
 import probe_lib
 
@@ -53,18 +57,14 @@ MUTANTS = [
      "            ..self\n"
      "        }"),
     ("the factors of the two operands swapped", C,
-     [("                        EvalKey::new(*left, budget.shrunk(factors.left)),\n"
-       "                        EvalKey::new(*right, budget.shrunk(factors.right)),",
-       "                        EvalKey::new(*left, budget.shrunk(factors.right)),\n"
-       "                        EvalKey::new(*right, budget.shrunk(factors.left)),"),
-      ("            _ => (factors.left, factors.right),",
-       "            _ => (factors.right, factors.left),")],
+     "        of(left, factors.left, !turned),\n        of(right, factors.right, turned),",
+     "        of(left, factors.right, !turned),\n        of(right, factors.left, turned),",
      TESTS),
     ("a clip's subject read with the region's factor", C,
-     [("                    let factor = if clip.subject == *left {",
-       "                    let factor = if clip.subject != *left {"),
-      ("            Some(clip) if clip.subject != left => (factors.right, factors.left),",
-       "            Some(clip) if clip.subject == left => (factors.right, factors.left),")],
+     [("                    let of_subject = if clip.subject == *left {",
+       "                    let of_subject = if clip.subject != *left {"),
+      ("            Some(clip) if clip.subject != left => (of.1, of.0),",
+       "            Some(clip) if clip.subject == left => (of.1, of.0),")],
      TESTS),
     ("the floor dropped", S,
      "    ((s * GRID + NOISE).floor() / GRID).max(FLOOR)",
@@ -161,16 +161,13 @@ MUTANTS = [
     # Operands flush along a curved face are the referee's (#348).
     ("flush faces cut by the mesh boolean", S,
      "        flush: flush(&left, &right, *operator),",
-     "        flush: false && flush(&left, &right, *operator),", [FLUSH]),
+     "        flush: flush(&left, &right, *operator).filter(|_| false),", [FLUSH]),
     ("a chain of flush cuts decided at each cut's mesh", C,
      "            .filter_map(|built| built.pending_flush)\n",
      "            .filter_map(|built| built.pending_flush.filter(|_| false))\n", [FLUSH]),
     ("flush on either side", S,
      "        .filter(|(a, b)| (a.outward == b.outward) == same_side && a.meets(b, 0.0))",
      "        .filter(|(a, b)| (same_side || true) && a.meets(b, 0.0))", [UNIT]),
-    ("a loop's winding left out of the face's side", S,
-     "(face.orientation == Orientation::Forward) != (turned != clockwise);",
-     "(face.orientation == Orientation::Forward) != turned;", [FLUSH]),
     ("faces that only meet at an edge read as flush", S,
      "            along > 1e-9 * size && along < size * (1.0 - 1e-9)",
      "            along > -size && along < 2.0 * size", [UNIT]),

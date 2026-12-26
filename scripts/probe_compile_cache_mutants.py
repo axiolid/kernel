@@ -16,6 +16,8 @@ import probe_lib
 M = "crates/representations/modeling/graph/src/content.rs"
 C = "crates/execution/compile/src/cached.rs"
 WIRE = [["-p", "axiolid-model", "--features", "serde", "--test", "wire"]]
+CHAIN = [["-p", "axiolid-mesh-compile", "--features", "cache", "--test",
+          "flush_openings_in_a_leaning_face"]]
 CACHED = [["-p", "axiolid-mesh-compile", "--features", "cache", "--test", "cached"]]
 
 MUTANTS = [
@@ -36,7 +38,13 @@ MUTANTS = [
      WIRE + CACHED),
     ("a result kept whatever its budget", C,
      "        Some((*self.contents.get(key.id)?, key.budget_bits()))",
-     "        let _ = key.budget_bits();\n        Some((*self.contents.get(key.id)?, [0; 5]))", CACHED),
+     "        let _ = key.budget_bits();\n        Some((*self.contents.get(key.id)?, [0; 6]))", CACHED),
+    ("a kept cut serves readers of either kind", "crates/execution/compile/src/compiler.rs",
+     "            u64::from(chain),\n", "            u64::from(chain && !chain),\n", CHAIN),
+    ("a cut waits for no reader (#581)", "crates/execution/compile/src/compiler.rs",
+     "        chain: clips && subject && boolean(id),", "        chain: clips && subject && boolean(id) && id != id,", CHAIN),
+    ("a cut waits whoever reads it", "crates/execution/compile/src/compiler.rs",
+     "        shrink: budget.shrink,\n        chain: false,", "        shrink: budget.shrink,\n        chain: true,", CHAIN),
     ("a result kept whatever the policy", C,
      "            self.clear();\n        }", "        }", CACHED),
     ("a used result not marked as used", C,

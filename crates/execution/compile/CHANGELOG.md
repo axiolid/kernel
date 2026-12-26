@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A node of the graph that the compiled root does not reach no longer changes its mesh, or refuses it. A placed copy of the
+  first of several flush cuts ended their chain, and the next cut was refused as a tangent void (#581). A cut
+  that a further cut reads and something else as well is built for each, also between the roots of one call.
+- How far the search for oblique curved faces and the reading of nested half-space intersections go no longer depends on nodes
+  elsewhere in the graph.
+
 ### Added
 
 - `CachedMeshCompiler`, with the `cache` feature: a compiler that keeps its meshes from one call to the next, by the

@@ -81,7 +81,7 @@ fn policy(options: &ExecutionOptions) -> Policy {
 }
 
 /// What a result depends on: the content, and the key's budgets by their bits.
-type Under = (ContentId, [u64; 5]);
+type Under = (ContentId, [u64; 6]);
 
 #[derive(Debug)]
 struct Entry {
