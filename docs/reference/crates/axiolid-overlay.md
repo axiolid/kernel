@@ -8,7 +8,7 @@ Deterministic validated planar overlay contract.
 
 | | |
 | --- | --- |
-| Latest release | 0.4.13 (2026-12-25) |
+| Latest release | 0.4.14 (2026-12-26) |
 | crates.io | [`axiolid-overlay`](https://crates.io/crates/axiolid-overlay) |
 | Facade | [`axiolid`](./axiolid) feature `overlay` |
 | Layer | algorithms (`algorithm.planar`) |
@@ -119,14 +119,22 @@ Validated, deterministic planar booleans (intersection, union, difference, xor) 
 
 ## Changes
 
-Latest release, 0.4.13 (2026-12-25):
+Latest release, 0.4.14 (2026-12-26):
 
 ### Fixed
 
-- Whether a corner touches an edge is asked of its distance to the edge, as documented. The distance times the edge's
-  length was compared with the tolerance, so `union_soup`, `overlay` and `Region::new` refused strips a few micrometres
-  long as `SelfIntersection` though their sides lay far beyond the tolerance from each other (#578). The same rule now
-  sees a corner within the tolerance of an edge longer than a metre, which it missed: such a ring is
-  refused as an operand, and settled in an output.
+- What `overlay`, `union_soup`, `offset_polygons` and the operations of `Region` return at a tolerance is a valid
+  region at that tolerance. Output rings were tidied each for itself, so rings sharing a corner could come to overlap,
+  and `Region::new` refused them as `PolygonsOverlap`, `HolesOverlap` or `HoleOutsideOuter` (#580).
+  The check costs up to 15 % of a union, and two thirds more for thousands of separate small polygons.
+- A hole whose corners all lie within the tolerance of its outline, such as the gap between three walls, is no longer
+  dropped from the result.
+- Corners pulled together before a boolean no longer make a ring cross itself, which was refused as
+  `SelfIntersection` or could give a wrong area.
+
+### Added
+
+- `OverlayError::Unsettled`: the result could not be brought to valid rings lying apart at the tolerance. No input is
+  known that gives it.
 
 Full history: [`crates/algorithms/planar/overlay/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/planar/overlay/CHANGELOG.md)

@@ -68,13 +68,19 @@ impl Validated {
     }
 }
 
-/// Polygons whose every ring passes [`crate::validate_ring`].
-pub(crate) fn settle(polygons: Vec<Polygon>, tolerance: Tolerance) -> Vec<Polygon> {
-    settle_validated(polygons, tolerance).0
+/// What [`settle_validated`] made.
+pub(crate) struct Settled {
+    pub(crate) polygons: Vec<Polygon>,
+    /// The proof that every ring is valid.
+    pub(crate) validated: Option<Validated>,
+    /// A hole was left out: no outer ring holds a corner of it clear of its
+    /// edges. That may be a gap wedged between three walls, metres long (#580).
+    pub(crate) lost: bool,
 }
 
-/// [`settle`], with the proof that every ring passes
-/// [`crate::validate_ring`] when each was settled by those tests (#341).
+/// Polygons whose every ring passes [`crate::validate_ring`], with the proof
+/// of it when each ring was settled by those tests (#341). The rings may
+/// overlap each other afterwards; [`crate::weld`] sees to that.
 ///
 /// A ring is kept once it has more than two vertices, all finite, no edge
 /// within the tolerance, no point twice, no pair of edges meeting within
@@ -82,12 +88,9 @@ pub(crate) fn settle(polygons: Vec<Polygon>, tolerance: Tolerance) -> Vec<Polygo
 /// validation asks, by the same exact tests. Only a ring whose repairs
 /// ran out of their step budget is kept untested, and then no proof is
 /// given.
-pub(crate) fn settle_validated(
-    polygons: Vec<Polygon>,
-    tolerance: Tolerance,
-) -> (Vec<Polygon>, Option<Validated>) {
+pub(crate) fn settle_validated(polygons: Vec<Polygon>, tolerance: Tolerance) -> Settled {
     let eps = tolerance.linear();
-    let mut proved = true;
+    let (mut proved, mut lost) = (true, false);
     let mut outers: Vec<Vec<Point2>> = Vec::new();
     let mut holes: Vec<Vec<Point2>> = Vec::new();
     for polygon in polygons {
@@ -147,8 +150,9 @@ pub(crate) fn settle_validated(
                     .abs()
                     .total_cmp(&area(&out[j].outer.points).abs())
             });
-        if let Some(i) = owner {
-            out[i].holes.push(ring);
+        match owner {
+            Some(i) => out[i].holes.push(ring),
+            None => lost = true,
         }
     }
     let validated = proved.then_some(Validated { linear: eps });
@@ -160,7 +164,11 @@ pub(crate) fn settle_validated(
                 .all(|ring| crate::ring_checks(ring, tolerance).is_ok()),
         "settled rings pass validation"
     );
-    (out, validated)
+    Settled {
+        polygons: out,
+        validated,
+        lost,
+    }
 }
 
 fn area(points: &[Point2]) -> f64 {
@@ -228,7 +236,7 @@ fn merge_short(ring: &mut Vec<Point2>, eps: f64) {
 }
 
 /// Two positions of the ring at the same point.
-fn split_point(ring: &[Point2]) -> Option<(usize, usize)> {
+pub(crate) fn split_point(ring: &[Point2]) -> Option<(usize, usize)> {
     // The first position of each point, by its bits (`-0.0` read as `0.0`,
     // as `==` does); the first pair in order is the least repeat's.
     let mut first: std::collections::HashMap<(u64, u64), usize> = std::collections::HashMap::new();
@@ -249,7 +257,7 @@ fn split_point(ring: &[Point2]) -> Option<(usize, usize)> {
     best
 }
 
-fn cut(ring: &[Point2], i: usize, j: usize) -> (Vec<Point2>, Vec<Point2>) {
+pub(crate) fn cut(ring: &[Point2], i: usize, j: usize) -> (Vec<Point2>, Vec<Point2>) {
     let first = ring[i..j].to_vec();
     let mut second = ring[j..].to_vec();
     second.extend_from_slice(&ring[..i]);

@@ -32,6 +32,11 @@
 //! rings may overlap, read by the fill rule.
 //! `scripts/probe_region_nesting_mutants.py` lists the faults the tests in
 //! `tests/region_nesting.rs` must catch.
+//!
+//! What an operation returns at a tolerance is a region at that tolerance: its
+//! rings are settled each for itself, and where that makes them overlap, all
+//! of them together (`weld`, #580). [`OverlayError::Unsettled`] refuses a result
+//! for which that comes to no end.
 mod arc;
 mod arc_check;
 mod arc_clearance;
@@ -59,6 +64,7 @@ mod settle;
 mod skeleton;
 mod term_union;
 mod visibility;
+mod weld;
 
 pub use arc::{
     arc_edge_radius, arc_ring_area, reverse_arc_ring, validate_arc_ring, ArcRing, ArcVertex,
@@ -230,6 +236,10 @@ pub enum OverlayError {
     /// Two polygons of a [`Region`] overlap: a point lies in both (#448).
     /// Polygons may touch at points and along a stretch they share.
     PolygonsOverlap,
+    /// The result could not be brought to rings that are valid and lie apart
+    /// at the tolerance (#580): its corners crowd within a few tolerances of
+    /// each other over and over. A smaller tolerance leaves them as they are.
+    Unsettled,
 }
 
 impl core::fmt::Display for OverlayError {
@@ -249,6 +259,7 @@ impl core::fmt::Display for OverlayError {
             Self::ZeroRadiusArc => "an arc edge implies a radius not above tolerance",
             Self::HolesOverlap => "two holes of a polygon overlap",
             Self::PolygonsOverlap => "two polygons of a region overlap",
+            Self::Unsettled => "the result has no valid rings lying apart at the tolerance",
         })
     }
 }
@@ -699,7 +710,7 @@ pub(crate) fn overlay_known(
         tolerance.linear(),
         charge,
     )?;
-    let (polygons, validated) = settle::settle_validated(canonical_polygons(rings), tolerance);
+    let (polygons, validated) = weld::apart(canonical_polygons(rings), tolerance)?;
     let evidence = OverlayEvidence {
         subject_rings: subject_polygons.iter().map(|p| 1 + p.holes.len()).sum(),
         clip_rings: clip_polygons.iter().map(|p| 1 + p.holes.len()).sum(),
@@ -836,7 +847,7 @@ fn union_valid(
     )?;
     // Settled like every other output, so the polygons are valid operands
     // (#191).
-    Ok(settle::settle(canonical_polygons(rings), tolerance))
+    Ok(weld::apart(canonical_polygons(rings), tolerance)?.0)
 }
 
 /// Canonical kernel polygons from a boolean's rings.
