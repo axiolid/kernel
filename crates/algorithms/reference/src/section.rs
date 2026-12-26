@@ -13,9 +13,11 @@
 //!   regions with a side, keeps cut curves to transversal crossings, and
 //!   counts touching edges. `request` orchestrates it, `regions` traces the
 //!   region boundaries, `chains` assembles open and closed chains, and
-//!   `settle` puts all of them on the binary64 grid together (#435).
+//!   `settle` puts all of them on the binary64 grid together (#435), and `batch`
+//!   gives many requests on one mesh a common sweep over its triangles (#214).
 
 mod arrangement;
+mod batch;
 mod chains;
 mod cut_regions;
 mod plane_points;
@@ -93,7 +95,8 @@ impl MeshPlaneSection for ScalarSection {
         // (about 96) add about 0.25 KiB to the 2.2 KiB (512 + 1720) that remain without
         // the sheet state, which the bound still covers. Crossing points of
         // in-plane edges come on top and are charged as they are created
-        // (`arrangement`, ADR 0088). 512 + 264 + 1720 rounds up to 2560 bytes.
+        // (`arrangement`, ADR 0088). A batch keeps a triangle's extent and number
+        // twice (40). 512 + 264 + 1720 + 40 rounds up to 2560 bytes.
         ScratchRequirement::PerElement {
             bytes_per_element: REQUEST_SCRATCH_PER_ELEMENT,
         }
@@ -110,6 +113,17 @@ impl MeshPlaneSection for ScalarSection {
         options: &ExecutionOptions,
     ) -> GeomResult<PlaneSection> {
         request::plane_section(mesh, request, options)
+    }
+
+    /// Requests whose frames have the same axes share one sweep over the
+    /// triangles, so each reads only those its plane may meet.
+    fn section_batch(
+        &self,
+        mesh: &TriMesh,
+        requests: &[SectionRequest],
+        options: &ExecutionOptions,
+    ) -> Vec<GeomResult<PlaneSection>> {
+        batch::plane_sections(mesh, requests, options)
     }
 
     fn section(

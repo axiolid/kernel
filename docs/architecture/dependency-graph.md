@@ -136,6 +136,7 @@ graph TD
     axiolid_benchmark --> axiolid_contracts
     axiolid_benchmark --> axiolid_core
     axiolid_benchmark --> axiolid_curve
+    axiolid_benchmark --> axiolid_dispatch
     axiolid_benchmark --> axiolid_exact_compile_contract
     axiolid_benchmark --> axiolid_field_ops
     axiolid_benchmark --> axiolid_guarantees
@@ -149,11 +150,13 @@ graph TD
     axiolid_benchmark --> axiolid_mesh_compile
     axiolid_benchmark --> axiolid_mesh_compile_contract
     axiolid_benchmark --> axiolid_mesh_hidden_lines_contract
+    axiolid_benchmark --> axiolid_mesh_section_contract
     axiolid_benchmark --> axiolid_model
     axiolid_benchmark --> axiolid_overlay
     axiolid_benchmark --> axiolid_predicates
     axiolid_benchmark --> axiolid_primitive
     axiolid_benchmark --> axiolid_profile
+    axiolid_benchmark --> axiolid_reference
     axiolid_benchmark --> axiolid_spatial
     axiolid_benchmark --> axiolid_topology
     axiolid_benchmark --> axiolid_triangulate

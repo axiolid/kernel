@@ -92,6 +92,18 @@ impl PointcloudReconstructionRegistry {
         self.providers.iter().map(|entry| entry.provider.as_ref())
     }
 
+    /// The registered providers for a [`axiolid_contracts::ProviderCatalog`], in
+    /// dispatch order.
+    pub fn entries(&self) -> impl Iterator<Item = axiolid_contracts::ProviderEntry> + '_ {
+        self.providers.iter().map(|entry| {
+            axiolid_contracts::ProviderEntry::new(
+                axiolid_pointcloud_reconstruction_contract::CAPABILITY_ID,
+                entry.provider.descriptor(),
+                entry.priority,
+            )
+        })
+    }
+
     /// Whether any provider is registered.
     pub fn is_empty(&self) -> bool {
         self.providers.is_empty()
