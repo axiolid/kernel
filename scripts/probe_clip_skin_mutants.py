@@ -74,8 +74,8 @@ MUTANTS = [
      "                skin: Some(skin),\n                ..\n            }) if false => {",
      [T, F]),
     ("every skin is refereed where it is cut, not at the chain's root", COMPILER,
-     "    if id == root || graph.roots().contains(&id) {\n        return false;\n    }",
-     "    if true || id == root || graph.roots().contains(&id) {\n        return false;\n    }",
+     "        chain: clips && subject && boolean(id),",
+     "        chain: clips && subject && boolean(id) && id != id,",
      [L + ["--", "many_flush_openings_do_not_compile_the_subtree_each"]]),
 ]
 

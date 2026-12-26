@@ -23,6 +23,7 @@ axiolid-predicates.workspace = true
 axiolid-guarantees.workspace = true
 axiolid-measure.workspace = true
 axiolid-spatial.workspace = true
+axiolid-levelset.workspace = true
 # The field over a large mesh (#210).
 axiolid-field-ops.workspace = true
 
@@ -49,7 +50,7 @@ axiolid-height-field.workspace = true
 axiolid-inspect.workspace = true
 axiolid-mesh-hidden-lines-contract.workspace = true
 axiolid-measure = { workspace = true, features = ["exact"] }
-axiolid-mesh-compile.workspace = true
+axiolid-mesh-compile = { workspace = true, features = ["cache"] }
 # The boolean deviation benchmark (#314) compiles meshes with boolmesh.
 axiolid-mesh-boolean-boolmesh.workspace = true
 axiolid-mesh-compile-contract.workspace = true
@@ -101,6 +102,7 @@ allowed-internal-dependencies = [
     "axiolid-overlay",
     "axiolid-predicates",
     "axiolid-primitive", "axiolid-profile",
+    "axiolid-levelset",
     "axiolid-spatial",
     "axiolid-topology",
     "axiolid-triangulate",
@@ -212,4 +214,12 @@ harness = false
 
 [[bench]]
 name = "field_sampling"
+harness = false
+
+[[bench]]
+name = "levelset"
+harness = false
+
+[[bench]]
+name = "recompile"
 harness = false

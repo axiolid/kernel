@@ -110,8 +110,8 @@ enum Decided {
 /// `Enter` schedules dependency discovery; `Exit` runs after every dependency
 /// already has a mesh, which is what replaces the recursive call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct EvalKey {
-    id: NodeId,
+pub(crate) struct EvalKey {
+    pub(crate) id: NodeId,
     linear_bits: u64,
     angular_bits: u64,
     /// The chord budget in this node's local space (#165). Part of the
@@ -125,6 +125,8 @@ struct EvalKey {
     /// How far the booleans above shrunk the chord (#380): part of the key
     /// because it decides how far the node's own operands are shrunk.
     shrink_bits: u64,
+    /// Whether a further clip reads it (#581, [`Budget::chain`]).
+    chain: bool,
 }
 
 /// The evaluation budgets that vary per node: the tolerance, and the chord
@@ -141,6 +143,13 @@ struct Budget {
     chord: Scalar,
     placed: Scalar,
     shrink: Scalar,
+    /// The node is a boolean read as the subject of a further difference or
+    /// intersection: a chain of clips goes on past it, so what waits for the
+    /// root of the chain (a skin within rounding, #400, ADR 0102; flush faces,
+    /// #348) is not decided here. It is the reader that says so and not the graph
+    /// (#581): a boolean read by a chain and by something else as well, or
+    /// asked for as a root, is built once for each.
+    chain: bool,
 }
 
 impl Budget {
@@ -151,6 +160,7 @@ impl Budget {
             chord: options.chord_error().unwrap_or(tolerance.linear()),
             placed: 0.0,
             shrink: 1.0,
+            chain: false,
         }
     }
 
@@ -185,7 +195,30 @@ impl EvalKey {
             chord_bits: bits(budget.chord),
             placed_bits: bits(budget.placed),
             shrink_bits: bits(budget.shrink),
+            chain: budget.chain,
         }
+    }
+
+    /// All but the node.
+    #[cfg(feature = "cache")]
+    pub(crate) fn budget_bits(self) -> [u64; 6] {
+        let Self {
+            id: _,
+            linear_bits,
+            angular_bits,
+            chord_bits,
+            placed_bits,
+            shrink_bits,
+            chain,
+        } = self;
+        [
+            linear_bits,
+            angular_bits,
+            chord_bits,
+            placed_bits,
+            shrink_bits,
+            u64::from(chain),
+        ]
     }
 
     fn budget(self) -> Budget {
@@ -194,6 +227,7 @@ impl EvalKey {
             chord: Scalar::from_bits(self.chord_bits),
             placed: Scalar::from_bits(self.placed_bits),
             shrink: Scalar::from_bits(self.shrink_bits),
+            chain: self.chain,
         }
     }
 
@@ -236,11 +270,55 @@ enum Measure<'m> {
 struct Cache {
     built: std::collections::HashMap<EvalKey, Built>,
     regions: crate::regions::RegionMemo,
+    /// What outlives the compilation, and its record (#213).
+    #[cfg(feature = "cache")]
+    kept: Option<crate::cached::Kept>,
 }
 
 impl Cache {
     fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether `key` has its mesh, from this compilation or an earlier one.
+    fn has(&mut self, key: &EvalKey) -> bool {
+        if self.built.contains_key(key) {
+            return true;
+        }
+        #[cfg(feature = "cache")]
+        if let Some(built) = self.kept.as_mut().and_then(|kept| kept.recall(key)) {
+            self.built.insert(*key, built);
+            return true;
+        }
+        false
+    }
+
+    /// Keep what was built for `key`, work on which began at `began`.
+    fn put(&mut self, key: EvalKey, built: Built, began: Option<std::time::Instant>) {
+        #[cfg(feature = "cache")]
+        if let (Some(kept), Some(began)) = (self.kept.as_mut(), began) {
+            kept.keep(&key, &built, began.elapsed());
+        }
+        let _ = began;
+        self.built.insert(key, built);
+    }
+
+    /// Count the time since `began` for `key`, whose mesh is still to come.
+    fn charge(&mut self, key: EvalKey, began: Option<std::time::Instant>) {
+        #[cfg(feature = "cache")]
+        if let (Some(kept), Some(began)) = (self.kept.as_mut(), began) {
+            kept.charge(key, began.elapsed());
+        }
+        let _ = (key, began);
+    }
+
+    /// The time, where a record is kept.
+    fn clock(&self) -> Option<std::time::Instant> {
+        #[cfg(feature = "cache")]
+        if self.kept.is_some() {
+            return Some(std::time::Instant::now());
+        }
+        None
     }
 }
 
@@ -657,23 +735,27 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 right,
                 operator,
             }) => {
+                let (of_left, of_right) = operand_budgets(
+                    graph,
+                    regions,
+                    (*left, *right),
+                    (*operator, factors),
+                    budget,
+                );
                 if let Some(clip) = clip_of(graph, regions, (*left, *right), *operator)? {
                     // The region is built from its subject in `build_boolean`.
-                    let factor = if clip.subject == *left {
-                        factors.left
+                    let of_subject = if clip.subject == *left {
+                        of_left
                     } else {
-                        factors.right
+                        of_right
                     };
-                    vec![EvalKey::new(clip.subject, budget.shrunk(factor))]
+                    vec![EvalKey::new(clip.subject, of_subject)]
                 } else if regions.has(*left) || regions.has(*right) {
                     // A region has no mesh of its own: `build_boolean` refuses
                     // the boolean by name (#326).
                     Vec::new()
                 } else {
-                    vec![
-                        EvalKey::new(*left, budget.shrunk(factors.left)),
-                        EvalKey::new(*right, budget.shrunk(factors.right)),
-                    ]
+                    vec![EvalKey::new(*left, of_left), EvalKey::new(*right, of_right)]
                 }
             }
             _ => Vec::new(),
@@ -724,9 +806,10 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             *at = key.id;
             match step {
                 Step::Enter(key) => {
-                    if cache.contains_key(&key) {
+                    if cache.has(&key) {
                         continue;
                     }
+                    let began = cache.clock();
                     let node = self.node(graph, key.id)?;
                     let factor = match node {
                         GeometryNode::SolidOperation(SolidOperation::Boolean { .. }) => {
@@ -747,6 +830,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                         node,
                         (key, factor),
                     )?;
+                    cache.charge(key, began);
                     // Exit runs after every dependency, so push it first.
                     stack.push(Step::Exit(key));
                     for dep in deps {
@@ -759,6 +843,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                     if cache.contains_key(&key) {
                         continue;
                     }
+                    let began = cache.clock();
                     let budget = key.budget();
                     let node = self.node(graph, key.id)?;
                     if matches!(node, GeometryNode::InstanceAtStation(_)) {
@@ -778,6 +863,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                             self.placement_retry(graph, node, key, cache, accuracy)?
                         {
                             slot.insert(room);
+                            cache.charge(key, began);
                             stack.push(Step::Exit(key));
                             stack.push(Step::Enter(EvalKey::new(
                                 source,
@@ -803,9 +889,9 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                         factors.get(&key).copied().unwrap_or(Factors::ONE),
                         &local_options,
                         (cache, &Regions::new(graph, &cache.regions)),
-                        (measure, root),
+                        measure,
                     )?;
-                    cache.insert(key, built);
+                    cache.put(key, built, began);
                 }
             }
         }
@@ -873,7 +959,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         factors: Factors,
         options: &ExecutionOptions,
         (cache, regions): (&Cache, &Regions<'_>),
-        (measure, root): (Measure<'_>, NodeId),
+        measure: Measure<'_>,
     ) -> GeomResult<Built> {
         let id = key.id;
         // The key's budget, placed scale included: what the dependencies
@@ -965,7 +1051,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                     (*operator, factors),
                     options,
                     budget,
-                    (cache, regions, root),
+                    (cache, regions),
                 )?;
                 let Measure::Deviation(emitted) = measure else {
                     return Ok(built);
@@ -1186,14 +1272,16 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         (operator, factors): (axiolid_core::BooleanOperator, Factors),
         options: &ExecutionOptions,
         budget: Budget,
-        (cache, regions, root): (&Cache, &Regions<'_>, NodeId),
+        (cache, regions): (&Cache, &Regions<'_>),
     ) -> GeomResult<(Built, Decided)> {
-        let operand = |id: NodeId, factor: Scalar| {
+        let (of_left, of_right) =
+            operand_budgets(graph, regions, (left, right), (operator, factors), budget);
+        let operand = |id: NodeId, budget: Budget| {
             (!regions.has(id))
-                .then(|| self.cached(cache, id, budget.shrunk(factor)).ok())
+                .then(|| self.cached(cache, id, budget).ok())
                 .flatten()
         };
-        let operands = (operand(left, factors.left), operand(right, factors.right));
+        let operands = (operand(left, of_left), operand(right, of_right));
         // How far apart flush faces of the operands, or of theirs, may be.
         let flush = [operands.0, operands.1]
             .into_iter()
@@ -1219,7 +1307,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             let operands = (subject, tool);
             crate::referee::boolean(graph, id, operator, options, operands, None, Some(reach)).ok()
         };
-        let continues = flush.is_some() && clip_chain_continues(graph, regions, id, root);
+        let continues = flush.is_some() && budget.chain;
         if flush.is_some() && !continues {
             if let Some(built) = refereed() {
                 return Ok((built, Decided::Referee));
@@ -1231,7 +1319,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
             (operator, factors),
             options,
             budget,
-            (cache, regions, root),
+            (cache, regions),
         );
         match cut {
             Ok((mut built, decided)) => {
@@ -1256,10 +1344,9 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         budget: Budget,
         (cache, regions): (&Cache, &Regions<'_>),
     ) -> GeomResult<std::sync::Arc<Operands>> {
-        let built = |id: NodeId, factor: Scalar| {
-            self.cached(cache, id, budget.shrunk(factor))
-                .map(Operands::of)
-        };
+        let (of_left, of_right) =
+            operand_budgets(graph, regions, (left, right), (operator, factors), budget);
+        let built = |id: NodeId, budget: Budget| self.cached(cache, id, budget).map(Operands::of);
         let region = |clip: &Clip| {
             Operands::region(clip.leaves.iter().map(|(tool, placement)| match tool {
                 ClipTool::Unbounded(half_space) => {
@@ -1279,9 +1366,9 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         };
         let clip = clip_of(graph, regions, (left, right), operator)?;
         let (left, right) = match &clip {
-            Some(clip) if clip.subject != left => (region(clip), built(right, factors.right)?),
-            Some(clip) => (built(left, factors.left)?, region(clip)),
-            None => (built(left, factors.left)?, built(right, factors.right)?),
+            Some(clip) if clip.subject != left => (region(clip), built(right, of_right)?),
+            Some(clip) => (built(left, of_left)?, region(clip)),
+            None => (built(left, of_left)?, built(right, of_right)?),
         };
         Ok(std::sync::Arc::new(Operands::Boolean(
             operator, left, right,
@@ -1297,7 +1384,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         (operator, factors): (axiolid_core::BooleanOperator, Factors),
         options: &ExecutionOptions,
         budget: Budget,
-        (cache, regions, root): (&Cache, &Regions<'_>, NodeId),
+        (cache, regions): (&Cache, &Regions<'_>),
     ) -> GeomResult<(Built, Decided)> {
         // A region is the tool of a clip, or the left operand of an
         // intersection with a solid, whose operands are then read the other
@@ -1306,9 +1393,10 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         if clip.is_none() && (regions.has(left) || regions.has(right)) {
             return Err(unsupported_input(UNCLIPPED_HALF_SPACE));
         }
-        let (subject_factor, tool_factor) = match &clip {
-            Some(clip) if clip.subject != left => (factors.right, factors.left),
-            _ => (factors.left, factors.right),
+        let of = operand_budgets(graph, regions, (left, right), (operator, factors), budget);
+        let (subject_budget, tool_budget) = match &clip {
+            Some(clip) if clip.subject != left => (of.1, of.0),
+            _ => of,
         };
         let (left, right) = clip
             .as_ref()
@@ -1316,8 +1404,6 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
         // The operands, as `mesh_dependencies` meshed them (#380): the
         // boolean's chord shrunk by their factors. The cut itself keeps the
         // boolean's own budget.
-        let (subject_budget, tool_budget) =
-            (budget.shrunk(subject_factor), budget.shrunk(tool_factor));
         let subject = self.cached(cache, left, subject_budget)?;
         refuse_surface_operand(subject, "subject")?;
         // Any other tool is a node of its own, built before this one.
@@ -1443,7 +1529,7 @@ impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
                 skin: Some(skin),
                 ..
             }) => {
-                if clip_chain_continues(graph, regions, id, root) {
+                if budget.chain {
                     built.pending_skin = Some(skin);
                     return Ok((built, Decided::Mesh));
                 }
@@ -2279,45 +2365,83 @@ fn refused_by_referee(error: GeomError, reason: Option<String>) -> GeomError {
     }
 }
 
-/// Whether the difference or intersection `id` is only the subject of
-/// further differences and intersections, and no root asked for: a chain of
-/// clips goes on past it, so a skin within rounding in its result waits for
-/// the root of the chain (#400, ADR 0102). A node any other node reads, as a
-/// tool, in a union or an instance, ends its chain.
-fn clip_chain_continues(
+/// The budgets a boolean's operands are meshed at, in the graph's order: the
+/// boolean's own shrunk by their factors (#380), and for the subject of a
+/// difference or an intersection that is a boolean itself, that the chain of
+/// clips goes on past it ([`Budget::chain`]). A tool, and what a union or an
+/// instance reads, end theirs.
+fn operand_budgets(
     graph: &GeometryGraph,
     regions: &Regions<'_>,
-    id: NodeId,
-    root: NodeId,
-) -> bool {
-    if id == root || graph.roots().contains(&id) {
-        return false;
-    }
-    let mut continues = false;
-    for (_, node) in graph.reachable(&[root]) {
-        if !node.references().contains(&id) {
-            continue;
+    (left, right): (NodeId, NodeId),
+    (operator, factors): (axiolid_core::BooleanOperator, Factors),
+    budget: Budget,
+) -> (Budget, Budget) {
+    use axiolid_core::BooleanOperator::{Difference, Intersection};
+    let clips = left != right && matches!(operator, Difference | Intersection);
+    // The subject of an intersection with a region on its left (#326) is the
+    // right operand.
+    let turned = operator == Intersection && regions.has(left);
+    // Only a boolean has anything to wait with; any other node is built once.
+    let boolean = |id| {
+        matches!(
+            graph.get(id),
+            Some(GeometryNode::SolidOperation(SolidOperation::Boolean { .. }))
+        )
+    };
+    let of = |id, factor, subject: bool| Budget {
+        chain: clips && subject && boolean(id),
+        ..budget.shrunk(factor)
+    };
+    (
+        of(left, factors.left, !turned),
+        of(right, factors.right, turned),
+    )
+}
+
+/// How many steps a walk down from a node may take that follows every path, not
+/// every node once: as many as the node is built from nodes, or a few hundred. A
+/// small sub-graph shared over and over has far more paths than that.
+///
+/// It goes by what the node is built from and not by the size of the graph, or a
+/// node elsewhere would change what is made of this one (#581).
+pub(crate) struct WalkLimit<'g> {
+    graph: &'g GeometryGraph,
+    from: NodeId,
+    /// Counted once, and only for a walk that is long at all.
+    nodes: Option<usize>,
+}
+
+impl<'g> WalkLimit<'g> {
+    /// The walks that are never cut short.
+    const AT_LEAST: usize = 256;
+
+    pub(crate) const fn new(graph: &'g GeometryGraph, from: NodeId) -> Self {
+        Self {
+            graph,
+            from,
+            nodes: None,
         }
-        match node {
-            GeometryNode::SolidOperation(SolidOperation::Boolean {
-                left,
-                right,
-                operator:
-                    axiolid_core::BooleanOperator::Difference
-                    | axiolid_core::BooleanOperator::Intersection,
-            }) if *left == id && *right != id => continues = true,
-            // The subject of an intersection with a region on its left (#326).
-            GeometryNode::SolidOperation(SolidOperation::Boolean {
-                left,
-                right,
-                operator: axiolid_core::BooleanOperator::Intersection,
-            }) if *right == id && regions.has(*left) => {
-                continues = true;
-            }
-            _ => return false,
-        }
     }
-    continues
+
+    /// Whether `steps` are more than the walk may take.
+    pub(crate) fn passed(&mut self, steps: usize) -> bool {
+        if steps <= Self::AT_LEAST {
+            return false;
+        }
+        let nodes = self.nodes.unwrap_or_else(|| self.count());
+        self.nodes = Some(nodes);
+        steps > nodes
+    }
+
+    fn count(&self) -> usize {
+        let mut seen = std::collections::HashSet::from([self.from]);
+        let mut work = vec![self.from];
+        while let Some(node) = work.pop().and_then(|id| self.graph.get(id)) {
+            work.extend(node.references().iter().filter(|id| seen.insert(**id)));
+        }
+        seen.len()
+    }
 }
 
 /// `options` read in the frame a boolean is cut in (#356, #400): its
@@ -2365,6 +2489,7 @@ fn instance_local_budget(
         })?,
         // A ratio: the source's chord is shrunk as far as the instance's.
         shrink: budget.shrink,
+        chain: false,
     })
 }
 
@@ -2583,13 +2708,14 @@ fn clip_of(
     }))
 }
 
-/// The half-spaces of the region `id` (#326), each with the placement above
-/// it, left operand first. `id` must be a region ([`Regions`]). Iterative,
-/// with the leaves bounded by the graph's size: a graph that shares a
-/// sub-region is read through many paths.
-fn region(graph: &GeometryGraph, id: NodeId) -> GeomResult<Vec<(ClipTool, Transform3)>> {
+/// The half-spaces of the region `whole` (#326), each with the placement above
+/// it, left operand first. `whole` must be a region ([`Regions`]). Iterative,
+/// with the leaves bounded ([`WalkLimit`]): a graph that shares a sub-region
+/// is read through many paths.
+fn region(graph: &GeometryGraph, whole: NodeId) -> GeomResult<Vec<(ClipTool, Transform3)>> {
     let mut leaves = Vec::new();
-    let mut work = vec![(id, Transform3::IDENTITY)];
+    let mut limit = WalkLimit::new(graph, whole);
+    let mut work = vec![(whole, Transform3::IDENTITY)];
     while let Some((mut id, mut outer)) = work.pop() {
         loop {
             let node = graph.get(id).ok_or_else(|| {
@@ -2613,9 +2739,9 @@ fn region(graph: &GeometryGraph, id: NodeId) -> GeomResult<Vec<(ClipTool, Transf
                     let tool = clip_tool(graph, id).ok_or_else(|| {
                         GeomError::InvalidInput(format!("operand {id:?} is not a half-space"))
                     })?;
-                    if leaves.len() >= graph.len() {
+                    if limit.passed(leaves.len() + 1) {
                         return Err(unsupported_input(
-                            "half-space intersection with more half-spaces than its graph has nodes",
+                            "half-space intersection with far more half-spaces than nodes",
                         ));
                     }
                     leaves.push((tool, outer));
@@ -2673,6 +2799,32 @@ fn unsupported_operation(node: &GeometryNode) -> Operation {
         GeometryNode::Profile(_) => Operation::ProfileTriangulation,
         GeometryNode::BRep(_) | GeometryNode::PolygonMesh(_) => Operation::Tessellation,
         _ => Operation::GraphCompilation,
+    }
+}
+
+#[cfg(feature = "cache")]
+impl<B: MeshBoolean> ReferenceMeshCompiler<B> {
+    /// [`MeshCompiler::compile_mesh_reported`] of each root, with what `kept` holds
+    /// from before; it comes back with what was built, whether or not a root is
+    /// refused.
+    pub(crate) fn compile_kept(
+        &self,
+        graph: &GeometryGraph,
+        roots: &[NodeId],
+        options: &ExecutionOptions,
+        kept: crate::cached::Kept,
+    ) -> (GeomResult<Vec<CompileOutcome>>, crate::cached::Kept) {
+        let mut cache = Cache::new();
+        cache.kept = Some(kept);
+        let mut compile = |root: &NodeId| {
+            let built = self.evaluate(graph, *root, options, &mut cache, Measure::Skip)?;
+            let fates = built.fates.into_vec();
+            Ok(CompileOutcome::tracked(built.mesh, fates).with_closure(built.closure))
+        };
+        let outcomes = self
+            .admit_budget(options)
+            .and_then(|()| roots.iter().map(&mut compile).collect());
+        (outcomes, cache.kept.unwrap_or_default())
     }
 }
 

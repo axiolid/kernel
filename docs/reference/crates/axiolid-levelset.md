@@ -8,7 +8,7 @@ Level-set extraction: a closed manifold mesh from a sampled scalar field.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.3 (2026-11-07) |
+| Latest release | 0.3.4 (2026-12-26) |
 | crates.io | [`axiolid-levelset`](https://crates.io/crates/axiolid-levelset) |
 | Layer | algorithms (`algorithm.sampled`) |
 | API documentation | [rustdoc](/api/rustdoc/axiolid_levelset/index.html) · [docs.rs](https://docs.rs/axiolid-levelset) |
@@ -16,20 +16,22 @@ Level-set extraction: a closed manifold mesh from a sampled scalar field.
 
 ## Overview
 
-Level-set extraction: a closed two-manifold triangle mesh from a scalar field sampled on a grid. Cells are split into Kuhn tetrahedra rather than marched as cubes, so shared faces always split the same way and the result is watertight by construction; exact grid tangency is resolved by simulation of simplicity. The mesh interpolates the field linearly along cell edges, so it is an approximation whose error shrinks with the grid, not a certified surface.
+Level-set extraction: a closed two-manifold triangle mesh from a scalar field sampled on a grid. Cells are split into Kuhn tetrahedra rather than marched as cubes, so shared faces always split the same way and the result is watertight by construction; exact grid tangency is resolved by simulation of simplicity. The mesh interpolates the field linearly along cell edges, so it is an approximation whose error shrinks with the grid, not a certified surface. A field of known steepness, such as a distance, is sampled near its surface only (`level_set_bounded`), with the same mesh.
 
 ## Depends on
 
 - [`axiolid-core`](./axiolid-core)
 - [`axiolid-mesh`](./axiolid-mesh)
+- [`axiolid-spatial`](./axiolid-spatial)
 
 ## Changes
 
-Latest release, 0.3.3 (2026-11-07):
+Latest release, 0.3.4 (2026-12-26):
 
 ### Added
 
-- The package now ships `LICENSE` and `LICENSE-COMMERCIAL` (symlinks to the
-  repository root), so the licence texts travel with the archive (#358).
+- `level_set_bounded`: the mesh of `level_set`, to the last bit, for a field of known steepness, such as a distance, from
+  samples near the surface alone. 60 balls on a grid of 200 cells a side take 0.38 s, from 1.8 s, and grids of
+  billions of cells work (#206).
 
 Full history: [`crates/algorithms/sampled/levelset/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/sampled/levelset/CHANGELOG.md)

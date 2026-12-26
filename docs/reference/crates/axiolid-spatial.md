@@ -8,7 +8,7 @@ Acceleration structures: BVH and uniform point grid, and their queries; barycent
 
 | | |
 | --- | --- |
-| Latest release | 0.3.10 (2026-12-25) |
+| Latest release | 0.3.11 (2026-12-26) |
 | crates.io | [`axiolid-spatial`](https://crates.io/crates/axiolid-spatial) |
 | Facade | [`axiolid`](./axiolid) feature `spatial` |
 | Layer | algorithms (`algorithm.query`) |
@@ -17,7 +17,7 @@ Acceleration structures: BVH and uniform point grid, and their queries; barycent
 
 ## Overview
 
-Deterministic, callback-based spatial acceleration: a median-split BVH over bounded objects and a uniform grid for point KNN and radius search, both behind the `SpatialIndex` query contract. They return candidates only, never exact intersections. It also provides barycentric, mean-value, Wachspress and discrete harmonic coordinates for interpolating values given at triangle, tetrahedron, polygon and closed-triangle-mesh corners, and `thin_points` thins a point set over a grid to a spacing and a count.
+Deterministic, callback-based spatial acceleration: a median-split BVH over bounded objects and a uniform grid for point KNN and radius search, both behind the `SpatialIndex` query contract. They return candidates only, never exact intersections. A sparse octree holds the full cells of a mostly empty grid. It also provides barycentric, mean-value, Wachspress and discrete harmonic coordinates for interpolating values given at triangle, tetrahedron, polygon and closed-triangle-mesh corners, and `thin_points` thins a point set over a grid to a spacing and a count.
 
 ## Depends on
 
@@ -25,10 +25,11 @@ Deterministic, callback-based spatial acceleration: a median-split BVH over boun
 
 ## Changes
 
-Latest release, 0.3.10 (2026-12-25):
+Latest release, 0.3.11 (2026-12-26):
 
-### Changed
+### Added
 
-- `Bvh::visit_ray` asks once whether the ray is finite, not at every box: about a third less time over 50,000 boxes (#205).
+- `Octree`: the cells of a grid that hold something, found by asking about blocks of cells and stored as blocks, with
+  lookup by cell and coarser levels of detail (#206).
 
 Full history: [`crates/algorithms/query/spatial/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/query/spatial/CHANGELOG.md)

@@ -44,14 +44,13 @@ impl PlanarMask {
     /// Derive a mask from one channel of a field.
     pub fn from_field(field: &LayeredField, channel: FieldChannel) -> Self {
         let (width, height) = field.dimensions();
-        let bits = field
-            .cells()
-            .iter()
-            .map(|cell| match channel {
+        let mut bits = vec![false; width * height];
+        for ((x, y), cell) in field.filled() {
+            bits[y * width + x] = match channel {
                 FieldChannel::SurfacePresence => !cell.surfaces().is_empty(),
                 FieldChannel::OccupancyPresence => !cell.occupancy().is_empty(),
-            })
-            .collect();
+            };
+        }
         Self {
             width,
             height,

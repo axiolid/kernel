@@ -4282,6 +4282,17 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-field
 
+### 0.3.5 - 2026-12-26
+
+### Added
+
+- `LayeredField::from_filled` and `LayeredField::filled`: a field from, and as, its cells that hold a layer (#576).
+
+### Changed
+
+- `LayeredField` stores only the cells that hold a layer, an empty one costs two bits. `LayeredField::cells` still
+  answers with every cell: the first call builds that list, which the field then keeps (#576).
+
 ### 0.3.4 - 2026-11-07
 
 ### Added
@@ -4315,6 +4326,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-field-ops
+
+### 0.3.6 - 2026-12-26
+
+### Changed
+
+- Sampling and `PlanarMask::from_field` take memory and time for the cells that hold a layer. A building of ten floors on
+  a site of 1 km at cells of 0.25 m takes 0.12 s and 36 MB, from 2.0 s and 1.5 GB (#576).
 
 ### 0.3.5 - 2026-12-25
 
@@ -4993,6 +5011,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-levelset
+
+### 0.3.4 - 2026-12-26
+
+### Added
+
+- `level_set_bounded`: the mesh of `level_set`, to the last bit, for a field of known steepness, such as a distance, from
+  samples near the surface alone. 60 balls on a grid of 200 cells a side take 0.38 s, from 1.8 s, and grids of
+  billions of cells work (#206).
 
 ### 0.3.3 - 2026-11-07
 
@@ -5931,6 +5957,24 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-mesh-compile
+
+### 0.3.72 - 2026-12-26
+
+### Fixed
+
+- A node of the graph that the compiled root does not reach no longer changes its mesh, or refuses it. A placed copy of the
+  first of several flush cuts ended their chain, and the next cut was refused as a tangent void (#581). A cut
+  that a further cut reads and something else as well is built for each, also between the roots of one call.
+- How far the search for oblique curved faces and the reading of nested half-space intersections go no longer depends on nodes
+  elsewhere in the graph.
+
+### Added
+
+- `CachedMeshCompiler`, with the `cache` feature: a compiler that keeps its meshes from one call to the next, by the
+  content of the nodes, so that after an edit only the changed node and what stands on it are built. The
+  results are those of `ReferenceMeshCompiler` to the last bit. In a building of 200 walls with 1,000 openings an edited wall
+  takes 19 ms, a compilation afresh 3.6 s. Each call lists the nodes it built with the time and triangles of each, and
+  those it kept (#213).
 
 ### 0.3.71 - 2026-12-25
 
@@ -9059,6 +9103,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-model
 
+### 0.3.21 - 2026-12-26
+
+### Added
+
+- `ContentTable` and `ContentId`, with the `serde` feature: which nodes, of any graphs, hold the same thing to the last
+  bit, all they are built from included (#213).
+
 ### 0.3.20 - 2026-12-23
 
 ### Added
@@ -10871,6 +10922,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-pointcloud-reconstruction-sdf
 
+### 0.3.5 - 2026-12-26
+
+### Changed
+
+- Reconstruction of points without normals looks only at space near the points. The mesh is the same, and
+  captures of a larger extent no longer run over the sample budget (#206).
+
 ### 0.3.4 - 2026-11-07
 
 ### Added
@@ -11796,6 +11854,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-spatial
+
+### 0.3.11 - 2026-12-26
+
+### Added
+
+- `Octree`: the cells of a grid that hold something, found by asking about blocks of cells and stored as blocks, with
+  lookup by cell and coarser levels of detail (#206).
 
 ### 0.3.10 - 2026-12-25
 

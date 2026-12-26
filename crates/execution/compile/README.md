@@ -16,6 +16,10 @@ owns graph traversal and dispatch; the construction algorithms themselves
 (profile flattening, extrusion, revolution, sweeps) belong to
 `axiolid-construct`.
 
+With the `cache` feature, `CachedMeshCompiler` keeps its meshes from one
+compilation to the next, builds only what an edit changed, and says how long
+each node took.
+
 ```bash
 cargo add axiolid-mesh-compile
 ```

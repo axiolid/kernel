@@ -20,11 +20,11 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | --- | --- | --- | --- |
 | [`axiolid-brep`](./crates/axiolid-brep) | `representation.composed` | 0.3.9 | Exact analytic B-rep result contracts over neutral topology |
 | [`axiolid-curve`](./crates/axiolid-curve) | `representation.atomic` | 0.3.13 | Exact, format-neutral curve values: lines, conics, B-splines, natural-equation and elevated curves. |
-| [`axiolid-field`](./crates/axiolid-field) | `representation.sampled` | 0.3.4 | Frame-neutral layered spatial-field values and validated sampling configuration. |
+| [`axiolid-field`](./crates/axiolid-field) | `representation.sampled` | 0.3.5 | Frame-neutral layered spatial-field values and validated sampling configuration. |
 | [`axiolid-fixtures`](./crates/axiolid-fixtures) | `representation.fixtures` | 0.3.3 | Shared adversarial and degenerate geometry fixtures with provenance |
 | [`axiolid-linear`](./crates/axiolid-linear) | `representation.atomic` | 0.3.5 | Format-neutral line, ray, segment, and polyline representations |
 | [`axiolid-mesh`](./crates/axiolid-mesh) | `representation.discrete` | 0.3.8 | Triangle meshes: the discrete representation every backend consumes. |
-| [`axiolid-model`](./crates/axiolid-model) | `representation.graph` | 0.3.20 | Format-neutral geometry item tree. The currency between a format reader and a kernel. |
+| [`axiolid-model`](./crates/axiolid-model) | `representation.graph` | 0.3.21 | Format-neutral geometry item tree. The currency between a format reader and a kernel. |
 | [`axiolid-pointcloud`](./crates/axiolid-pointcloud) | `representation.discrete` | 0.3.4 | Portable point-sampled geometry values with optional per-point channels. |
 | [`axiolid-primitive`](./crates/axiolid-primitive) | `representation.atomic` | 0.3.5 | Exact parametric primitive solids used as CSG leaves |
 | [`axiolid-profile`](./crates/axiolid-profile) | `representation.region` | 0.3.5 | Exact 2D profile representations for sweeps and sectioned solids |
@@ -63,12 +63,12 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-exact`](./crates/axiolid-exact) | `algorithm.reference` | 0.1.5 | Filtered exact arithmetic: interval filter, dyadic big integers, a + b*sqrt(c) |
 | [`axiolid-exact-arrangement`](./crates/axiolid-exact-arrangement) | `algorithm.planar` | 0.1.5 | Exact arrangement of straight segments on rational points, with face tracing |
 | [`axiolid-exact-hidden-lines`](./crates/axiolid-exact-hidden-lines) | `algorithm.query` | 0.1.0 | Hidden-line drawings of exact B-reps: topology edges and smooth contours as curves, not facets |
-| [`axiolid-field-ops`](./crates/axiolid-field-ops) | `algorithm.sampled` | 0.3.5 | Sampling, morphology, clearance, and navigation over Axiolid layered fields. |
+| [`axiolid-field-ops`](./crates/axiolid-field-ops) | `algorithm.sampled` | 0.3.6 | Sampling, morphology, clearance, and navigation over Axiolid layered fields. |
 | [`axiolid-heal`](./crates/axiolid-heal) | `algorithm.repair` | 0.3.4 | Explicit diagnosis and opt-in repair contracts for dirty geometry |
 | [`axiolid-height-field`](./crates/axiolid-height-field) | `algorithm.planar` | 0.1.0 | Exact envelopes of piecewise-linear height fields, their switch curves and the solids between them |
 | [`axiolid-hidden-lines`](./crates/axiolid-hidden-lines) | `algorithm.discrete` | 0.1.13 | Exact scalar hidden-line drawings of triangle meshes in orthographic and perspective views, and visible face regions in orthographic views |
 | [`axiolid-inspect`](./crates/axiolid-inspect) | `algorithm.query` | 0.3.17 | Mesh queries: clearance, containment, ray casting, and genus |
-| [`axiolid-levelset`](./crates/axiolid-levelset) | `algorithm.sampled` | 0.3.3 | Level-set extraction: a closed manifold mesh from a sampled scalar field |
+| [`axiolid-levelset`](./crates/axiolid-levelset) | `algorithm.sampled` | 0.3.4 | Level-set extraction: a closed manifold mesh from a sampled scalar field |
 | [`axiolid-linear-intersection`](./crates/axiolid-linear-intersection) | `algorithm.query` | 0.3.3 | Portable, deterministic intersections for linear geometry |
 | [`axiolid-measure`](./crates/axiolid-measure) | `algorithm.query` | 0.3.23 | Metric properties: area, volume, centroid, moments of inertia. |
 | [`axiolid-mesh-arrangement`](./crates/axiolid-mesh-arrangement) | `algorithm.discrete` | 0.1.0 | Exact arrangements of triangle meshes: split, clip and combine meshes along the curves where they meet |
@@ -82,7 +82,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-reference`](./crates/axiolid-reference) | `algorithm.reference` | 0.3.23 | Portable scalar reference implementation and certified predicates |
 | [`axiolid-refine`](./crates/axiolid-refine) | `algorithm.discrete` | 0.3.6 | Mesh refinement, smoothing, isotropic remeshing, hole filling, fairing and subdivision surfaces |
 | [`axiolid-route`](./crates/axiolid-route) | `algorithm.planar` | 0.4.0 | Exact planar shortest path over a visibility graph |
-| [`axiolid-spatial`](./crates/axiolid-spatial) | `algorithm.query` | 0.3.10 | Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates. |
+| [`axiolid-spatial`](./crates/axiolid-spatial) | `algorithm.query` | 0.3.11 | Acceleration structures: BVH and uniform point grid, and their queries; barycentric and mean-value coordinates. |
 | [`axiolid-tetrahedralize`](./crates/axiolid-tetrahedralize) | `algorithm.discrete` | 0.1.5 | Exact 3D Delaunay tetrahedralization with symbolic perturbation |
 | [`axiolid-triangulate`](./crates/axiolid-triangulate) | `algorithm.planar` | 0.3.11 | Constrained Delaunay triangulation with bounded quality refinement |
 
@@ -91,7 +91,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | Crate | Role | Latest release | Description |
 | --- | --- | --- | --- |
 | [`axiolid-mesh-boolean-boolmesh`](./crates/axiolid-mesh-boolean-boolmesh) | `provider.mesh` | 0.3.7 | boolmesh-backed MeshBoolean provider |
-| [`axiolid-pointcloud-reconstruction-sdf`](./crates/axiolid-pointcloud-reconstruction-sdf) | `provider.pointcloud` | 0.3.4 | Reference pointcloud reconstruction: signed-distance field from samples, extracted as a level set. |
+| [`axiolid-pointcloud-reconstruction-sdf`](./crates/axiolid-pointcloud-reconstruction-sdf) | `provider.pointcloud` | 0.3.5 | Reference pointcloud reconstruction: signed-distance field from samples, extracted as a level set. |
 
 ## Execution
 
@@ -100,7 +100,7 @@ Every page here is generated from the crate itself: its manifest, its crate docu
 | [`axiolid-backend-cpu`](./crates/axiolid-backend-cpu) | `execution.context` | 0.3.4 | Portable and runtime-optimized CPU execution context for Axiolid geometry |
 | [`axiolid-backend-gpu`](./crates/axiolid-backend-gpu) | `execution.context` | 0.3.3 | GPU executor adapter contract for batched Axiolid geometry |
 | [`axiolid-dispatch`](./crates/axiolid-dispatch) | `execution.dispatch` | 0.3.19 | Provider registration, ordering, fallback, and execution policy |
-| [`axiolid-mesh-compile`](./crates/axiolid-mesh-compile) | `execution.orchestration` | 0.3.71 | Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch. |
+| [`axiolid-mesh-compile`](./crates/axiolid-mesh-compile) | `execution.orchestration` | 0.3.72 | Scalar reference MeshCompiler: profiles, extrusion, transforms, boolean dispatch. |
 
 ## Facade
 

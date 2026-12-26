@@ -8,7 +8,7 @@ Sampling, morphology, clearance, and navigation over Axiolid layered fields.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.5 (2026-12-25) |
+| Latest release | 0.3.6 (2026-12-26) |
 | crates.io | [`axiolid-field-ops`](https://crates.io/crates/axiolid-field-ops) |
 | Facade | [`axiolid`](./axiolid) feature `field-ops` |
 | Layer | algorithms (`algorithm.sampled`) |
@@ -44,21 +44,11 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.5 (2026-12-25):
-
-### Added
-
-- `sample_triangles_linear`: the former sampler, which asks every triangle at every cell, as the reference (#210).
-- Feature `parallel`: the rows are shared out to the cores. The field is the same to the last bit (#210).
+Latest release, 0.3.6 (2026-12-26):
 
 ### Changed
 
-- `sample_triangles_cpu` asks a triangle only at the cells its plan reaches, so the time goes with the triangles' sizes and not
-  with their number times the cells. The field is unchanged to the last bit (#210).
-
-### Fixed
-
-- `FieldEvidence::out_of_bounds_hits` counts where a triangle itself is crossed beyond the bounds, as documented. It counted
-  every cell at which the plane of any triangle was, however far from the triangle (#210).
+- Sampling and `PlanarMask::from_field` take memory and time for the cells that hold a layer. A building of ten floors on
+  a site of 1 km at cells of 0.25 m takes 0.12 s and 36 MB, from 2.0 s and 1.5 GB (#576).
 
 Full history: [`crates/algorithms/sampled/field/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/sampled/field/CHANGELOG.md)

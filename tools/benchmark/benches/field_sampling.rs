@@ -14,7 +14,7 @@ use std::hint::black_box;
 use axiolid_core::{Frame3, Point3, Tolerance, Vec3};
 use axiolid_field_ops::{
     sample_triangles_cpu, sample_triangles_linear, FieldBounds, FieldConfig, FieldResourceBudget,
-    Triangle3,
+    LayeredField, Triangle3,
 };
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 
@@ -85,13 +85,17 @@ fn hall(ground: usize) -> Vec<Triangle3> {
 }
 
 fn config(cell: f64) -> FieldConfig {
+    config_over(SIDE, 10.0, cell)
+}
+
+fn config_over(side: f64, top: f64, cell: f64) -> FieldConfig {
     let frame = Frame3 {
         origin: Point3::ZERO,
         x: Vec3::X,
         y: Vec3::Y,
         z: Vec3::Z,
     };
-    let bounds = FieldBounds::new(Point3::new(0.0, 0.0, -5.0), Point3::new(SIDE, SIDE, 10.0));
+    let bounds = FieldBounds::new(Point3::new(0.0, 0.0, -5.0), Point3::new(side, side, top));
     let budget = FieldResourceBudget::new(1 << 24, 1 << 26);
     FieldConfig::new(frame, bounds.unwrap(), cell, Tolerance::MILLIMETRE, budget).unwrap()
 }
@@ -121,6 +125,28 @@ fn sampling(c: &mut Criterion) {
             b.iter(|| black_box(sample_triangles_cpu(&fine, hall)));
         });
     }
+    // Ten floors of 60 m by 40 m on a site of 1 km: one cell in 400 is filled (#576).
+    let mut floors = Vec::new();
+    for level in 0..10 {
+        for k in 0..2_400 {
+            let at = |x: i32, y: i32| {
+                let (x, y) = (f64::from(k % 60 + x), f64::from(k / 60 + y));
+                Point3::new(400.0 + x, 480.0 + y, 3.5 * f64::from(level))
+            };
+            let (a, b, c, d) = (at(0, 0), at(1, 0), at(1, 1), at(0, 1));
+            floors.push(Triangle3 { a, b, c });
+            floors.push(Triangle3 { a, b: c, c: d });
+        }
+    }
+    let site = config_over(1_000.0, 40.0, 0.25);
+    let filled = |f: &LayeredField| f.filled().count();
+    assert_eq!(
+        sample_triangles_cpu(&site, &floors).map(|f| filled(&f)),
+        Ok(38_400)
+    );
+    group.bench_function("a building on a site of 1 km", |b| {
+        b.iter(|| black_box(sample_triangles_cpu(&site, &floors)));
+    });
     group.finish();
 }
 

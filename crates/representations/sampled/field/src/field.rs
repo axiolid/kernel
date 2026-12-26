@@ -1,4 +1,6 @@
-//! Compact row-major grid of layered cells plus its sampling evidence.
+//! Sparse row-major grid of layered cells plus its sampling evidence.
+
+use std::sync::OnceLock;
 
 use axiolid_core::Tolerance;
 
@@ -36,13 +38,48 @@ pub struct FieldEvidence {
     pub degenerate_triangles: usize,
 }
 
-/// Deterministic row-major field of layered cells.
-#[derive(Debug, Clone, PartialEq)]
+/// Row-major cells over a fixed grid, of which only those with a layer are
+/// stored (#576).
+///
+/// An empty cell costs two bits, so a field over a whole site costs what its
+/// buildings do. A bit for each cell says whether it is filled, and a count for each 64
+/// cells how many come before, so [`Self::cell`] finds a cell in one step.
+#[derive(Clone)]
 pub struct LayeredField {
     width: usize,
     height: usize,
-    cells: Vec<LayeredCell>,
+    /// A bit for each cell, set where it holds a layer.
+    filled: Vec<u64>,
+    /// How many filled cells come before each word of `filled`.
+    before: Vec<usize>,
+    /// The filled cells in row-major order.
+    stored: Vec<LayeredCell>,
     evidence: FieldEvidence,
+    /// Every cell, for [`Self::cells`] alone.
+    dense: OnceLock<Vec<LayeredCell>>,
+}
+
+/// What [`LayeredField::cell`] answers for a cell without a layer.
+static EMPTY: LayeredCell = LayeredCell::empty();
+
+impl PartialEq for LayeredField {
+    fn eq(&self, other: &Self) -> bool {
+        self.dimensions() == other.dimensions()
+            && self.evidence == other.evidence
+            && self.filled == other.filled
+            && self.stored == other.stored
+    }
+}
+
+impl core::fmt::Debug for LayeredField {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LayeredField")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("filled", &self.filled().collect::<Vec<_>>())
+            .field("evidence", &self.evidence)
+            .finish()
+    }
 }
 
 impl LayeredField {
@@ -54,18 +91,7 @@ impl LayeredField {
 
     /// Allocate an empty field with explicit dimensions.
     pub fn empty(width: usize, height: usize) -> Result<Self, LayeredFieldError> {
-        let cell_count = width
-            .checked_mul(height)
-            .ok_or(LayeredFieldError::InvalidDimensions)?;
-        if cell_count == 0 {
-            return Err(LayeredFieldError::InvalidDimensions);
-        }
-        Ok(Self {
-            width,
-            height,
-            cells: vec![LayeredCell::empty(); cell_count],
-            evidence: FieldEvidence::default(),
-        })
+        Self::from_filled(width, height, [], FieldEvidence::default())
     }
 
     /// Cell dimensions.
@@ -73,9 +99,9 @@ impl LayeredField {
         (self.width, self.height)
     }
 
-    /// Number of cells in row-major storage.
-    pub fn cell_count(&self) -> usize {
-        self.cells.len()
+    /// Number of cells of the grid, empty ones included.
+    pub const fn cell_count(&self) -> usize {
+        self.width * self.height
     }
 
     /// Row-major address for `(x, y)`, or `None` when outside the field.
@@ -85,12 +111,44 @@ impl LayeredField {
 
     /// Borrow the cell at `(x, y)`.
     pub fn cell(&self, x: usize, y: usize) -> Option<&LayeredCell> {
-        self.linear_index(x, y).map(|index| &self.cells[index])
+        let index = self.linear_index(x, y)?;
+        let (word, bit) = (self.filled[index / 64], 1u64 << (index % 64));
+        if word & bit == 0 {
+            return Some(&EMPTY);
+        }
+        let earlier = (word & (bit - 1)).count_ones() as usize;
+        Some(&self.stored[self.before[index / 64] + earlier])
     }
 
-    /// Cells in row-major order.
+    /// The cells that hold a layer, with their places, in row-major order.
+    ///
+    /// Takes time for these and the grid's words, not for every cell.
+    pub fn filled(&self) -> impl Iterator<Item = ((usize, usize), &LayeredCell)> {
+        let places = self.filled.iter().enumerate().flat_map(|(k, &word)| {
+            let mut rest = word;
+            core::iter::from_fn(move || {
+                let bit = (rest != 0).then(|| rest.trailing_zeros() as usize)?;
+                rest &= rest - 1;
+                Some(64 * k + bit)
+            })
+        });
+        places
+            .map(|index| (index % self.width, index / self.width))
+            .zip(&self.stored)
+    }
+
+    /// Cells in row-major order, empty ones included.
+    ///
+    /// The first call builds a list of them all, which the field then keeps: for a
+    /// large, mostly empty field ask [`Self::filled`] or [`Self::cell`].
     pub fn cells(&self) -> &[LayeredCell] {
-        &self.cells
+        self.dense.get_or_init(|| {
+            let mut all = vec![LayeredCell::empty(); self.cell_count()];
+            for ((x, y), cell) in self.filled() {
+                all[y * self.width + x] = cell.clone();
+            }
+            all
+        })
     }
 
     /// Structured sampling facts.
@@ -114,11 +172,68 @@ impl LayeredField {
         if expected == 0 || cells.len() != expected {
             return Err(LayeredFieldError::DimensionMismatch);
         }
+        let placed = cells.into_iter().enumerate();
+        Self::from_filled(
+            width,
+            height,
+            placed.map(|(k, cell)| ((k % width, k / width), cell)),
+            evidence,
+        )
+    }
+
+    /// Build a field from the cells that hold a layer, each with its place, in
+    /// row-major order. Every other cell is empty, as is one given without a layer.
+    ///
+    /// # Errors
+    ///
+    /// [`LayeredFieldError::InvalidDimensions`] for a grid without cells or too large
+    /// to count, and [`LayeredFieldError::NodeOutsideField`] for a cell outside it,
+    /// given twice, or out of order.
+    pub fn from_filled(
+        width: usize,
+        height: usize,
+        cells: impl IntoIterator<Item = ((usize, usize), LayeredCell)>,
+        evidence: FieldEvidence,
+    ) -> Result<Self, LayeredFieldError> {
+        let count = width
+            .checked_mul(height)
+            .filter(|&count| count > 0)
+            .ok_or(LayeredFieldError::InvalidDimensions)?;
+        let mut filled = vec![0u64; count.div_ceil(64)];
+        let mut stored = Vec::new();
+        let mut next = 0;
+        for ((x, y), cell) in cells {
+            let index = if x < width && y < height {
+                y * width + x
+            } else {
+                return Err(LayeredFieldError::NodeOutsideField);
+            };
+            if index < next {
+                return Err(LayeredFieldError::NodeOutsideField);
+            }
+            next = index + 1;
+            if !cell.is_empty() {
+                filled[index / 64] |= 1 << (index % 64);
+                stored.push(cell);
+            }
+        }
+        stored.shrink_to_fit();
+        let before = filled
+            .iter()
+            .scan(0, |sum, word| {
+                let before = *sum;
+                *sum += word.count_ones() as usize;
+                Some(before)
+            })
+            .collect();
         Ok(Self {
             width,
             height,
-            cells,
+            filled,
+            before,
+            stored,
             evidence,
+            dense: OnceLock::new(),
         })
     }
 
@@ -127,15 +242,13 @@ impl LayeredField {
     /// Requires closed, consistently wound input: an unbalanced column is
     /// reported rather than repaired.
     pub fn derive_occupancy(&self, tolerance: Tolerance) -> Result<Self, LayeredFieldError> {
-        let mut derived = self.clone();
+        // A cell of occupancy alone has no crossings to derive any from.
+        let derived = self
+            .filled()
+            .map(|(place, cell)| Ok((place, cell.derive_occupancy(tolerance)?)))
+            .collect::<Result<Vec<_>, LayeredFieldError>>()?;
         let mut evidence = self.evidence;
-        evidence.occupancy_spans = 0;
-        for (index, cell) in self.cells.iter().enumerate() {
-            let updated = cell.derive_occupancy(tolerance)?;
-            evidence.occupancy_spans += updated.occupancy().len();
-            derived.cells[index] = updated;
-        }
-        derived.evidence = evidence;
-        Ok(derived)
+        evidence.occupancy_spans = derived.iter().map(|(_, c)| c.occupancy().len()).sum();
+        Self::from_filled(self.width, self.height, derived, evidence)
     }
 }

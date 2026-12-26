@@ -11,6 +11,8 @@
 //! [`NodeTable`] beside it. The graph never lowers anything to a
 //! mesh; compilation lives in the execution tier.
 
+#[cfg(feature = "serde")]
+pub mod content;
 pub mod curve_relation;
 pub mod family;
 pub mod graph;
@@ -26,6 +28,8 @@ pub mod value;
 pub mod wire;
 
 pub use axiolid_core::BooleanOperator;
+#[cfg(feature = "serde")]
+pub use content::{ContentId, ContentTable};
 pub use curve_relation::{
     CurveRelation, CurveSegment, MasterRepresentation, SurfaceSides, Transition, TrimSelector,
     TrimmingPreference,
