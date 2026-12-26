@@ -2294,7 +2294,7 @@ fn clip_chain_continues(
         return false;
     }
     let mut continues = false;
-    for (_, node) in graph.iter() {
+    for (_, node) in graph.reachable(&[root]) {
         if !node.references().contains(&id) {
             continue;
         }
