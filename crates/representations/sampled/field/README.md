@@ -3,7 +3,7 @@
 Frame-neutral, deterministic layered spatial-field values: row-major cells
 in an explicit frame, with surface crossings and positive-length occupancy
 spans kept in separate channels so a zero-thickness facet never reads as
-filled space. It owns the values, their validation and caller-supplied
+filled space. Only cells that hold a layer are stored. It owns the values, their validation and caller-supplied
 configuration and budgets. Sampling, morphology, clearance and navigation
 live in `axiolid-field-ops`.
 

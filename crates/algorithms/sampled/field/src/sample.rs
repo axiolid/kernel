@@ -71,7 +71,7 @@ pub fn sample_triangles_cpu(
         met[reach.rows.clone()].iter_mut().for_each(|r| r.push(k));
     }
     let row = |y: usize| {
-        let mut row = Row::new(grid.width);
+        let mut row = Row::new();
         for &k in &met[y] {
             for x in reach[k].cells(&grid, y) {
                 row.ask(&grid, &prepared[k], x, y);
@@ -96,7 +96,7 @@ pub fn sample_triangles_linear(
     let (prepared, evidence) = prepare(config, triangles)?;
     let grid = Grid::new(config);
     let row = |y: usize| {
-        let mut row = Row::new(grid.width);
+        let mut row = Row::new();
         for item in &prepared {
             for x in 0..grid.width {
                 row.ask(&grid, item, x, y);
@@ -223,14 +223,15 @@ impl<'c> Grid<'c> {
 
 /// The hits of one row before they are merged, and what was met on the way.
 struct Row {
-    hits: Vec<Vec<SurfaceHit>>,
+    /// Each with its cell, in the order met.
+    hits: Vec<(usize, SurfaceHit)>,
     evidence: FieldEvidence,
 }
 
 impl Row {
-    fn new(width: usize) -> Self {
+    fn new() -> Self {
         Self {
-            hits: vec![Vec::new(); width],
+            hits: Vec::new(),
             evidence: FieldEvidence::default(),
         }
     }
@@ -253,7 +254,8 @@ impl Row {
         if matches!(met, Containment::Boundary) {
             self.evidence.boundary_contacts += 1;
         }
-        self.hits[x].push(SurfaceHit::new(w, facing_of(item.denominator)));
+        self.hits
+            .push((x, SurfaceHit::new(w, facing_of(item.denominator))));
     }
 }
 
@@ -388,18 +390,22 @@ fn assemble(
 ) -> Result<LayeredField, LayeredFieldError> {
     let linear = config.tolerance().linear();
     let budget = config.budget();
-    let empty = LayeredField::with_config(config)?;
     let (width, height) = config.dimensions();
-    let mut cells = empty.cells().to_vec();
+    let mut cells = Vec::new();
     let mut stored = 0usize;
     // Some rows at a time, so a field over its budget ends before all are made.
     let parts = (0..height).step_by(ROWS);
     let rows = parts.flat_map(|from| made(from..(from + ROWS).min(height)));
-    for (y, row) in rows.enumerate() {
+    for (y, mut row) in rows.enumerate() {
         evidence.out_of_bounds_hits += row.evidence.out_of_bounds_hits;
         evidence.boundary_contacts += row.evidence.boundary_contacts;
-        for (x, mut hits) in row.hits.into_iter().enumerate() {
-            evidence.cells_sampled += 1;
+        evidence.cells_sampled += width;
+        evidence.empty_cells += width;
+        // Stable, so a cell's hits stay in the order met.
+        row.hits.sort_by_key(|&(x, _)| x);
+        for of_cell in row.hits.chunk_by(|left, right| left.0 == right.0) {
+            let x = of_cell[0].0;
+            let mut hits: Vec<SurfaceHit> = of_cell.iter().map(|&(_, hit)| hit).collect();
             // Two facets sharing an edge both report a crossing when the
             // sampling line passes through that edge. Collapse same-facing
             // crossings that agree within the linear tolerance: they describe
@@ -416,9 +422,8 @@ fn assemble(
             });
             evidence.coincident_hits_merged += before - hits.len();
             evidence.surface_hits += hits.len();
-            if hits.is_empty() {
-                evidence.empty_cells += 1;
-            } else if hits.len() > 1 {
+            evidence.empty_cells -= 1;
+            if hits.len() > 1 {
                 evidence.multi_layer_cells += 1;
             }
             stored = stored
@@ -427,13 +432,11 @@ fn assemble(
             if stored > budget.max_intervals {
                 return Err(LayeredFieldError::SampleBudgetExceeded);
             }
-            let index = empty
-                .linear_index(x, y)
-                .ok_or(LayeredFieldError::NodeOutsideField)?;
-            cells[index] = LayeredCell::with_layers(hits, Vec::new())?;
+            hits.shrink_to_fit();
+            cells.push(((x, y), LayeredCell::with_layers(hits, Vec::new())?));
         }
     }
-    LayeredField::from_cells(width, height, cells, evidence)
+    LayeredField::from_filled(width, height, cells, evidence)
 }
 
 struct Prepared {

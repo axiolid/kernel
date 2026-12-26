@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Added
+
+- `LayeredField::from_filled` and `LayeredField::filled`: a field from, and as, its cells that hold a layer (#576).
+
+### Changed
+
+- `LayeredField` stores only the cells that hold a layer, an empty one costs two bits. `LayeredField::cells` still
+  answers with every cell: the first call builds that list, which the field then keeps (#576).
+
 ## [0.3.4] - 2026-11-07
 
 ### Added

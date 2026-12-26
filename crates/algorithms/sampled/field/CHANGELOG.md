@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Changed
+
+- Sampling and `PlanarMask::from_field` take memory and time for the cells that hold a layer. A building of ten floors on
+  a site of 1 km at cells of 0.25 m takes 0.12 s and 36 MB, from 2.0 s and 1.5 GB (#576).
+
 ## [0.3.5] - 2026-12-25
 
 ### Added
