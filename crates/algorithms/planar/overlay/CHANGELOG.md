@@ -9,6 +9,22 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- What `overlay`, `union_soup`, `offset_polygons` and the operations of `Region` return at a tolerance is a valid
+  region at that tolerance. Output rings were tidied each for itself, so rings sharing a corner could come to overlap,
+  and `Region::new` refused them as `PolygonsOverlap`, `HolesOverlap` or `HoleOutsideOuter` (#580).
+  The check costs up to 15 % of a union, and two thirds more for thousands of separate small polygons.
+- A hole whose corners all lie within the tolerance of its outline, such as the gap between three walls, is no longer
+  dropped from the result.
+- Corners pulled together before a boolean no longer make a ring cross itself, which was refused as
+  `SelfIntersection` or could give a wrong area.
+
+### Added
+
+- `OverlayError::Unsettled`: the result could not be brought to valid rings lying apart at the tolerance. No input is
+  known that gives it.
+
 ## [0.4.13] - 2026-12-25
 
 ### Fixed
