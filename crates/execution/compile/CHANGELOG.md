@@ -9,6 +9,11 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- A node of the graph that the compiled root does not reach no longer changes its mesh, or refuses it. A placed copy of the
+  first of several flush cuts ended their chain, and the next cut was refused as a tangent void (#581).
+
 ## [0.3.71] - 2026-12-25
 
 ### Added
