@@ -15,4 +15,4 @@ mod field;
 pub use cell::{LayeredCell, SurfaceFacing, SurfaceHit};
 pub use config::{FieldBounds, FieldConfig, FieldResourceBudget};
 pub use error::LayeredFieldError;
-pub use field::{FieldEvidence, LayeredField};
+pub use field::{FieldEvidence, LayeredField, LayeredFieldBuilder};
