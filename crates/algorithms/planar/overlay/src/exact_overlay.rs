@@ -76,7 +76,10 @@ use axiolid_guarantees::Sign;
 use crate::arc::{ArcRing, ArcVertex};
 use crate::budget::Charge;
 use crate::exact_arc::{arrangement, orient_doubles, WordMap as HashMap};
-use crate::{orientation, FillRule, OverlayError, OverlayOperation, OverlayRefusal, Polygon, Ring};
+use crate::{
+    first_touching_pair, orientation, FillRule, OverlayError, OverlayOperation, OverlayRefusal,
+    Polygon, Ring,
+};
 
 /// Which operand a ring belongs to, and how it counts.
 struct Counted {
@@ -365,8 +368,8 @@ fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
 /// at `4.199999999999999` beside a wall face at `4.2` -- then meet exactly,
 /// as the caller meant, where the exact boolean would keep a gap one ulp
 /// wide. Inputs with nothing that near another feature come back
-/// unchanged, bit for bit. A ring snapping would pinch onto itself keeps
-/// its own vertices.
+/// unchanged, bit for bit. A ring snapping would pinch onto itself, or make
+/// cross itself, keeps its own vertices.
 fn snap_within(rings: &mut [(bool, Vec<Point2>)], tolerance: f64) {
     if !(tolerance.is_finite() && tolerance > 0.0) {
         return;
@@ -492,9 +495,11 @@ fn snap_within(rings: &mut [(bool, Vec<Point2>)], tolerance: f64) {
                 }
             }
         }
-        // A pinched ring keeps its own vertices.
+        // A ring that is pinched, or crosses itself now, keeps its own
+        // vertices: the subdivision reads each ring as a simple one (#580).
         let mut seen = std::collections::HashSet::new();
-        if !ring.iter().all(|p| seen.insert(identity(*p))) {
+        let pinched = !ring.iter().all(|p| seen.insert(identity(*p)));
+        if pinched || (*ring != original[index] && first_touching_pair(ring, 0.0).is_some()) {
             *ring = original[index].clone();
         }
     }

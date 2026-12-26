@@ -220,10 +220,8 @@ pub fn offset_polygons(
         to_kernel(backend_shape(polygons))
     } else {
         let style = OutlineStyle::new(distance).line_join(join.to_backend()?);
-        crate::settle::settle(
-            to_kernel(backend_shape(polygons).outline(&style)),
-            tolerance,
-        )
+        let outlined = to_kernel(backend_shape(polygons).outline(&style));
+        crate::weld::apart(outlined, tolerance)?.0
     };
 
     let evidence = OffsetEvidence {

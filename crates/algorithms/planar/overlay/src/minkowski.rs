@@ -780,7 +780,7 @@ pub(crate) fn region_from(
         });
     }
     // Settled, so it carries the proof its rings are valid (#341).
-    let (polygons, validated) = crate::settle::settle_validated(polygons, tolerance);
+    let (polygons, validated) = crate::weld::apart(polygons, tolerance)?;
     Ok(Region::from_valid_polygons(polygons, had_input).with_validated(validated))
 }
 
