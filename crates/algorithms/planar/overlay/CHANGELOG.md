@@ -9,6 +9,8 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-26
+
 ### Fixed
 
 - What `overlay`, `union_soup`, `offset_polygons` and the operations of `Region` return at a tolerance is a valid
