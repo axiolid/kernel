@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-26
+
+### Added
+
+- `MeshPlaneSection::section_batch`: many requests on one mesh in one call, each answered as if asked alone, in the
+  order and on the threads the provider chooses. By default they are asked one after the other. The region
+  conformance suite compares a batch with its requests (#214).
+
 ## [0.3.11] - 2026-12-23
 
 ### Added

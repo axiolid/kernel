@@ -23,6 +23,9 @@ axiolid-predicates.workspace = true
 axiolid-guarantees.workspace = true
 axiolid-measure.workspace = true
 axiolid-spatial.workspace = true
+axiolid-dispatch = { workspace = true, features = ["mesh-section"] }
+axiolid-mesh-section-contract.workspace = true
+axiolid-reference.workspace = true
 axiolid-levelset.workspace = true
 # The field over a large mesh (#210).
 axiolid-field-ops.workspace = true
@@ -103,6 +106,9 @@ allowed-internal-dependencies = [
     "axiolid-predicates",
     "axiolid-primitive", "axiolid-profile",
     "axiolid-levelset",
+    "axiolid-dispatch",
+    "axiolid-mesh-section-contract",
+    "axiolid-reference",
     "axiolid-spatial",
     "axiolid-topology",
     "axiolid-triangulate",
@@ -222,4 +228,8 @@ harness = false
 
 [[bench]]
 name = "recompile"
+harness = false
+
+[[bench]]
+name = "section_batch"
 harness = false

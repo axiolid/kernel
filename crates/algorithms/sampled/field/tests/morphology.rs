@@ -312,3 +312,65 @@ fn row_span_morphology_matches_the_windowed_reference() {
     }
     assert_eq!(checked, 180, "the sweep must actually run every case");
 }
+
+/// Grown or eroded cell by cell over the disc, as the rule says.
+fn plainly(mask: &PlanarMask, reach: f64, dilate: bool) -> Vec<bool> {
+    let (width, height) = mask.dimensions();
+    let steps = reach.ceil() as i64;
+    let at = |x: i64, y: i64| x >= 0 && y >= 0 && mask.get(x as usize, y as usize).unwrap_or(false);
+    let disc: Vec<(i64, i64)> = (-steps..=steps)
+        .flat_map(|dy| (-steps..=steps).map(move |dx| (dx, dy)))
+        .filter(|(dx, dy)| ((dx * dx + dy * dy) as f64) <= reach * reach)
+        .collect();
+    (0..height as i64)
+        .flat_map(|y| (0..width as i64).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let mut near = disc.iter().map(|(dx, dy)| at(x + dx, y + dy));
+            if dilate {
+                near.any(|set| set)
+            } else {
+                near.all(|set| set)
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn growing_and_eroding_follow_the_disc_cell_by_cell() {
+    let mut state = 21u64;
+    let mut next = |below: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) % below
+    };
+    let frame = fixtures::z_up_frame();
+    for (width, height) in [(1, 1), (1, 9), (17, 1), (13, 11), (40, 7)] {
+        let extent = Vec3::new(width as f64, height as f64, 6.0);
+        let config = fixtures::config(frame, extent, 1.0);
+        // From sparse to all but full.
+        for share in [0, 5, 50, 95, 100] {
+            let mut mask = PlanarMask::empty(width, height).unwrap();
+            for y in 0..height {
+                for x in 0..width {
+                    mask.set(x, y, next(100) < share).unwrap();
+                }
+            }
+            for reach in [0.5, 1.0, 1.5, 2.0, 3.7, 20.0] {
+                for dilate in [true, false] {
+                    let got = if dilate {
+                        mask.dilate(&config, reach)
+                    } else {
+                        mask.erode(&config, reach)
+                    }
+                    .unwrap();
+                    let bits: Vec<bool> = (0..width * height)
+                        .map(|k| got.get(k % width, k / width).unwrap())
+                        .collect();
+                    let want = plainly(&mask, reach, dilate);
+                    assert_eq!(bits, want, "{width}x{height} {share}% {reach} {dilate}");
+                }
+            }
+        }
+    }
+}

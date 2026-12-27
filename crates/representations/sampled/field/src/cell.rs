@@ -45,21 +45,69 @@ impl SurfaceHit {
     }
 }
 
+/// The crossings of a cell. Most cells of a ground or a floor have one, which
+/// is kept in place: a block of memory for each took most of a sampling's time.
+#[derive(Clone, Default)]
+enum Crossings {
+    #[default]
+    None,
+    One(SurfaceHit),
+    /// Two or more.
+    More(Box<[SurfaceHit]>),
+}
+
+impl From<Vec<SurfaceHit>> for Crossings {
+    fn from(hits: Vec<SurfaceHit>) -> Self {
+        match hits.as_slice() {
+            [] => Self::None,
+            [one] => Self::One(*one),
+            _ => Self::More(hits.into_boxed_slice()),
+        }
+    }
+}
+
+impl core::ops::Deref for Crossings {
+    type Target = [SurfaceHit];
+
+    fn deref(&self) -> &[SurfaceHit] {
+        match self {
+            Self::None => &[],
+            Self::One(one) => core::slice::from_ref(one),
+            Self::More(hits) => hits,
+        }
+    }
+}
+
+impl PartialEq for Crossings {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
 /// Ordered surface crossings plus sorted, strictly disjoint occupancy spans.
 ///
 /// Both channels may be empty, hold one entry, or hold many; a cell never
 /// selects a "primary" layer.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct LayeredCell {
-    surfaces: Vec<SurfaceHit>,
+    surfaces: Crossings,
     occupancy: Vec<Interval>,
+}
+
+impl core::fmt::Debug for LayeredCell {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LayeredCell")
+            .field("surfaces", &self.surfaces())
+            .field("occupancy", &self.occupancy)
+            .finish()
+    }
 }
 
 impl LayeredCell {
     /// An empty column.
     pub const fn empty() -> Self {
         Self {
-            surfaces: Vec::new(),
+            surfaces: Crossings::None,
             occupancy: Vec::new(),
         }
     }
@@ -67,6 +115,21 @@ impl LayeredCell {
     /// Construct an occupancy-only column.
     pub fn new(occupancy: Vec<Interval>) -> Result<Self, LayeredFieldError> {
         Self::with_layers(Vec::new(), occupancy)
+    }
+
+    /// Construct a column with one crossing, which takes no memory of its own.
+    ///
+    /// # Errors
+    ///
+    /// [`LayeredFieldError::InvalidInterval`] for a crossing at no finite height.
+    pub fn with_surface(hit: SurfaceHit) -> Result<Self, LayeredFieldError> {
+        if !hit.w.is_finite() {
+            return Err(LayeredFieldError::InvalidInterval);
+        }
+        Ok(Self {
+            surfaces: Crossings::One(hit),
+            occupancy: Vec::new(),
+        })
     }
 
     /// Construct a validated column with both channels.
@@ -105,7 +168,7 @@ impl LayeredCell {
             return Err(LayeredFieldError::NonDisjointIntervals);
         }
         Ok(Self {
-            surfaces,
+            surfaces: surfaces.into(),
             occupancy,
         })
     }
@@ -152,7 +215,7 @@ impl LayeredCell {
             }
             spans.push(Interval::new(pair[0].w, pair[1].w));
         }
-        Self::with_layers(self.surfaces.clone(), spans)
+        Self::with_layers(self.surfaces.to_vec(), spans)
     }
 
     /// Largest unoccupied span strictly inside `search`, or `None` when the

@@ -164,6 +164,18 @@ impl MeshVisibleFacesRegistry {
         self.providers.iter().map(|entry| entry.provider.as_ref())
     }
 
+    /// The registered providers for a [`axiolid_contracts::ProviderCatalog`], in
+    /// dispatch order.
+    pub fn entries(&self) -> impl Iterator<Item = axiolid_contracts::ProviderEntry> + '_ {
+        self.providers.iter().map(|entry| {
+            axiolid_contracts::ProviderEntry::new(
+                axiolid_mesh_hidden_lines_contract::FACES_CAPABILITY_ID,
+                entry.provider.descriptor(),
+                entry.priority,
+            )
+        })
+    }
+
     /// Every input mesh that [`visible_faces`](Self::visible_faces) would
     /// refuse, in request order, without searching (#488).
     ///

@@ -102,6 +102,18 @@ impl MeshBooleanRegistry {
         self.providers.iter().map(|entry| entry.provider.as_ref())
     }
 
+    /// The registered providers for a [`axiolid_contracts::ProviderCatalog`], in
+    /// dispatch order.
+    pub fn entries(&self) -> impl Iterator<Item = axiolid_contracts::ProviderEntry> + '_ {
+        self.providers.iter().map(|entry| {
+            axiolid_contracts::ProviderEntry::new(
+                axiolid_mesh_boolean_contract::CAPABILITY_ID,
+                entry.provider.descriptor(),
+                entry.priority,
+            )
+        })
+    }
+
     fn dispatch(
         &self,
         options: &ExecutionOptions,

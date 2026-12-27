@@ -38,7 +38,7 @@ use super::regions::{build_regions, InPlaneTriangle, Projection, Regions};
 use super::settle::{settle, Drafts, Limits, Settled};
 use super::{
     check_source_limits, classify_vertices, insert_segment, internal_topology_error, mesh_index,
-    opposite, EdgeKey, ExactSectionPlane, NodeKey, ScalarSection, Segment,
+    opposite, Classification, EdgeKey, ExactSectionPlane, NodeKey, ScalarSection, Segment,
 };
 use crate::orient3::orient3d;
 
@@ -74,6 +74,28 @@ pub(super) fn plane_section(
     request: &SectionRequest,
     options: &ExecutionOptions,
 ) -> GeomResult<PlaneSection> {
+    plane_section_of(mesh, request, options, &mut Shared::default(), None)
+}
+
+/// What the sections of one mesh have in common.
+#[derive(Debug, Default)]
+pub(super) struct Shared {
+    /// A place for every vertex. Only those of the plane at hand's triangles are
+    /// that plane's.
+    classes: Vec<Classification>,
+    /// The mesh's boundary, once a sheet's section asked for it.
+    boundary: Option<Boundary>,
+}
+
+/// [`plane_section`], looking only at the triangles and further vertices in `near`
+/// where it is given: no other triangle may meet the plane.
+pub(super) fn plane_section_of(
+    mesh: &TriMesh,
+    request: &SectionRequest,
+    options: &ExecutionOptions,
+    shared: &mut Shared,
+    near: Option<(&[u32], &[u32])>,
+) -> GeomResult<PlaneSection> {
     options.check_cancelled()?;
     let limits = request.limits;
     check_source_limits(mesh, limits)?;
@@ -82,7 +104,25 @@ pub(super) fn plane_section(
     let plane = ExactSectionPlane::new(frame)?;
     let projection = Projection::new(&plane)?;
     let mut exact = PlanePoints::new(&plane, projection)?;
-    let classifications = classify_vertices(mesh, plane)?;
+    let corners = |triangle: u32| {
+        let first = 3 * triangle as usize;
+        [0, 1, 2].map(|corner| mesh.indices[first + corner])
+    };
+    match near {
+        None => shared.classes = classify_vertices(mesh, plane)?,
+        Some((triangles, loose)) => {
+            let unread = Classification {
+                sign: Sign::Zero,
+                distance: f64::NAN,
+            };
+            shared.classes.resize(mesh.positions.len(), unread);
+            let of_triangles = triangles.iter().flat_map(|&triangle| corners(triangle));
+            for vertex in of_triangles.chain(loose.iter().copied()) {
+                let vertex = mesh_index(vertex)?;
+                shared.classes[vertex] = plane.classify(mesh.positions[vertex])?;
+            }
+        }
+    }
     let sheet = match request.role {
         SectionRole::Solid => false,
         SectionRole::Sheet => true,
@@ -98,11 +138,15 @@ pub(super) fn plane_section(
             "cut regions need SectionRole::Solid: a sheet has no inside".into(),
         ));
     }
-    let boundary = if sheet {
-        Boundary::of(mesh, options)?
-    } else {
-        Boundary::default()
+    let no_boundary = Boundary::default();
+    if sheet && shared.boundary.is_none() {
+        shared.boundary = Some(Boundary::of(mesh, options)?);
+    }
+    let boundary = match &shared.boundary {
+        Some(boundary) if sheet => boundary,
+        _ => &no_boundary,
     };
+    let classifications = &shared.classes;
 
     let mut segments = BTreeSet::<Segment>::new();
     let mut on_plane_edges = BTreeMap::<EdgeKey, Vec<Incidence>>::new();
@@ -114,7 +158,14 @@ pub(super) fn plane_section(
     let mut directions = BTreeMap::<Segment, bool>::new();
     // Third vertices of the triangles on each crossing edge.
     let mut crossing_thirds = BTreeMap::<EdgeKey, Vec<u32>>::new();
-    for (triangle_index, triangle) in mesh.triangles().enumerate() {
+    let all = 0..if near.is_some() {
+        0
+    } else {
+        mesh.triangle_count()
+    };
+    let some = near.map_or(&[][..], |(triangles, _)| triangles);
+    for triangle_index in all.chain(some.iter().map(|&triangle| triangle as usize)) {
+        let triangle = corners(triangle_index as u32);
         options.check_cancelled()?;
         let vertices = [
             mesh_index(triangle[0])?,
@@ -275,7 +326,7 @@ pub(super) fn plane_section(
         .collect();
     let arrangement = InPlaneArrangement::build(
         mesh,
-        &classifications,
+        classifications,
         &in_plane,
         &mut exact,
         request.region_limits.max_in_plane_pairs,
@@ -317,7 +368,7 @@ pub(super) fn plane_section(
         .collect();
     let chain_context = ChainContext {
         mesh,
-        classifications: &classifications,
+        classifications,
         projection,
         directions: &directions,
         coplanar_edges: &coplanar_edges,

@@ -9,6 +9,12 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-26
+
+### Added
+
+- `ProviderCatalog` and `ProviderEntry`: which providers there are for which operation, across the registries (#214).
+
 ## [0.3.7] - 2026-11-07
 
 ### Added

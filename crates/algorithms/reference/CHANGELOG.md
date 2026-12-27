@@ -9,6 +9,13 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-26
+
+### Changed
+
+- `ScalarSection` answers a batch of sections whose planes are parallel in one sweep over the mesh: 100 contours of a
+  ground of 200,000 triangles take 3.2 s, from 15 s one by one (#214).
+
 ## [0.3.23] - 2026-12-23
 
 ### Changed

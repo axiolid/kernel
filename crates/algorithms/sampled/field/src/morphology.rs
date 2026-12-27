@@ -161,50 +161,58 @@ impl PlanarMask {
             })
             .collect();
 
-        let mut out = Self::empty(self.width, self.height)?;
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let mut value = !dilate;
-                'window: for (index, dy) in (-steps_isize..=steps_isize).enumerate() {
-                    let half = half_widths[index];
-                    if half < 0 {
-                        continue;
-                    }
-                    let ny = y as isize + dy;
-                    // Erosion treats outside-the-field as unset, so a mask
-                    // touching the border erodes inward rather than pretending
-                    // the world continues. A row wholly outside the grid is
-                    // therefore all-unset: it cannot satisfy dilation, and it
-                    // immediately fails erosion.
-                    if ny < 0 || ny as usize >= self.height {
-                        if !dilate {
-                            value = false;
-                            break 'window;
-                        }
-                        continue;
-                    }
-                    let row = ny as usize * self.width;
-                    for dx in -half..=half {
-                        let nx = x as isize + dx;
-                        let neighbor = if nx < 0 || nx as usize >= self.width {
-                            false
-                        } else {
-                            self.bits[row + nx as usize]
-                        };
-                        if dilate && neighbor {
-                            value = true;
-                            break 'window;
-                        }
-                        if !dilate && !neighbor {
-                            value = false;
-                            break 'window;
-                        }
-                    }
+        // A cell grows if a set cell lies in the disc round it, and erodes if an
+        // unset one does, or the grid's outside. So a row asks of each of its
+        // cells how far along it the next such cell lies, once, and the disc's
+        // row reaches one where that is no farther than its half-width: one
+        // comparison for each cell and row of the disc, whatever its width, and
+        // the same for a whole run of cells, which compilers turn into vector
+        // instructions (#21).
+        let far = u32::MAX;
+        let widths: Vec<u32> = half_widths
+            .iter()
+            .map(|&half| u32::try_from(half).unwrap_or(0))
+            .collect();
+        let mut ways = vec![far; self.bits.len()];
+        for (row, ways) in self
+            .bits
+            .chunks_exact(self.width)
+            .zip(ways.chunks_exact_mut(self.width))
+        {
+            nearest(row, dilate, ways);
+        }
+        let mut found = vec![false; self.bits.len()];
+        for (y, found) in found.chunks_exact_mut(self.width).enumerate() {
+            for (index, dy) in (-steps_isize..=steps_isize).enumerate() {
+                if half_widths[index] < 0 {
+                    continue;
                 }
-                out.bits[y * self.width + x] = value;
+                let ny = y as isize + dy;
+                if ny < 0 || ny as usize >= self.height {
+                    // Outside the field all is unset.
+                    if !dilate {
+                        found.fill(true);
+                        break;
+                    }
+                    continue;
+                }
+                let half = widths[index];
+                let ways = &ways[ny as usize * self.width..][..self.width];
+                for (found, &way) in found.iter_mut().zip(ways) {
+                    *found |= way <= half;
+                }
             }
         }
-        Ok(out)
+        let bits = if dilate {
+            found
+        } else {
+            found.into_iter().map(|found| !found).collect()
+        };
+        Ok(Self {
+            width: self.width,
+            height: self.height,
+            bits,
+        })
     }
 
     /// Label 4-connected components of set cells.
@@ -277,6 +285,30 @@ impl ComponentLabels {
             (Some(left), Some(right)) => left == right,
             _ => false,
         }
+    }
+}
+
+/// For each cell of a row the steps to the nearest one that holds `wanted`; beyond
+/// either end every cell is unset.
+fn nearest(row: &[bool], wanted: bool, ways: &mut [u32]) {
+    let outside = if wanted { u32::MAX } else { 0 };
+    let mut way = outside;
+    for (&bit, out) in row.iter().zip(ways.iter_mut()) {
+        way = if bit == wanted {
+            0
+        } else {
+            way.saturating_add(1)
+        };
+        *out = way;
+    }
+    let mut way = outside;
+    for (&bit, out) in row.iter().zip(ways.iter_mut()).rev() {
+        way = if bit == wanted {
+            0
+        } else {
+            way.saturating_add(1)
+        };
+        *out = way.min(*out);
     }
 }
 

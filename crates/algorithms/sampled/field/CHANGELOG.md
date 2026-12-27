@@ -9,6 +9,15 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-26
+
+### Changed
+
+- Sampling is up to four times as fast: 2.6 million cells under 32 triangles take 0.24 s, from 0.94 s, under 320,000
+  triangles 0.76 s, from 1.18 s (#21).
+- `PlanarMask::dilate` and `erode` take time for the height of the disc and not for its area: by 16 cells 30 ms, from 240 ms
+  and 530 ms, on 2.6 million cells (#21).
+
 ## [0.3.6] - 2026-12-26
 
 ### Changed

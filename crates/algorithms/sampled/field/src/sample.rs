@@ -9,8 +9,8 @@ use core::ops::Range;
 use axiolid_core::{Point3, Scalar, Vec3};
 
 use crate::{
-    FieldConfig, FieldEvidence, LayeredCell, LayeredField, LayeredFieldError, SurfaceFacing,
-    SurfaceHit,
+    FieldConfig, FieldEvidence, LayeredCell, LayeredField, LayeredFieldBuilder, LayeredFieldError,
+    SurfaceFacing, SurfaceHit,
 };
 
 // Re-exported rather than redefined: this crate used to carry its own
@@ -73,9 +73,7 @@ pub fn sample_triangles_cpu(
     let row = |y: usize| {
         let mut row = Row::new();
         for &k in &met[y] {
-            for x in reach[k].cells(&grid, y) {
-                row.ask(&grid, &prepared[k], x, y);
-            }
+            row.ask_all(&grid, &prepared[k], reach[k].cells(&grid, y), y);
         }
         row
     };
@@ -236,7 +234,8 @@ impl Row {
         }
     }
 
-    /// Ask one triangle at one cell.
+    /// Ask one triangle at one cell, step by step: what [`Self::ask_all`] is compared
+    /// with.
     fn ask(&mut self, grid: &Grid<'_>, item: &Prepared, x: usize, y: usize) {
         let (origin, w) = grid.crossing(item, x, y);
         if !w.is_finite() {
@@ -256,6 +255,68 @@ impl Row {
         }
         self.hits
             .push((x, SurfaceHit::new(w, facing_of(item.denominator))));
+    }
+}
+
+/// Cells asked together.
+const LANES: usize = 32;
+
+impl Row {
+    /// [`Self::ask`] at each of `cells`, to the last bit.
+    ///
+    /// What is the same at every cell is worked out once, and the rest number by
+    /// number over a run of cells, without a branch, which every compiler turns into
+    /// the vector instructions it may assume (#21). The hits come after.
+    fn ask_all(&mut self, grid: &Grid<'_>, item: &Prepared, cells: Range<usize>, y: usize) {
+        // Too few to be worth the setting up.
+        if cells.len() < 4 {
+            cells.for_each(|x| self.ask(grid, item, x, y));
+            return;
+        }
+        let t = &item.triangle;
+        let (n, d) = (item.normal, grid.direction);
+        let length = n.length();
+        let scale = if length > 0.0 { length } else { 1.0 };
+        let limit = grid.linear.max(Scalar::EPSILON) * scale.max(1.0);
+        let sides = [(t.a, t.b), (t.b, t.c), (t.c, t.a)].map(|(from, to)| (from, to - from));
+        let facing = facing_of(item.denominator);
+        let (frame, bounds) = (grid.config.frame(), grid.config.bounds());
+        let size = grid.config.cell_size();
+        // As `FieldConfig::cell_center` has it, in its order.
+        let along_y = frame.y * (bounds.min().y + (y as Scalar + 0.5) * size);
+        let start = bounds.min().x;
+        let mut first = cells.start;
+        while first < cells.end {
+            let count = LANES.min(cells.end - first);
+            let mut ws = [0.0; LANES];
+            let mut least = [0.0; LANES];
+            let mut nearest = [0.0; LANES];
+            for k in 0..count {
+                let along = start + ((first + k) as Scalar + 0.5) * size;
+                let origin = frame.origin + frame.x * along + along_y;
+                let w = n.dot(t.a - origin) / item.denominator;
+                let point = origin + d * w;
+                let [a, b, c] = sides.map(|(from, side)| side.cross(point - from).dot(n) / scale);
+                ws[k] = w;
+                // One that is no number is below no limit and near none, as in
+                // `classify`: `min` leaves it out.
+                least[k] = a.min(b).min(c);
+                nearest[k] = a.abs().min(b.abs()).min(c.abs());
+            }
+            for k in 0..count {
+                let w = ws[k];
+                if !w.is_finite() || least[k] < -limit {
+                    continue;
+                }
+                if w < grid.low || w > grid.high {
+                    self.evidence.out_of_bounds_hits += 1;
+                    continue;
+                }
+                self.evidence.boundary_contacts += usize::from(nearest[k] <= limit);
+                self.hits.push((first + k, SurfaceHit::new(w, facing)));
+            }
+            first += count;
+        }
     }
 }
 
@@ -391,7 +452,7 @@ fn assemble(
     let linear = config.tolerance().linear();
     let budget = config.budget();
     let (width, height) = config.dimensions();
-    let mut cells = Vec::new();
+    let mut cells = LayeredFieldBuilder::new(width, height)?;
     let mut stored = 0usize;
     // Some rows at a time, so a field over its budget ends before all are made.
     let parts = (0..height).step_by(ROWS);
@@ -405,6 +466,16 @@ fn assemble(
         row.hits.sort_by_key(|&(x, _)| x);
         for of_cell in row.hits.chunk_by(|left, right| left.0 == right.0) {
             let x = of_cell[0].0;
+            if let [(_, hit)] = of_cell {
+                evidence.surface_hits += 1;
+                evidence.empty_cells -= 1;
+                stored += 1;
+                if stored > budget.max_intervals {
+                    return Err(LayeredFieldError::SampleBudgetExceeded);
+                }
+                cells.push((x, y), LayeredCell::with_surface(*hit)?)?;
+                continue;
+            }
             let mut hits: Vec<SurfaceHit> = of_cell.iter().map(|&(_, hit)| hit).collect();
             // Two facets sharing an edge both report a crossing when the
             // sampling line passes through that edge. Collapse same-facing
@@ -432,11 +503,10 @@ fn assemble(
             if stored > budget.max_intervals {
                 return Err(LayeredFieldError::SampleBudgetExceeded);
             }
-            hits.shrink_to_fit();
-            cells.push(((x, y), LayeredCell::with_layers(hits, Vec::new())?));
+            cells.push((x, y), LayeredCell::with_layers(hits, Vec::new())?)?;
         }
     }
-    LayeredField::from_filled(width, height, cells, evidence)
+    Ok(cells.finish(evidence))
 }
 
 struct Prepared {

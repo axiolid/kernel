@@ -195,46 +195,11 @@ impl LayeredField {
         cells: impl IntoIterator<Item = ((usize, usize), LayeredCell)>,
         evidence: FieldEvidence,
     ) -> Result<Self, LayeredFieldError> {
-        let count = width
-            .checked_mul(height)
-            .filter(|&count| count > 0)
-            .ok_or(LayeredFieldError::InvalidDimensions)?;
-        let mut filled = vec![0u64; count.div_ceil(64)];
-        let mut stored = Vec::new();
-        let mut next = 0;
-        for ((x, y), cell) in cells {
-            let index = if x < width && y < height {
-                y * width + x
-            } else {
-                return Err(LayeredFieldError::NodeOutsideField);
-            };
-            if index < next {
-                return Err(LayeredFieldError::NodeOutsideField);
-            }
-            next = index + 1;
-            if !cell.is_empty() {
-                filled[index / 64] |= 1 << (index % 64);
-                stored.push(cell);
-            }
+        let mut builder = LayeredFieldBuilder::new(width, height)?;
+        for (place, cell) in cells {
+            builder.push(place, cell)?;
         }
-        stored.shrink_to_fit();
-        let before = filled
-            .iter()
-            .scan(0, |sum, word| {
-                let before = *sum;
-                *sum += word.count_ones() as usize;
-                Some(before)
-            })
-            .collect();
-        Ok(Self {
-            width,
-            height,
-            filled,
-            before,
-            stored,
-            evidence,
-            dense: OnceLock::new(),
-        })
+        Ok(builder.finish(evidence))
     }
 
     /// Derive occupancy spans in every cell from its crossing sequence.
@@ -250,5 +215,90 @@ impl LayeredField {
         let mut evidence = self.evidence;
         evidence.occupancy_spans = derived.iter().map(|(_, c)| c.occupancy().len()).sum();
         Self::from_filled(self.width, self.height, derived, evidence)
+    }
+}
+
+/// A field under construction, cell by cell in row-major order: what
+/// [`LayeredField::from_filled`] does, for a caller that can fail between two cells or
+/// knows the evidence only at the end.
+#[derive(Debug, Clone)]
+pub struct LayeredFieldBuilder {
+    width: usize,
+    height: usize,
+    filled: Vec<u64>,
+    stored: Vec<LayeredCell>,
+    /// The least place the next cell may have.
+    next: usize,
+}
+
+impl LayeredFieldBuilder {
+    /// A field of this size with no cell filled yet.
+    ///
+    /// # Errors
+    ///
+    /// [`LayeredFieldError::InvalidDimensions`] for a grid without cells or too large
+    /// to count.
+    pub fn new(width: usize, height: usize) -> Result<Self, LayeredFieldError> {
+        let count = width
+            .checked_mul(height)
+            .filter(|&count| count > 0)
+            .ok_or(LayeredFieldError::InvalidDimensions)?;
+        Ok(Self {
+            width,
+            height,
+            filled: vec![0; count.div_ceil(64)],
+            stored: Vec::new(),
+            next: 0,
+        })
+    }
+
+    /// Fill the cell at `(x, y)`; one without a layer stays empty.
+    ///
+    /// # Errors
+    ///
+    /// [`LayeredFieldError::NodeOutsideField`] for a cell outside the grid, or not after
+    /// the last one given.
+    pub fn push(
+        &mut self,
+        (x, y): (usize, usize),
+        cell: LayeredCell,
+    ) -> Result<(), LayeredFieldError> {
+        if x >= self.width || y >= self.height || y * self.width + x < self.next {
+            return Err(LayeredFieldError::NodeOutsideField);
+        }
+        let index = y * self.width + x;
+        self.next = index + 1;
+        if !cell.is_empty() {
+            self.filled[index / 64] |= 1 << (index % 64);
+            self.stored.push(cell);
+        }
+        Ok(())
+    }
+
+    /// The field, with what is known of how it was made.
+    #[must_use]
+    pub fn finish(mut self, evidence: FieldEvidence) -> LayeredField {
+        // What growing left over is given back where it is much.
+        if self.stored.capacity() > self.stored.len() + self.stored.len() / 4 {
+            self.stored.shrink_to_fit();
+        }
+        let before = self
+            .filled
+            .iter()
+            .scan(0, |sum, word| {
+                let before = *sum;
+                *sum += word.count_ones() as usize;
+                Some(before)
+            })
+            .collect();
+        LayeredField {
+            width: self.width,
+            height: self.height,
+            filled: self.filled,
+            before,
+            stored: self.stored,
+            evidence,
+            dense: OnceLock::new(),
+        }
     }
 }

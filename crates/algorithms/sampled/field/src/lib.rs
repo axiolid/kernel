@@ -14,7 +14,7 @@ pub mod navigate;
 
 pub use axiolid_field::{
     FieldBounds, FieldConfig, FieldEvidence, FieldResourceBudget, LayeredCell, LayeredField,
-    LayeredFieldError, SurfaceFacing, SurfaceHit,
+    LayeredFieldBuilder, LayeredFieldError, SurfaceFacing, SurfaceHit,
 };
 pub use clearance::{clearance_above, clearance_below, largest_free_span, ClearanceReport};
 pub use morphology::{ComponentLabels, FieldChannel, PlanarMask};

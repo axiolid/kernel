@@ -9,6 +9,14 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-26
+
+### Added
+
+- `MeshPlaneSectionRegistry::section_batch`: many sections of one mesh, which is audited once; what a provider does not
+  support goes to the next (#214).
+- `entries` on every registry, for a `ProviderCatalog` (#214).
+
 ## [0.3.19] - 2026-12-25
 
 ### Added

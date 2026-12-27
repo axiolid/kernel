@@ -13,7 +13,7 @@ use axiolid_mesh_section_contract::{
         ConformanceReport, ConformanceSuite, RegionConformanceFailure, RegionConformanceReport,
         RegionConformanceSuite,
     },
-    MeshPlaneSection, PlaneSection, SectionLimits, SectionOutcome, SectionRequest,
+    MeshPlaneSection, PlaneSection, SectionLimits, SectionOutcome, SectionRequest, SectionRole,
 };
 
 use crate::device::matches_device;
@@ -111,6 +111,18 @@ impl MeshPlaneSectionRegistry {
     /// Registered providers in dispatch order.
     pub fn providers(&self) -> impl Iterator<Item = &dyn MeshPlaneSection> {
         self.providers.iter().map(|entry| entry.provider.as_ref())
+    }
+
+    /// The registered providers for a [`axiolid_contracts::ProviderCatalog`], in
+    /// dispatch order.
+    pub fn entries(&self) -> impl Iterator<Item = axiolid_contracts::ProviderEntry> + '_ {
+        self.providers.iter().map(|entry| {
+            axiolid_contracts::ProviderEntry::new(
+                axiolid_mesh_section_contract::CAPABILITY_ID,
+                entry.provider.descriptor(),
+                entry.priority,
+            )
+        })
     }
 
     /// Validate and execute one plane-section request.
@@ -255,6 +267,123 @@ impl MeshPlaneSectionRegistry {
             backend: BackendId::new("mesh-section-registry"),
             operation: Operation::MeshPlaneSection,
         }))
+    }
+
+    /// Validate and execute many requests on one mesh (#214).
+    ///
+    /// Each answer is what [`section_request`](Self::section_request) gives to that
+    /// request alone, refusals included; one that is refused does not stop the
+    /// others. The mesh is audited once for each role the requests name, and a
+    /// provider sees every request it is asked for in one call
+    /// ([`MeshPlaneSection::section_batch`]). Those it does not support go to the next
+    /// provider.
+    pub fn section_batch(
+        &self,
+        mesh: &TriMesh,
+        requests: &[SectionRequest],
+        options: &ExecutionOptions,
+    ) -> Vec<GeomResult<PlaneSection>> {
+        let unsupported = || GeomError::Unsupported {
+            backend: BackendId::new("mesh-section-registry"),
+            operation: Operation::MeshPlaneSection,
+        };
+        let matching: Vec<&RegisteredSection> = self
+            .providers
+            .iter()
+            .filter(|entry| {
+                let descriptor = entry.provider.descriptor();
+                matches_device(options.device(), descriptor.id, descriptor.target)
+            })
+            .collect();
+        let admitted: Vec<&RegisteredSection> = matching
+            .iter()
+            .copied()
+            .filter(|entry| {
+                section_scratch_fits(entry.provider.request_scratch_requirement(), mesh, options)
+            })
+            .collect();
+        // One audit for each role, and its boundary edges.
+        let mut audits: Vec<(SectionRole, GeomResult<usize>)> = Vec::new();
+        let mut admit = |request: &SectionRequest| {
+            options.check_cancelled()?;
+            validate_source_shape(mesh, request.frame, request.limits, options)?;
+            validate_cut_request(request)?;
+            if matching.is_empty() {
+                return Err(unsupported());
+            }
+            if admitted.is_empty() {
+                return Err(GeomError::BudgetExceeded { resource: "memory" });
+            }
+            match audits.iter().find(|(role, _)| *role == request.role) {
+                Some((_, audit)) => audit.clone(),
+                None => {
+                    let audit = validate_request_topology(mesh, request.role, options);
+                    audits.push((request.role, audit.clone()));
+                    audit
+                }
+            }
+        };
+        let mut answers: Vec<Option<GeomResult<PlaneSection>>> = Vec::new();
+        // The requests still to be answered, with their boundary edges and the last
+        // provider's reason not to.
+        let mut open: Vec<(usize, usize, GeomError)> = Vec::new();
+        for (index, request) in requests.iter().enumerate() {
+            match admit(request) {
+                Ok(boundary_edges) => {
+                    open.push((index, boundary_edges, unsupported()));
+                    answers.push(None);
+                }
+                Err(error) => answers.push(Some(Err(error))),
+            }
+        }
+        for entry in admitted {
+            if open.is_empty() {
+                break;
+            }
+            let backend = entry.provider.descriptor().id;
+            let asked: Vec<SectionRequest> = open.iter().map(|o| requests[o.0]).collect();
+            let sections = entry.provider.section_batch(mesh, &asked, options);
+            if sections.len() != asked.len() {
+                for (index, ..) in open.drain(..) {
+                    answers[index] = Some(Err(GeomError::BackendContractViolation {
+                        backend,
+                        detail: "a section batch must answer every request".into(),
+                    }));
+                }
+                break;
+            }
+            let mut still = Vec::new();
+            for ((index, boundary_edges, _), section) in open.into_iter().zip(sections) {
+                let request = &requests[index];
+                let answer = match section {
+                    // As for one request: a provider from before cut regions.
+                    Ok(section)
+                        if request.cut_regions.is_some() && section.cut_regions.is_none() =>
+                    {
+                        Err(GeomError::Unsupported {
+                            backend,
+                            operation: Operation::MeshPlaneSection,
+                        })
+                    }
+                    Ok(section) => {
+                        validate_plane_section(backend, mesh, request, boundary_edges, &section)
+                            .map(|()| section)
+                    }
+                    Err(error) => Err(error),
+                };
+                match answer {
+                    Err(
+                        error @ (GeomError::Unsupported { .. } | GeomError::Unavailable { .. }),
+                    ) => still.push((index, boundary_edges, error)),
+                    answer => answers[index] = Some(answer),
+                }
+            }
+            open = still;
+        }
+        for (index, _, error) in open {
+            answers[index] = Some(Err(error));
+        }
+        answers.into_iter().flatten().collect()
     }
 }
 

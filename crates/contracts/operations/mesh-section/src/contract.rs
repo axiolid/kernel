@@ -188,4 +188,25 @@ pub trait MeshPlaneSection: Backend {
             operation: Operation::MeshPlaneSection,
         })
     }
+
+    /// Answer many requests on one mesh, such as the plans of all storeys or
+    /// the contours of a terrain (#214).
+    ///
+    /// The result holds one answer for each request, in their order, and each is
+    /// what [`section_request`](Self::section_request) answers to that request alone,
+    /// refusals included: one that is refused does not stop the others. In what
+    /// order and on how many threads the work is done is the provider's to
+    /// choose. The default asks one after the other. The scratch bound is that of
+    /// one request.
+    fn section_batch(
+        &self,
+        mesh: &TriMesh,
+        requests: &[SectionRequest],
+        options: &ExecutionOptions,
+    ) -> Vec<GeomResult<PlaneSection>> {
+        requests
+            .iter()
+            .map(|request| self.section_request(mesh, request, options))
+            .collect()
+    }
 }

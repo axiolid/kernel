@@ -191,3 +191,29 @@ fn both_refuse_alike() {
     assert_eq!(sample_triangles_cpu(&tight, &[lost]).map(|_| ()), bad);
     assert_eq!(sample_triangles_linear(&tight, &[lost]).map(|_| ()), bad);
 }
+
+#[test]
+fn the_budget_is_met_to_the_last_hit() {
+    // 20 by 20 cells under one, two and three layers.
+    let flat = frame(Point3::ZERO, Vec3::Z, 0.0);
+    let bounds = FieldBounds::new(Point3::splat(-1.0), Point3::splat(1.0)).unwrap();
+    let layer = |w: f64| Triangle3 {
+        a: Point3::new(-9.0, -9.0, w),
+        b: Point3::new(9.0, -9.0, w),
+        c: Point3::new(0.0, 9.0, w),
+    };
+    let layers = [layer(-0.5), layer(0.0), layer(0.5)];
+    for count in 1..=3 {
+        for (budget, fits) in [(400 * count, true), (400 * count - 1, false)] {
+            let budget = FieldResourceBudget::new(1 << 12, budget);
+            let config =
+                FieldConfig::new(flat, bounds, 0.1, Tolerance::MILLIMETRE, budget).unwrap();
+            for sample in [sample_triangles_cpu, sample_triangles_linear] {
+                let made =
+                    sample(&config, &layers[..count]).map(|field| field.evidence().surface_hits);
+                let over = Err(LayeredFieldError::SampleBudgetExceeded);
+                assert_eq!(made, if fits { Ok(400 * count) } else { over });
+            }
+        }
+    }
+}

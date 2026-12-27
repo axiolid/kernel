@@ -21,7 +21,7 @@
 use core::fmt;
 
 use axiolid_contracts::{ExecutionOptions, GeomError, Operation};
-use axiolid_core::{Point2, Tolerance};
+use axiolid_core::{Frame3, Point2, Tolerance};
 
 use crate::conformance::{ConformanceFailure, ConformanceSuite};
 use crate::cut::{CutRegion, CutRegionLimits};
@@ -81,6 +81,14 @@ pub enum RegionConformanceFailure {
     NonDeterministic {
         /// Fixture name.
         case: &'static str,
+    },
+    /// A batch does not answer as its requests do one by one.
+    BatchDiffers {
+        /// Fixture name.
+        case: &'static str,
+        /// The first request answered otherwise, or their number where the
+        /// number of answers is wrong.
+        request: usize,
     },
 }
 
@@ -172,6 +180,7 @@ impl RegionConformanceSuite {
             let second = provider.section_request(&case.mesh, &request, &options);
             let plain = first.clone();
             check_case(case, first, second, &mut report);
+            check_batch(provider, case, &request, &options, &mut report);
             if !report.cut_regions_claimed {
                 continue;
             }
@@ -198,6 +207,62 @@ impl RegionConformanceSuite {
                 .push(RegionConformanceFailure::Base(failure));
         }
         report
+    }
+}
+
+/// A batch of parallel planes, one turned, one twice and one with too small a limit
+/// answers as the requests do one by one.
+fn check_batch(
+    provider: &dyn MeshPlaneSection,
+    case: &Case,
+    request: &SectionRequest,
+    options: &ExecutionOptions,
+    report: &mut RegionConformanceReport,
+) {
+    let mut requests: Vec<SectionRequest> = [0.25, 0.0, -0.375, 1e-3, 100.0]
+        .into_iter()
+        .map(|along| {
+            let mut moved = *request;
+            moved.frame.origin += case.frame.z * along;
+            moved
+        })
+        .collect();
+    let mut turned = *request;
+    turned.frame = Frame3 {
+        x: case.frame.y,
+        y: case.frame.z,
+        z: case.frame.x,
+        ..case.frame
+    };
+    let mut bounded = *request;
+    bounded.limits.max_source_triangles = 0;
+    requests.extend([turned, *request, bounded]);
+    let batch = provider.section_batch(&case.mesh, &requests, options);
+    let alone = requests
+        .iter()
+        .map(|request| provider.section_request(&case.mesh, request, options));
+    let same =
+        |one: &Result<PlaneSection, GeomError>, other: &Result<PlaneSection, GeomError>| match (
+            one, other,
+        ) {
+            (Ok(one), Ok(other)) => one == other,
+            (Err(one), Err(other)) => same_error(one, other),
+            _ => false,
+        };
+    let differs = if batch.len() == requests.len() {
+        alone
+            .zip(&batch)
+            .position(|(one, other)| !same(&one, other))
+    } else {
+        Some(requests.len())
+    };
+    if let Some(request) = differs {
+        report
+            .failures
+            .push(RegionConformanceFailure::BatchDiffers {
+                case: case.name,
+                request,
+            });
     }
 }
 

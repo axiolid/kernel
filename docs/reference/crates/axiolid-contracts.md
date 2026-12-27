@@ -8,7 +8,7 @@ Common backend-neutral execution and diagnostic contracts.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.7 (2026-11-07) |
+| Latest release | 0.3.8 (2026-12-26) |
 | crates.io | [`axiolid-contracts`](https://crates.io/crates/axiolid-contracts) |
 | Facade | [`axiolid`](./axiolid) feature `contracts` |
 | Layer | contracts (`contract.common`) |
@@ -31,11 +31,10 @@ provider selection or fallback, which belong to `axiolid-dispatch`.
 
 ## Changes
 
-Latest release, 0.3.7 (2026-11-07):
+Latest release, 0.3.8 (2026-12-26):
 
 ### Added
 
-- `DisplacementBound`, a finite non-negative distance bound that is `Eq`, for
-  the snap-rounding evidence of visible face regions (#410).
+- `ProviderCatalog` and `ProviderEntry`: which providers there are for which operation, across the registries (#214).
 
 Full history: [`crates/contracts/common/base/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/contracts/common/base/CHANGELOG.md)

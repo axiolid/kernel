@@ -173,6 +173,18 @@ impl MeshHiddenLinesRegistry {
         self.providers.iter().map(|entry| entry.provider.as_ref())
     }
 
+    /// The registered providers for a [`axiolid_contracts::ProviderCatalog`], in
+    /// dispatch order.
+    pub fn entries(&self) -> impl Iterator<Item = axiolid_contracts::ProviderEntry> + '_ {
+        self.providers.iter().map(|entry| {
+            axiolid_contracts::ProviderEntry::new(
+                axiolid_mesh_hidden_lines_contract::CAPABILITY_ID,
+                entry.provider.descriptor(),
+                entry.priority,
+            )
+        })
+    }
+
     /// Every input mesh that [`hidden_lines`](Self::hidden_lines) would
     /// refuse, in request order, without searching.
     ///

@@ -8,7 +8,7 @@ Sampling, morphology, clearance, and navigation over Axiolid layered fields.
 
 | | |
 | --- | --- |
-| Latest release | 0.3.6 (2026-12-26) |
+| Latest release | 0.3.7 (2026-12-26) |
 | crates.io | [`axiolid-field-ops`](https://crates.io/crates/axiolid-field-ops) |
 | Facade | [`axiolid`](./axiolid) feature `field-ops` |
 | Layer | algorithms (`algorithm.sampled`) |
@@ -44,11 +44,13 @@ Default: none.
 
 ## Changes
 
-Latest release, 0.3.6 (2026-12-26):
+Latest release, 0.3.7 (2026-12-26):
 
 ### Changed
 
-- Sampling and `PlanarMask::from_field` take memory and time for the cells that hold a layer. A building of ten floors on
-  a site of 1 km at cells of 0.25 m takes 0.12 s and 36 MB, from 2.0 s and 1.5 GB (#576).
+- Sampling is up to four times as fast: 2.6 million cells under 32 triangles take 0.24 s, from 0.94 s, under 320,000
+  triangles 0.76 s, from 1.18 s (#21).
+- `PlanarMask::dilate` and `erode` take time for the height of the disc and not for its area: by 16 cells 30 ms, from 240 ms
+  and 530 ms, on 2.6 million cells (#21).
 
 Full history: [`crates/algorithms/sampled/field/CHANGELOG.md`](https://github.com/axiolid/kernel/blob/main/crates/algorithms/sampled/field/CHANGELOG.md)

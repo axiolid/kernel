@@ -2299,6 +2299,12 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-contracts
 
+### 0.3.8 - 2026-12-26
+
+### Added
+
+- `ProviderCatalog` and `ProviderEntry`: which providers there are for which operation, across the registries (#214).
+
 ### 0.3.7 - 2026-11-07
 
 ### Added
@@ -2918,6 +2924,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-dispatch
+
+### 0.3.20 - 2026-12-26
+
+### Added
+
+- `MeshPlaneSectionRegistry::section_batch`: many sections of one mesh, which is audited once; what a provider does not
+  support goes to the next (#214).
+- `entries` on every registry, for a `ProviderCatalog` (#214).
 
 ### 0.3.19 - 2026-12-25
 
@@ -4282,6 +4296,16 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-field
 
+### 0.3.6 - 2026-12-26
+
+### Added
+
+- `LayeredFieldBuilder`: a field filled cell by cell, and `LayeredCell::with_surface`, a cell with one crossing (#21).
+
+### Changed
+
+- A cell with one crossing keeps it in place and takes no memory of its own (#21).
+
 ### 0.3.5 - 2026-12-26
 
 ### Added
@@ -4326,6 +4350,15 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-field-ops
+
+### 0.3.7 - 2026-12-26
+
+### Changed
+
+- Sampling is up to four times as fast: 2.6 million cells under 32 triangles take 0.24 s, from 0.94 s, under 320,000
+  triangles 0.76 s, from 1.18 s (#21).
+- `PlanarMask::dilate` and `erode` take time for the height of the disc and not for its area: by 16 cells 30 ms, from 240 ms
+  and 530 ms, on 2.6 million cells (#21).
 
 ### 0.3.6 - 2026-12-26
 
@@ -8909,6 +8942,14 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 ## axiolid-mesh-section-contract
 
+### 0.3.12 - 2026-12-26
+
+### Added
+
+- `MeshPlaneSection::section_batch`: many requests on one mesh in one call, each answered as if asked alone, in the
+  order and on the threads the provider chooses. By default they are asked one after the other. The region
+  conformance suite compares a batch with its requests (#214).
+
 ### 0.3.11 - 2026-12-23
 
 ### Added
@@ -11266,6 +11307,13 @@ Every publishable crate versions and publishes independently ([ADR 0067](/adr/00
 
 
 ## axiolid-reference
+
+### 0.3.24 - 2026-12-26
+
+### Changed
+
+- `ScalarSection` answers a batch of sections whose planes are parallel in one sweep over the mesh: 100 contours of a
+  ground of 200,000 triangles take 3.2 s, from 15 s one by one (#214).
 
 ### 0.3.23 - 2026-12-23
 

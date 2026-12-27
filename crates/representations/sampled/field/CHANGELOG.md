@@ -9,6 +9,16 @@ caret rule for `0.x` versions.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-26
+
+### Added
+
+- `LayeredFieldBuilder`: a field filled cell by cell, and `LayeredCell::with_surface`, a cell with one crossing (#21).
+
+### Changed
+
+- A cell with one crossing keeps it in place and takes no memory of its own (#21).
+
 ## [0.3.5] - 2026-12-26
 
 ### Added

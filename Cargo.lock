@@ -182,6 +182,7 @@ dependencies = [
  "axiolid-contracts",
  "axiolid-core",
  "axiolid-curve",
+ "axiolid-dispatch",
  "axiolid-exact-compile-contract",
  "axiolid-field-ops",
  "axiolid-guarantees",
@@ -195,11 +196,13 @@ dependencies = [
  "axiolid-mesh-compile",
  "axiolid-mesh-compile-contract",
  "axiolid-mesh-hidden-lines-contract",
+ "axiolid-mesh-section-contract",
  "axiolid-model",
  "axiolid-overlay",
  "axiolid-predicates",
  "axiolid-primitive",
  "axiolid-profile",
+ "axiolid-reference",
  "axiolid-spatial",
  "axiolid-topology",
  "axiolid-triangulate",
@@ -307,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-contracts"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "axiolid-core",
  "axiolid-guarantees",
@@ -369,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-dispatch"
-version = "0.3.19"
+version = "0.3.20"
 dependencies = [
  "axiolid-backend-cpu",
  "axiolid-contracts",
@@ -445,14 +448,14 @@ dependencies = [
 
 [[package]]
 name = "axiolid-field"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "axiolid-core",
 ]
 
 [[package]]
 name = "axiolid-field-ops"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "axiolid-core",
  "axiolid-field",
@@ -689,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-mesh-section-contract"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
@@ -854,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "axiolid-reference"
-version = "0.3.23"
+version = "0.3.24"
 dependencies = [
  "axiolid-contracts",
  "axiolid-core",
